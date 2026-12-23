@@ -17,6 +17,7 @@ export interface ProductReview {
 export interface Product {
   id: string;
   sku: string;
+  postId?: string;
   name: string;
   nameEn: string;
   category: string;

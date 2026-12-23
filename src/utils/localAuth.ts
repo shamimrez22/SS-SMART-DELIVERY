@@ -117,36 +117,10 @@ export function extractLocalCustomerUserId(token: string | null | undefined): st
   return id || null;
 }
 
-// --- Local Admin Auth (Salted PBKDF2 in IndexedDB, used when /api is unreachable) ---
+// --- Local Admin Auth (Salted PBKDF2 in IndexedDB, used strictly for already-verified admin when /api is unreachable) ---
 export async function hasLocalAdminAccount(): Promise<boolean> {
   const rec = await idbGet<StoredLocalAdmin>(LOCAL_ADMIN_AUTH_KEY);
   return Boolean(rec && rec.username && rec.passwordHash);
-}
-
-export async function setupLocalAdminAccount(
-  username: string,
-  password: string
-): Promise<{ ok: boolean; username?: string; error?: string }> {
-  const existing = await idbGet<StoredLocalAdmin>(LOCAL_ADMIN_AUTH_KEY);
-  if (existing && existing.username && existing.passwordHash) {
-    return { ok: false, error: 'অ্যাডমিন অ্যাকাউন্ট আগেই সেট করা আছে। আপনার ইউজারনেম ও পাসওয়ার্ড দিয়ে লগইন করুন।' };
-  }
-  const cleanUser = username.trim();
-  const cleanPass = password.trim();
-  if (cleanUser.length < 3) {
-    return { ok: false, error: 'ইউজারনেম কমপক্ষে ৩ অক্ষরের হতে হবে।' };
-  }
-  if (cleanPass.length < 3) {
-    return { ok: false, error: 'পাসওয়ার্ড কমপক্ষে ৩ অক্ষরের হতে হবে।' };
-  }
-  const passwordHash = await hashPassword(cleanPass);
-  const record: StoredLocalAdmin = {
-    username: cleanUser,
-    passwordHash,
-    updatedAt: new Date().toISOString(),
-  };
-  await idbSet(LOCAL_ADMIN_AUTH_KEY, record);
-  return { ok: true, username: cleanUser };
 }
 
 export async function verifyLocalAdminAccount(

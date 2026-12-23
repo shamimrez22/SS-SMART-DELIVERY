@@ -103,7 +103,7 @@ export function ProductDetailPage({
   const whatsappNumber = sanitizePhoneForWhatsApp(settings?.whatsapp || settings?.phone || '01711004422');
   const callNumber = sanitizePhoneForLink(settings?.phone || settings?.whatsapp || '+8801711004422');
   const whatsappMessage = encodeURIComponent(
-    `আসসালামু আলাইকুম! আমি এই পণ্যটি অর্ডার করতে চাই:\n• পণ্য: ${product.name}\n• SKU: ${product.sku}${selectedVariant ? `\n• সাইজ: ${selectedVariant}` : ''}\n• পরিমাণ: ${quantity} পিস\n• মূল্য: ${formatBDT(finalPrice * quantity)}`
+    `আসসালামু আলাইকুম! আমি এই পণ্যটি অর্ডার করতে চাই:\n• পণ্য: ${product.name}\n• SKU: ${product.sku}${product.postId ? `\n• POST ID: ${product.postId}` : ''}${selectedVariant ? `\n• সাইজ: ${selectedVariant}` : ''}\n• পরিমাণ: ${quantity} পিস\n• মূল্য: ${formatBDT(finalPrice * quantity)}`
   );
 
   const handleCopySku = async () => {
@@ -256,6 +256,18 @@ export function ProductDetailPage({
                   <span>SKU: {product.sku}</span>
                   {skuCopied ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3 text-slate-500" />}
                 </button>
+                {product.postId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(product.postId || '').catch(() => {});
+                    }}
+                    title="POST ID কপি করুন"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[10px] font-extrabold text-[#0B1E40] cursor-pointer transition-colors"
+                  >
+                    <span>POST ID: {product.postId}</span>
+                  </button>
+                )}
               </div>
 
               <h1 className="text-2xl sm:text-3xl font-black text-[#0B1E40] leading-tight tracking-tight">
@@ -463,6 +475,11 @@ export function ProductDetailPage({
               <div className="font-extrabold text-[#0B1E40] pb-0.5">ডিটেইলস:</div>
               <div>
                 <strong className="text-[#0B1E40]">SKU:</strong> {product.sku}
+                {product.postId && (
+                  <span className="ml-3">
+                    <strong className="text-[#0B1E40]">POST ID:</strong> {product.postId}
+                  </span>
+                )}
               </div>
               {product.material && (
                 <div>

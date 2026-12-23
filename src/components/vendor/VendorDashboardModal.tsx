@@ -526,6 +526,7 @@ export function VendorDashboardModal({
   const [editingProdId, setEditingProdId] = useState<string | null>(null);
   const [prodDraft, setProdDraft] = useState({
     sku: '',
+    postId: '',
     name: '',
     nameEn: '',
     category: categories[0]?.slug || 'JAMDANI & SAREES',
@@ -556,6 +557,7 @@ export function VendorDashboardModal({
     setEditingProdId(null);
     setProdDraft({
       sku: `SS-${Math.floor(1000 + Math.random() * 9000)}`,
+      postId: '',
       name: '',
       nameEn: '',
       category: categories[0]?.slug || 'JAMDANI & SAREES',
@@ -584,6 +586,7 @@ export function VendorDashboardModal({
       : p.price;
     setProdDraft({
       sku: p.sku,
+      postId: p.postId || '',
       name: p.name,
       nameEn: p.nameEn,
       category: p.category,
@@ -706,6 +709,7 @@ export function VendorDashboardModal({
         updatedProduct = {
           ...p,
           sku: prodDraft.sku.trim() || p.sku,
+          postId: prodDraft.postId.trim() || undefined,
           name: prodDraft.name.trim(),
           nameEn: prodDraft.nameEn.trim() || prodDraft.name.trim(),
           category: prodDraft.category,
@@ -738,6 +742,7 @@ export function VendorDashboardModal({
       const created: Product = {
         id: `ss-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         sku: prodDraft.sku.trim() || `SS-${Math.floor(1000 + Math.random() * 9000)}`,
+        postId: prodDraft.postId.trim() || undefined,
         name: prodDraft.name.trim(),
         nameEn: prodDraft.nameEn.trim() || prodDraft.name.trim(),
         category: prodDraft.category,
@@ -1391,8 +1396,8 @@ export function VendorDashboardModal({
                       </div>
                     </div>
 
-                    {/* Row 2: Unit */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Row 2: Unit + SKU + Optional Post ID (Reselling) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div>
                         <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
                           UNIT (একক)
@@ -1403,6 +1408,30 @@ export function VendorDashboardModal({
                           onChange={(e) => setProdDraft((p) => ({ ...p, unit: e.target.value }))}
                           placeholder="E.G. 1 KG, 1 PCS, 500 GM"
                           className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                          SKU (কোড)
+                        </label>
+                        <input
+                          type="text"
+                          value={prodDraft.sku}
+                          onChange={(e) => setProdDraft((p) => ({ ...p, sku: e.target.value }))}
+                          placeholder="E.G. 35226"
+                          className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold font-mono text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#007562] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                          POST ID (ঐচ্ছিক - রিসেলিং)
+                        </label>
+                        <input
+                          type="text"
+                          value={prodDraft.postId}
+                          onChange={(e) => setProdDraft((p) => ({ ...p, postId: e.target.value }))}
+                          placeholder="E.G. 1793991266 (BLANK = HIDE)"
+                          className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold font-mono text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#007562] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -1692,7 +1721,8 @@ export function VendorDashboardModal({
                         <div className="flex-1 min-w-0">
                           <div className="text-[13px] font-extrabold text-[#0F172A] truncate">{p.name}</div>
                           <div className="text-[10.5px] font-bold text-[#475569] font-mono">
-                            {p.sku} · {p.category}
+                            SKU: {p.sku}
+                            {p.postId ? ` · POST ID: ${p.postId}` : ''} · {p.category}
                           </div>
                           <div className="text-[12px] font-black text-[#EA580C] tabular-nums">
                             {formatBDT(p.price)}

@@ -18,7 +18,6 @@ import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import {
   hasLocalAdminAccount,
   LOCAL_ADMIN_TOKEN,
-  setupLocalAdminAccount,
   syncLocalAdminFromServerLogin,
   verifyLocalAdminAccount,
 } from '../../utils/localAuth';
@@ -54,7 +53,6 @@ export function VendorHub({
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [localAdminSession, setLocalAdminSession] = useState(false);
   const [firebaseAdminSession, setFirebaseAdminSession] = useState(false);
-  const [needsLocalSetup, setNeedsLocalSetup] = useState(false);
   const [adminUsername, setAdminUsername] = useState('');
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -70,7 +68,6 @@ export function VendorHub({
     setAuthToken(null);
     setLocalAdminSession(false);
     setFirebaseAdminSession(false);
-    setNeedsLocalSetup(false);
     setAdminUsername('');
     setUsernameInput('');
     setPasswordInput('');
@@ -106,7 +103,7 @@ export function VendorHub({
       const user = await signInAdminWithGoogle();
       if (!isVerifiedFirebaseAdmin(user)) {
         setErrorMsg(
-          `এই ইমেইল (${user.email || 'unknown'}) অ্যাডমিন হিসেবে অনুমোদিত নয়। অনুগ্রহ করে ${ADMIN_FIREBASE_EMAIL} দিয়ে সাইন ইন করুন।`
+          `অ্যাক্সেস অনুমোদিত নয়। শুধুমাত্র নির্ধারিত অ্যাডমিন (${ADMIN_FIREBASE_EMAIL}) প্রবেশ করতে পারবেন।`
         );
         return;
       }
@@ -118,19 +115,20 @@ export function VendorHub({
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Google দিয়ে সাইন ইন করা যায়নি। আবার চেষ্টা করুন।'
+          : 'সাইন ইন করা যায়নি। আবার চেষ্টা করুন।'
       );
     } finally {
       setGoogleSubmitting(false);
     }
   };
 
-  const handleLocalFallback = async (username: string, password: string) => {
+  const handleVerifiedLocalFallback = async (username: string, password: string) => {
+    // Strictly deny access to anyone if no verified admin credential exists on this browser.
+    // Never allow visitors to claim or create a new admin account from the login screen.
     const exists = await hasLocalAdminAccount();
     if (!exists) {
-      setNeedsLocalSetup(true);
       setErrorMsg(
-        'প্রথমবার এই ব্রাউজারে অ্যাডমিন প্রবেশের জন্য আপনার পছন্দের ইউজারনেম ও পাসওয়ার্ড সেট করুন — পরের বার থেকে এগুলো দিয়েই সরাসরি ঢুকতে পারবেন।'
+        'শুধুমাত্র অনুমোদিত অ্যাডমিন প্রবেশ করতে পারবেন। এই ডিভাইসে সার্ভার যাচাইকরণ পাওয়া যায়নি।'
       );
       return;
     }
@@ -158,20 +156,6 @@ export function VendorHub({
 
     setSubmitting(true);
     try {
-      if (needsLocalSetup) {
-        const setupRes = await setupLocalAdminAccount(username, password);
-        if (!setupRes.ok) {
-          setErrorMsg(setupRes.error || 'সেটআপ করা যায়নি।');
-          return;
-        }
-        setNeedsLocalSetup(false);
-        setLocalAdminSession(true);
-        setAdminUsername(setupRes.username || username);
-        setUsernameInput('');
-        setPasswordInput('');
-        return;
-      }
-
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -179,7 +163,7 @@ export function VendorHub({
       });
       const parsed = await readJsonSafe<{ token?: string; username?: string; error?: string }>(res);
       if (isBackendUnavailable(parsed)) {
-        await handleLocalFallback(username, password);
+        await handleVerifiedLocalFallback(username, password);
         return;
       }
       if (!parsed.ok || !parsed.data?.token) {
@@ -192,9 +176,8 @@ export function VendorHub({
       setPasswordInput('');
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      // Network failure (offline / CORS / static host blocking POST) falls back cleanly to in-app PBKDF2 login
       if (!msg || err instanceof TypeError) {
-        await handleLocalFallback(username, password);
+        await handleVerifiedLocalFallback(username, password);
       } else {
         setErrorMsg(msg);
       }
@@ -250,24 +233,16 @@ export function VendorHub({
             <Lock className="w-5 h-5" />
           </div>
           <h2 className="text-2xl font-extrabold text-[#0F172A] pt-1">
-            {needsLocalSetup ? 'Set Admin Login' : 'Admin Panel Sign In'}
+            Admin Panel Sign In
           </h2>
           <p className="text-sm font-medium text-[#475569] leading-relaxed">
-            {needsLocalSetup
-              ? 'এই ব্রাউজারের জন্য আপনার অ্যাডমিন ইউজারনেম ও পাসওয়ার্ড সেট করুন।'
-              : 'আপনার ইউজারনেম ও পাসওয়ার্ড দিয়ে অ্যাডমিন প্যানেলে প্রবেশ করুন।'}
+            শুধুমাত্র অনুমোদিত অ্যাডমিন ইউজারনেম ও পাসওয়ার্ড দিয়ে প্রবেশ করতে পারবেন।
           </p>
         </div>
 
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
           {errorMsg && (
-            <div
-              className={`border rounded-xs p-3 text-xs font-semibold normal-case ${
-                needsLocalSetup
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-red-50 border-red-200 text-red-700'
-              }`}
-            >
+            <div className="bg-red-50 border border-red-200 rounded-xs p-3 text-xs font-semibold text-red-700 normal-case">
               {errorMsg}
             </div>
           )}
@@ -317,13 +292,7 @@ export function VendorHub({
             className="w-full h-10 bg-[#007562] hover:bg-[#005C4D] text-white rounded-xs font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>
-              {submitting
-                ? 'Signing in...'
-                : needsLocalSetup
-                  ? 'Save & Enter Dashboard'
-                  : 'Sign In to Dashboard'}
-            </span>
+            <span>{submitting ? 'Signing in...' : 'Sign In to Dashboard'}</span>
           </button>
         </form>
 
@@ -336,7 +305,7 @@ export function VendorHub({
           >
             <Cloud className="w-3.5 h-3.5" />
             <span>
-              {googleSubmitting ? 'Connecting...' : 'Optional: Sign In with Google (Cloud Sync)'}
+              {googleSubmitting ? 'Verifying...' : 'Verified Owner Sign In (Google)'}
             </span>
           </button>
         </div>

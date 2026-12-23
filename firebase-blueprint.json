@@ -16,6 +16,10 @@
           "minLength": 1,
           "maxLength": 80
         },
+        "postId": {
+          "type": "string",
+          "maxLength": 80
+        },
         "name": {
           "type": "string",
           "minLength": 1,
