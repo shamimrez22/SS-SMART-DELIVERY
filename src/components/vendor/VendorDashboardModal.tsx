@@ -70,13 +70,11 @@ import {
 import { getLandingPageUrl, slugifyText } from '../../utils/scaledStore';
 import {
   isVerifiedFirebaseAdmin,
-  saveLandingPageToFirestore,
-  saveProductToFirestore,
-  saveSiteSettingsToFirestore,
   signInAdminWithGoogle,
   signOutAdminFromFirebase,
   subscribeAdminOrdersFromFirestore,
   subscribeFirebaseAuth,
+  syncAllStoreDataToFirestore,
 } from '../../utils/firebase';
 import { getSiteSettings, resetSiteSettings, saveSiteSettings } from '../../utils/siteSettings';
 import { getSpecialOffers, saveSpecialOffers } from '../../utils/specialOfferManager';
@@ -319,6 +317,27 @@ export function VendorDashboardModal({
     return unsub;
   }, [firebaseAdminConnected]);
 
+  const pushAllDataNow = async () => {
+    setSyncingFirebase(true);
+    try {
+      const res = await syncAllStoreDataToFirestore({
+        products,
+        landingPages,
+        settings,
+        categories,
+        coupons,
+        offers,
+      });
+      showToast(
+        `LIVE Cloud synced everywhere! (${res.products} products, ${res.landingPages} landing pages, ${res.categories} categories, ${res.coupons} coupons, ${res.slides} banners)`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Firebase sync failed.');
+    } finally {
+      setSyncingFirebase(false);
+    }
+  };
+
   const handleToggleFirebaseCloud = async () => {
     if (firebaseUser) {
       await signOutAdminFromFirebase();
@@ -328,7 +347,8 @@ export function VendorDashboardModal({
     try {
       const u = await signInAdminWithGoogle();
       if (isVerifiedFirebaseAdmin(u)) {
-        showToast('Firebase Cloud connected! All products & notices sync permanently.');
+        // Immediately push all changes made in this browser so every other browser updates right away
+        await pushAllDataNow();
       } else {
         showToast(`Signed in as ${u.email}. Use admin Gmail for cloud writes.`);
       }
@@ -342,25 +362,7 @@ export function VendorDashboardModal({
       await handleToggleFirebaseCloud();
       return;
     }
-    setSyncingFirebase(true);
-    try {
-      await saveSiteSettingsToFirestore(settings);
-      let pCount = 0;
-      for (const p of products) {
-        const ok = await saveProductToFirestore(p);
-        if (ok) pCount += 1;
-      }
-      let lCount = 0;
-      for (const lp of landingPages) {
-        const ok = await saveLandingPageToFirestore(lp);
-        if (ok) lCount += 1;
-      }
-      showToast(`Firebase synced: ${pCount} products, ${lCount} landing pages!`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Firebase sync failed.');
-    } finally {
-      setSyncingFirebase(false);
-    }
+    await pushAllDataNow();
   };
 
   const handleAutoCreateLandingPageFromProduct = (
@@ -781,7 +783,13 @@ export function VendorDashboardModal({
       saveProducts(nextList, authToken, { skipServerPush: true });
       if (updatedProduct) {
         void upsertProductOnServer(updatedProduct, authToken).then((res) => {
-          showToast(res.ok ? 'Product updated LIVE on all devices!' : 'Saved locally (check connection).');
+          showToast(
+            res.cloudSynced
+              ? 'Product updated LIVE on ALL devices & browsers!'
+              : res.ok
+                ? 'Saved on server (connect Live Cloud for all browsers).'
+                : 'Saved on THIS browser only! Click CONNECT & SYNC above.'
+          );
         });
         return { saved: updatedProduct, nextList };
       }
@@ -818,7 +826,13 @@ export function VendorDashboardModal({
     const nextList = [created, ...products];
     saveProducts(nextList, authToken, { skipServerPush: true });
     void upsertProductOnServer(created, authToken).then((res) => {
-      showToast(res.ok ? 'Published LIVE to all devices instantly!' : 'Saved locally (server offline).');
+      showToast(
+        res.cloudSynced
+          ? 'Published LIVE to ALL devices & browsers!'
+          : res.ok
+            ? 'Saved on server (connect Live Cloud for all browsers).'
+            : 'Saved on THIS browser only! Click CONNECT & SYNC above.'
+      );
     });
     return { saved: created, nextList };
   };
@@ -870,7 +884,11 @@ export function VendorDashboardModal({
     setCategoriesDraft(next);
     saveCategories(next);
     setNewCategoryName('');
-    showToast(`Category "${cleanName}" added live.`);
+    showToast(
+      firebaseAdminConnected
+        ? `Category "${cleanName}" synced LIVE to all browsers!`
+        : `Category "${cleanName}" saved on THIS browser only — connect Live Cloud!`
+    );
   };
 
   // --- Coupons CRUD ---
@@ -895,7 +913,11 @@ export function VendorDashboardModal({
     ];
     saveCoupons(next);
     setCouponDraft({ code: '', label: '', type: 'percent', value: 10, minOrder: 500, active: true });
-    showToast(`Coupon ${code} created & synced live!`);
+    showToast(
+      firebaseAdminConnected
+        ? `Coupon ${code} synced LIVE to all browsers!`
+        : `Coupon ${code} saved on THIS browser only — connect Live Cloud!`
+    );
   };
 
   const handleToggleCoupon = (code: string) => {
@@ -1348,6 +1370,23 @@ export function VendorDashboardModal({
             </div>
           </div>
         </header>
+
+        {!firebaseAdminConnected && (
+          <div className="bg-[#FEF3C7] border-b border-[#F59E0B] text-[#78350F] px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs font-extrabold shrink-0">
+            <span className="leading-snug">
+              ⚠️ লাইভ ক্লাউড সিঙ্ক বন্ধ আছে — এখন পরিবর্তনগুলো শুধু এই ব্রাউজারেই সেভ হচ্ছে। সব ডিভাইস ও ব্রাউজারে সাথে সাথে আপডেট দেখাতে নিচের বাটনে ক্লিক করে Google কানেক্ট করুন।
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleToggleFirebaseCloud()}
+              disabled={syncingFirebase}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#B45309] hover:bg-[#92400E] text-white rounded-xs text-[11px] font-black cursor-pointer shrink-0 disabled:opacity-60"
+            >
+              <Cloud className={`w-3.5 h-3.5 ${syncingFirebase ? 'animate-pulse' : ''}`} />
+              <span>{syncingFirebase ? 'SYNCING ALL...' : 'CONNECT & SYNC LIVE CLOUD'}</span>
+            </button>
+          </div>
+        )}
 
         {toast && (
           <div className="bg-[#007562] text-white px-4 py-1.5 text-xs font-extrabold flex items-center justify-center gap-2 shrink-0">
@@ -2030,7 +2069,11 @@ export function VendorDashboardModal({
                       type="button"
                       onClick={() => {
                         saveCategories(categoriesDraft);
-                        showToast('Categories saved live.');
+                        showToast(
+                          firebaseAdminConnected
+                            ? 'Categories synced LIVE to all browsers!'
+                            : 'Categories saved on THIS browser only — connect Live Cloud!'
+                        );
                       }}
                       className="h-10 px-5 border-2 border-[#0F172A] bg-white hover:bg-[#F1F5F9] text-[#0F172A] text-xs font-black cursor-pointer shrink-0"
                     >
@@ -2197,7 +2240,11 @@ export function VendorDashboardModal({
                       onClick={() => {
                         saveSiteSettings(settingsDraft, authToken);
                         saveSpecialOffers(offersDraft);
-                        showToast('Theme & layout applied live!');
+                        showToast(
+                          firebaseAdminConnected
+                            ? 'Theme & layout synced LIVE to all browsers!'
+                            : 'Saved on THIS browser only — connect Live Cloud!'
+                        );
                       }}
                       className="w-full mt-4 py-2.5 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-bold cursor-pointer"
                     >
@@ -2373,7 +2420,11 @@ export function VendorDashboardModal({
                         type="button"
                         onClick={() => {
                           saveSiteSettings(settingsDraft, authToken);
-                          showToast('Notice bars saved & applied live!');
+                          showToast(
+                            firebaseAdminConnected
+                              ? 'Notice bars synced LIVE to all browsers!'
+                              : 'Notice bars saved on THIS browser only — connect Live Cloud!'
+                          );
                         }}
                         className="px-6 py-2.5 bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-extrabold cursor-pointer rounded-xs"
                       >
@@ -2392,7 +2443,11 @@ export function VendorDashboardModal({
                   onSubmit={(e) => {
                     e.preventDefault();
                     saveSiteSettings(settingsDraft, authToken);
-                    showToast('Store settings & all links synced live!');
+                    showToast(
+                      firebaseAdminConnected
+                        ? 'Store settings synced LIVE to all browsers!'
+                        : 'Settings saved on THIS browser only — connect Live Cloud!'
+                    );
                   }}
                   className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start"
                 >

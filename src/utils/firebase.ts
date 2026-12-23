@@ -25,14 +25,18 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type {
+  Category,
+  CouponDefinition,
   CustomerUser,
   DeliveryArea,
+  HeroSlide,
   LandingPageConfig,
   Order,
   OrderStatus,
   PaymentMethod,
   Product,
   SiteSettings,
+  SpecialOfferSettings,
 } from '../types';
 
 export const ADMIN_FIREBASE_EMAIL = 'shamimrez22@gmail.com';
@@ -299,10 +303,13 @@ export async function saveSiteSettingsToFirestore(settings: SiteSettings): Promi
     siteName: clampString(settings.siteName, 120) || 'SS SMART DELIVERY',
     siteNameEn: clampString(settings.siteNameEn, 120),
     tagline: clampString(settings.tagline, 200),
+    ownerName: clampString(settings.ownerName, 120),
     phone: clampString(settings.phone, 40),
     whatsapp: clampString(settings.whatsapp, 40),
     email: clampString(settings.email, 160),
     address: clampString(settings.address, 300),
+    description: clampString(settings.description, 1000),
+    noticeBarText: clampString(settings.noticeBarText, 600),
     showNoticeBar: Boolean(settings.showNoticeBar),
     announcementBadge: clampString(settings.announcementBadge, 40),
     announcementTopEnabled: Boolean(settings.announcementTopEnabled),
@@ -311,11 +318,26 @@ export async function saveSiteSettingsToFirestore(settings: SiteSettings): Promi
     announcementMiddleText: clampString(settings.announcementMiddleText, 600),
     announcementBottomEnabled: Boolean(settings.announcementBottomEnabled),
     announcementBottomText: clampString(settings.announcementBottomText, 600),
+    facebookUrl: clampString(settings.facebookUrl, 300),
+    instagramUrl: clampString(settings.instagramUrl, 300),
+    youtubeUrl: clampString(settings.youtubeUrl, 300),
+    tiktokUrl: clampString(settings.tiktokUrl, 300),
+    messengerUrl: clampString(settings.messengerUrl, 300),
+    websiteUrl: clampString(settings.websiteUrl, 300),
+    privacyUrl: clampString(settings.privacyUrl, 300),
+    termsUrl: clampString(settings.termsUrl, 300),
+    refundPolicyUrl: clampString(settings.refundPolicyUrl, 300),
+    shippingPolicyUrl: clampString(settings.shippingPolicyUrl, 300),
+    bkashNumber: clampString(settings.bkashNumber, 40),
+    nagadNumber: clampString(settings.nagadNumber, 40),
+    metaPixelId: clampString(settings.metaPixelId, 80),
     primaryColor: clampString(settings.primaryColor, 30),
     gridCols: Math.max(2, Math.min(6, Number(settings.gridCols) || 6)),
-    freeDeliveryThreshold: Math.max(0, Number(settings.freeDeliveryThreshold) || 0),
-    dhakaDeliveryCharge: Math.max(0, Number(settings.dhakaDeliveryCharge) || 0),
-    outsideDeliveryCharge: Math.max(0, Number(settings.outsideDeliveryCharge) || 0),
+    showLiveSupport: settings.showLiveSupport !== false,
+    courierName: clampString(settings.courierName, 80),
+    freeDeliveryThreshold: Math.max(0, Math.min(10000000, Number(settings.freeDeliveryThreshold) || 0)),
+    dhakaDeliveryCharge: Math.max(0, Math.min(100000, Number(settings.dhakaDeliveryCharge) || 0)),
+    outsideDeliveryCharge: Math.max(0, Math.min(100000, Number(settings.outsideDeliveryCharge) || 0)),
     updatedAt: serverTimestamp(),
   };
 
@@ -325,6 +347,415 @@ export async function saveSiteSettingsToFirestore(settings: SiteSettings): Promi
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export interface StoreMetaData {
+  productsSynced?: boolean;
+  landingPagesSynced?: boolean;
+  categoriesSynced?: boolean;
+  couponsSynced?: boolean;
+  offersSynced?: boolean;
+  popupEnabled?: boolean;
+  popupTitle?: string;
+  popupSubtitle?: string;
+  popupCouponCode?: string;
+  popupDiscountText?: string;
+  promoBannerTitle?: string;
+  promoBannerText?: string;
+}
+
+export async function saveStoreMetaToFirestore(patch: StoreMetaData): Promise<boolean> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  const path = 'storeMeta/global';
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (typeof patch.productsSynced === 'boolean') payload.productsSynced = patch.productsSynced;
+  if (typeof patch.landingPagesSynced === 'boolean') payload.landingPagesSynced = patch.landingPagesSynced;
+  if (typeof patch.categoriesSynced === 'boolean') payload.categoriesSynced = patch.categoriesSynced;
+  if (typeof patch.couponsSynced === 'boolean') payload.couponsSynced = patch.couponsSynced;
+  if (typeof patch.offersSynced === 'boolean') payload.offersSynced = patch.offersSynced;
+  if (typeof patch.popupEnabled === 'boolean') payload.popupEnabled = patch.popupEnabled;
+  if (typeof patch.popupTitle === 'string') payload.popupTitle = clampString(patch.popupTitle, 200);
+  if (typeof patch.popupSubtitle === 'string') payload.popupSubtitle = clampString(patch.popupSubtitle, 500);
+  if (typeof patch.popupCouponCode === 'string') payload.popupCouponCode = clampString(patch.popupCouponCode, 60);
+  if (typeof patch.popupDiscountText === 'string') payload.popupDiscountText = clampString(patch.popupDiscountText, 120);
+  if (typeof patch.promoBannerTitle === 'string') payload.promoBannerTitle = clampString(patch.promoBannerTitle, 200);
+  if (typeof patch.promoBannerText === 'string') payload.promoBannerText = clampString(patch.promoBannerText, 500);
+  try {
+    await setDoc(doc(db, 'storeMeta', 'global'), payload, { merge: true });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeLiveStoreMetaFromFirestore(
+  onUpdate: (meta: StoreMetaData) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'storeMeta', 'global'),
+    (snap) => {
+      if (!snap.exists()) return;
+      const raw = snap.data() as Record<string, unknown>;
+      onUpdate({
+        productsSynced: typeof raw.productsSynced === 'boolean' ? raw.productsSynced : undefined,
+        landingPagesSynced:
+          typeof raw.landingPagesSynced === 'boolean' ? raw.landingPagesSynced : undefined,
+        categoriesSynced:
+          typeof raw.categoriesSynced === 'boolean' ? raw.categoriesSynced : undefined,
+        couponsSynced: typeof raw.couponsSynced === 'boolean' ? raw.couponsSynced : undefined,
+        offersSynced: typeof raw.offersSynced === 'boolean' ? raw.offersSynced : undefined,
+        popupEnabled: typeof raw.popupEnabled === 'boolean' ? raw.popupEnabled : undefined,
+        popupTitle: typeof raw.popupTitle === 'string' ? raw.popupTitle : undefined,
+        popupSubtitle: typeof raw.popupSubtitle === 'string' ? raw.popupSubtitle : undefined,
+        popupCouponCode: typeof raw.popupCouponCode === 'string' ? raw.popupCouponCode : undefined,
+        popupDiscountText:
+          typeof raw.popupDiscountText === 'string' ? raw.popupDiscountText : undefined,
+        promoBannerTitle: typeof raw.promoBannerTitle === 'string' ? raw.promoBannerTitle : undefined,
+        promoBannerText: typeof raw.promoBannerText === 'string' ? raw.promoBannerText : undefined,
+      });
+    },
+    (error) => {
+      console.warn('Firestore storeMeta live listener skipped:', error.message);
+    }
+  );
+}
+
+export async function saveCategoryToFirestore(
+  cat: Category,
+  sortOrder = 0
+): Promise<boolean> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  const docId = sanitizeFirestoreId(cat.id || cat.slug);
+  const path = `categories/${docId}`;
+  const payload: Record<string, unknown> = {
+    id: docId,
+    slug: clampString(cat.slug || docId, 128),
+    name: clampString(cat.name, 160) || 'CATEGORY',
+    nameEn: clampString(cat.nameEn || cat.name, 160),
+    subtitle: clampString(cat.subtitle, 300),
+    image: sanitizeImageForFirestore(cat.image),
+    sortOrder: Math.max(0, Math.min(10000, Math.floor(sortOrder))),
+    updatedAt: serverTimestamp(),
+  };
+  if (cat.promoBanner) {
+    const safePromo = sanitizeImageForFirestore(cat.promoBanner);
+    if (safePromo) payload.promoBanner = safePromo;
+  }
+  if (cat.subcategories?.length) {
+    payload.subcategories = sanitizeStringList(cat.subcategories, 30, 80);
+  }
+  try {
+    await setDoc(doc(db, 'categories', docId), payload, { merge: false });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCategoryFromFirestore(categoryId: string): Promise<boolean> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  const docId = sanitizeFirestoreId(categoryId);
+  try {
+    await deleteDoc(doc(db, 'categories', docId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `categories/${docId}`);
+  }
+}
+
+export function subscribeLiveCategoriesFromFirestore(
+  onUpdate: (categories: Category[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'categories'), where('id', '!=', ''), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          return {
+            sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 999,
+            cat: {
+              id: String(data.id || d.id),
+              slug: String(data.slug || data.id || d.id),
+              name: String(data.name || ''),
+              nameEn: String(data.nameEn || data.name || ''),
+              subtitle: String(data.subtitle || ''),
+              image: String(data.image || ''),
+              promoBanner: typeof data.promoBanner === 'string' ? data.promoBanner : undefined,
+              subcategories: Array.isArray(data.subcategories)
+                ? data.subcategories.map(String)
+                : undefined,
+            } as Category,
+          };
+        })
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((x) => x.cat);
+      onUpdate(list);
+    },
+    (error) => {
+      console.warn('Firestore categories live listener skipped:', error.message);
+    }
+  );
+}
+
+export async function saveCouponToFirestore(coupon: CouponDefinition): Promise<boolean> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  const docId = sanitizeFirestoreId(coupon.code.toUpperCase());
+  const path = `coupons/${docId}`;
+  const payload: Record<string, unknown> = {
+    id: docId,
+    code: clampString(coupon.code.toUpperCase(), 60),
+    label: clampString(coupon.label, 160),
+    type: coupon.type === 'free_shipping' ? 'free_shipping' : 'percent',
+    value: Math.max(0, Math.min(10000000, Number(coupon.value) || 0)),
+    minOrder: Math.max(0, Math.min(10000000, Number(coupon.minOrder) || 0)),
+    active: coupon.active !== false,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'coupons', docId), payload, { merge: false });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCouponFromFirestore(code: string): Promise<boolean> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  const docId = sanitizeFirestoreId(code.toUpperCase());
+  try {
+    await deleteDoc(doc(db, 'coupons', docId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `coupons/${docId}`);
+  }
+}
+
+export function subscribeLiveCouponsFromFirestore(
+  onUpdate: (coupons: CouponDefinition[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'coupons'), where('id', '!=', ''), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: CouponDefinition[] = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          code: String(data.code || ''),
+          label: String(data.label || ''),
+          type: data.type === 'free_shipping' ? 'free_shipping' : 'percent',
+          value: Number(data.value) || 0,
+          minOrder: Number(data.minOrder) || 0,
+          active: data.active !== false,
+        };
+      });
+      onUpdate(list);
+    },
+    (error) => {
+      console.warn('Firestore coupons live listener skipped:', error.message);
+    }
+  );
+}
+
+export async function saveHeroSlideToFirestore(
+  slide: HeroSlide,
+  sortOrder = 0
+): Promise<boolean> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  const docId = sanitizeFirestoreId(slide.id);
+  const path = `heroSlides/${docId}`;
+  const payload: Record<string, unknown> = {
+    id: docId,
+    kicker: clampString(slide.kicker, 120),
+    title: clampString(slide.title, 240),
+    subtitle: clampString(slide.subtitle, 600),
+    ctaLabel: clampString(slide.ctaLabel, 80),
+    ctaCategory: clampString(slide.ctaCategory, 120),
+    image: sanitizeImageForFirestore(slide.image),
+    fullBanner: Boolean(slide.fullBanner),
+    gradient: clampString(slide.gradient, 200),
+    sortOrder: Math.max(0, Math.min(10000, Math.floor(sortOrder))),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'heroSlides', docId), payload, { merge: false });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteHeroSlideFromFirestore(slideId: string): Promise<boolean> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  const docId = sanitizeFirestoreId(slideId);
+  try {
+    await deleteDoc(doc(db, 'heroSlides', docId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `heroSlides/${docId}`);
+  }
+}
+
+export function subscribeLiveHeroSlidesFromFirestore(
+  onUpdate: (slides: HeroSlide[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'heroSlides'), where('id', '!=', ''), limit(40));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          return {
+            sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 999,
+            slide: {
+              id: String(data.id || d.id),
+              kicker: String(data.kicker || ''),
+              title: String(data.title || ''),
+              subtitle: String(data.subtitle || ''),
+              ctaLabel: String(data.ctaLabel || 'ORDER NOW'),
+              ctaCategory:
+                typeof data.ctaCategory === 'string' && data.ctaCategory
+                  ? data.ctaCategory
+                  : undefined,
+              image: String(data.image || ''),
+              fullBanner: Boolean(data.fullBanner),
+              gradient: typeof data.gradient === 'string' ? data.gradient : undefined,
+            } as HeroSlide,
+          };
+        })
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((x) => x.slide);
+      onUpdate(list);
+    },
+    (error) => {
+      console.warn('Firestore heroSlides live listener skipped:', error.message);
+    }
+  );
+}
+
+export async function syncAllStoreDataToFirestore(input: {
+  products: Product[];
+  landingPages: LandingPageConfig[];
+  settings: SiteSettings;
+  categories: Category[];
+  coupons: CouponDefinition[];
+  offers: SpecialOfferSettings;
+}): Promise<{
+  products: number;
+  landingPages: number;
+  categories: number;
+  coupons: number;
+  slides: number;
+}> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) {
+    throw new Error('Verified admin Google account required to sync to live cloud.');
+  }
+
+  await saveSiteSettingsToFirestore(input.settings);
+
+  // Products: upsert all current & delete cloud docs removed locally
+  const keepProductIds = new Set(input.products.map((p) => sanitizeFirestoreId(p.id)));
+  let pCount = 0;
+  for (const p of input.products) {
+    if (await saveProductToFirestore(p)) pCount += 1;
+  }
+  const existingProdSnap = await getDocs(
+    query(collection(db, 'products'), where('id', '!=', ''), limit(250))
+  );
+  for (const d of existingProdSnap.docs) {
+    if (!keepProductIds.has(d.id)) {
+      await deleteDoc(d.ref);
+    }
+  }
+
+  // Landing pages: upsert all current & delete cloud docs removed locally
+  const keepLpIds = new Set(input.landingPages.map((lp) => sanitizeFirestoreId(lp.id)));
+  let lpCount = 0;
+  for (const lp of input.landingPages) {
+    if (await saveLandingPageToFirestore(lp)) lpCount += 1;
+  }
+  const existingLpSnap = await getDocs(
+    query(collection(db, 'landingPages'), where('id', '!=', ''), limit(100))
+  );
+  for (const d of existingLpSnap.docs) {
+    if (!keepLpIds.has(d.id)) {
+      await deleteDoc(d.ref);
+    }
+  }
+
+  // Categories
+  const keepCatIds = new Set(
+    input.categories.map((c) => sanitizeFirestoreId(c.id || c.slug))
+  );
+  let cCount = 0;
+  for (let i = 0; i < input.categories.length; i += 1) {
+    if (await saveCategoryToFirestore(input.categories[i], i)) cCount += 1;
+  }
+  const existingCatSnap = await getDocs(
+    query(collection(db, 'categories'), where('id', '!=', ''), limit(100))
+  );
+  for (const d of existingCatSnap.docs) {
+    if (!keepCatIds.has(d.id)) {
+      await deleteDoc(d.ref);
+    }
+  }
+
+  // Coupons
+  const keepCouponIds = new Set(
+    input.coupons.map((c) => sanitizeFirestoreId(c.code.toUpperCase()))
+  );
+  let cpCount = 0;
+  for (const cp of input.coupons) {
+    if (await saveCouponToFirestore(cp)) cpCount += 1;
+  }
+  const existingCouponSnap = await getDocs(
+    query(collection(db, 'coupons'), where('id', '!=', ''), limit(100))
+  );
+  for (const d of existingCouponSnap.docs) {
+    if (!keepCouponIds.has(d.id)) {
+      await deleteDoc(d.ref);
+    }
+  }
+
+  // Hero slides + Offer popup/promo meta
+  const keepSlideIds = new Set(input.offers.heroSlides.map((s) => sanitizeFirestoreId(s.id)));
+  let sCount = 0;
+  for (let i = 0; i < input.offers.heroSlides.length; i += 1) {
+    if (await saveHeroSlideToFirestore(input.offers.heroSlides[i], i)) sCount += 1;
+  }
+  const existingSlideSnap = await getDocs(
+    query(collection(db, 'heroSlides'), where('id', '!=', ''), limit(40))
+  );
+  for (const d of existingSlideSnap.docs) {
+    if (!keepSlideIds.has(d.id)) {
+      await deleteDoc(d.ref);
+    }
+  }
+
+  await saveStoreMetaToFirestore({
+    productsSynced: true,
+    landingPagesSynced: true,
+    categoriesSynced: true,
+    couponsSynced: true,
+    offersSynced: true,
+    popupEnabled: Boolean(input.offers.popupEnabled),
+    popupTitle: input.offers.popupTitle,
+    popupSubtitle: input.offers.popupSubtitle,
+    popupCouponCode: input.offers.popupCouponCode,
+    popupDiscountText: input.offers.popupDiscountText,
+    promoBannerTitle: input.offers.promoBannerTitle,
+    promoBannerText: input.offers.promoBannerText,
+  });
+
+  return {
+    products: pCount,
+    landingPages: lpCount,
+    categories: cCount,
+    coupons: cpCount,
+    slides: sCount,
+  };
 }
 
 function mapDocToProduct(data: Record<string, unknown>): Product {
@@ -394,15 +825,17 @@ export async function loadProductsFromFirestore(): Promise<Product[]> {
 }
 
 export function subscribeLiveProductsFromFirestore(
-  onUpdate: (products: Product[]) => void
+  onUpdate: (products: Product[], hasDocs: boolean) => void
 ): Unsubscribe {
   const path = 'products';
   const q = query(collection(db, path), where('id', '!=', ''), limit(250));
   return onSnapshot(
     q,
     (snap) => {
-      if (snap.empty) return;
-      onUpdate(snap.docs.map((d) => mapDocToProduct(d.data() as Record<string, unknown>)));
+      onUpdate(
+        snap.docs.map((d) => mapDocToProduct(d.data() as Record<string, unknown>)),
+        !snap.empty
+      );
     },
     (error) => {
       console.warn('Firestore products live listener skipped:', error.message);
@@ -411,15 +844,17 @@ export function subscribeLiveProductsFromFirestore(
 }
 
 export function subscribeLiveLandingPagesFromFirestore(
-  onUpdate: (pages: LandingPageConfig[]) => void
+  onUpdate: (pages: LandingPageConfig[], hasDocs: boolean) => void
 ): Unsubscribe {
   const path = 'landingPages';
   const q = query(collection(db, path), where('id', '!=', ''), limit(100));
   return onSnapshot(
     q,
     (snap) => {
-      if (snap.empty) return;
-      onUpdate(snap.docs.map((d) => mapDocToLandingPage(d.data() as Record<string, unknown>)));
+      onUpdate(
+        snap.docs.map((d) => mapDocToLandingPage(d.data() as Record<string, unknown>)),
+        !snap.empty
+      );
     },
     (error) => {
       console.warn('Firestore landingPages live listener skipped:', error.message);

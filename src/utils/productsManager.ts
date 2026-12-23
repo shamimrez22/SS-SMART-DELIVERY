@@ -3,7 +3,9 @@ import type { Product, ProductReview } from '../types';
 import {
   deleteProductFromFirestore,
   saveProductToFirestore,
+  saveStoreMetaToFirestore,
   subscribeLiveProductsFromFirestore,
+  subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
 import { LOCAL_ADMIN_TOKEN } from './localAuth';
 import { subscribeRealtimeEvent } from './realtimeSync';
@@ -16,6 +18,25 @@ let memoryCache: Product[] | null = null;
 let hydratedFromIdb = false;
 let hydratedFromServer = false;
 let realtimeAttached = false;
+let cloudProductsAuthoritative = false;
+let cloudProductsSyncedFlag = false;
+let lastCloudProducts: Product[] | null = null;
+
+function persistAndEmit(next: Product[]): void {
+  memoryCache = next;
+  void idbSet(PRODUCTS_STORAGE_KEY, next);
+  if (next.length <= 120) {
+    try {
+      const serialized = JSON.stringify(next);
+      if (serialized.length < 1_500_000) {
+        safeLocalSet(PRODUCTS_STORAGE_KEY, serialized);
+      }
+    } catch {
+      // Rely on IndexedDB + cloud sync
+    }
+  }
+  window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: next }));
+}
 
 function readInitialSync(): Product[] {
   if (memoryCache) return memoryCache;
@@ -26,8 +47,7 @@ function readInitialSync(): Product[] {
       return memoryCache;
     }
     const parsed = JSON.parse(raw);
-    memoryCache =
-      Array.isArray(parsed) && parsed.length > 0 ? (parsed as Product[]) : DEFAULT_PRODUCTS;
+    memoryCache = Array.isArray(parsed) ? (parsed as Product[]) : DEFAULT_PRODUCTS;
     return memoryCache;
   } catch {
     memoryCache = DEFAULT_PRODUCTS;
@@ -39,7 +59,12 @@ export function hydrateProductsFromDB(): void {
   if (!hydratedFromIdb && typeof window !== 'undefined') {
     hydratedFromIdb = true;
     void idbGet<Product[]>(PRODUCTS_STORAGE_KEY).then((stored) => {
-      if (Array.isArray(stored) && stored.length > 0 && !hydratedFromServer) {
+      if (
+        Array.isArray(stored) &&
+        stored.length > 0 &&
+        !hydratedFromServer &&
+        !cloudProductsAuthoritative
+      ) {
         memoryCache = stored;
         window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: stored }));
       }
@@ -51,10 +76,9 @@ export function hydrateProductsFromDB(): void {
     void fetch('/api/store/products', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { products?: Product[] } | null) => {
+        if (cloudProductsAuthoritative) return;
         if (data && Array.isArray(data.products) && data.products.length > 0) {
-          memoryCache = data.products;
-          safeLocalSet(PRODUCTS_STORAGE_KEY, JSON.stringify(data.products));
-          window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: data.products }));
+          persistAndEmit(data.products);
         }
       })
       .catch(() => {
@@ -65,57 +89,64 @@ export function hydrateProductsFromDB(): void {
   if (!realtimeAttached && typeof window !== 'undefined') {
     realtimeAttached = true;
     subscribeRealtimeEvent('products', (payload) => {
+      if (cloudProductsAuthoritative) return;
       const evt = payload as { action?: string; product?: Product; id?: string } | null;
       if (!evt) return;
       const current = readInitialSync();
       if (evt.action === 'upsert' && evt.product?.id) {
         const idx = current.findIndex((p) => p.id === evt.product!.id);
-        const next = idx >= 0 ? current.map((p, i) => (i === idx ? evt.product! : p)) : [evt.product!, ...current];
-        memoryCache = next;
-        void idbSet(PRODUCTS_STORAGE_KEY, next);
-        window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: next }));
+        const next =
+          idx >= 0
+            ? current.map((p, i) => (i === idx ? evt.product! : p))
+            : [evt.product!, ...current];
+        persistAndEmit(next);
       } else if (evt.action === 'delete' && evt.id) {
-        const next = current.filter((p) => p.id !== evt.id);
-        memoryCache = next;
-        void idbSet(PRODUCTS_STORAGE_KEY, next);
-        window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: next }));
+        persistAndEmit(current.filter((p) => p.id !== evt.id));
       } else if (evt.action === 'sync') {
         void fetch('/api/store/products', { cache: 'no-store' })
           .then((res) => (res.ok ? res.json() : null))
           .then((data: { products?: Product[] } | null) => {
+            if (cloudProductsAuthoritative) return;
             if (data && Array.isArray(data.products)) {
-              memoryCache = data.products;
-              void idbSet(PRODUCTS_STORAGE_KEY, data.products);
-              window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: data.products }));
+              persistAndEmit(data.products);
             }
           })
           .catch(() => {});
       }
     });
 
-    // Live permanent catalog sync from Firestore (merges cloud products into local cache)
-    subscribeLiveProductsFromFirestore((remoteProducts) => {
-      if (!remoteProducts.length) return;
-      const map = new Map<string, Product>();
-      for (const p of readInitialSync()) map.set(p.id, p);
-      for (const p of remoteProducts) map.set(p.id, p);
-      const merged = Array.from(map.values()).sort(
-        (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
-      );
-      memoryCache = merged;
-      void idbSet(PRODUCTS_STORAGE_KEY, merged);
-      window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: merged }));
+    // Track cloud catalog sync flag so even deleting the very last product syncs everywhere
+    subscribeLiveStoreMetaFromFirestore((meta) => {
+      if (meta.productsSynced === true) {
+        cloudProductsSyncedFlag = true;
+        if (lastCloudProducts !== null) {
+          cloudProductsAuthoritative = true;
+          persistAndEmit(lastCloudProducts);
+        }
+      }
     });
 
-    // Wake-up sync: whenever any phone/PC tab becomes visible again, pull freshest catalog immediately
+    // Authoritative real-time catalog sync from Firestore across ALL browsers & devices
+    subscribeLiveProductsFromFirestore((remoteProducts, hasDocs) => {
+      const sorted = [...remoteProducts].sort(
+        (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+      );
+      lastCloudProducts = sorted;
+      if (hasDocs || cloudProductsSyncedFlag) {
+        cloudProductsAuthoritative = true;
+        persistAndEmit(sorted);
+      }
+    });
+
+    // Wake-up fallback only when Firestore cloud is not yet authoritative
     const syncLatestProducts = () => {
+      if (cloudProductsAuthoritative) return;
       void fetch('/api/store/products', { cache: 'no-store' })
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { products?: Product[] } | null) => {
+          if (cloudProductsAuthoritative) return;
           if (data && Array.isArray(data.products) && data.products.length > 0) {
-            memoryCache = data.products;
-            void idbSet(PRODUCTS_STORAGE_KEY, data.products);
-            window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: data.products }));
+            persistAndEmit(data.products);
           }
         })
         .catch(() => {});
@@ -149,10 +180,16 @@ export async function pushProductsToServer(
 export async function upsertProductOnServer(
   product: Product,
   authToken?: string | null
-): Promise<{ ok: boolean }> {
-  // Persist permanently to Firestore in parallel when verified admin is connected
+): Promise<{ ok: boolean; cloudSynced: boolean }> {
   const cloudOk = await saveProductToFirestore(product).catch(() => false);
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return { ok: cloudOk };
+  if (cloudOk) {
+    cloudProductsAuthoritative = true;
+    cloudProductsSyncedFlag = true;
+    void saveStoreMetaToFirestore({ productsSynced: true }).catch(() => {});
+  }
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) {
+    return { ok: cloudOk, cloudSynced: cloudOk };
+  }
   try {
     const res = await fetch('/api/admin/products/upsert', {
       method: 'POST',
@@ -162,9 +199,9 @@ export async function upsertProductOnServer(
       },
       body: JSON.stringify({ product }),
     });
-    return { ok: res.ok || cloudOk };
+    return { ok: res.ok || cloudOk, cloudSynced: cloudOk };
   } catch {
-    return { ok: cloudOk };
+    return { ok: cloudOk, cloudSynced: cloudOk };
   }
 }
 
@@ -172,7 +209,15 @@ export async function deleteProductOnServer(
   productId: string,
   authToken?: string | null
 ): Promise<void> {
-  void deleteProductFromFirestore(productId).catch(() => {});
+  void deleteProductFromFirestore(productId)
+    .then((ok) => {
+      if (ok) {
+        cloudProductsAuthoritative = true;
+        cloudProductsSyncedFlag = true;
+        void saveStoreMetaToFirestore({ productsSynced: true }).catch(() => {});
+      }
+    })
+    .catch(() => {});
   if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
   try {
     await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
@@ -195,24 +240,10 @@ export function saveProducts(
   authToken?: string | null,
   options?: { skipServerPush?: boolean }
 ): Product[] {
-  memoryCache = products;
-  // Async IndexedDB holds massive catalogs cleanly with zero UI freeze
-  void idbSet(PRODUCTS_STORAGE_KEY, products);
-  // Keep fast localStorage mirror only when payload is compact enough (< ~1.5MB)
-  if (products.length <= 120) {
-    try {
-      const serialized = JSON.stringify(products);
-      if (serialized.length < 1_500_000) {
-        safeLocalSet(PRODUCTS_STORAGE_KEY, serialized);
-      }
-    } catch {
-      // Rely on IndexedDB + server sync
-    }
-  }
+  persistAndEmit(products);
   if (!options?.skipServerPush) {
     void pushProductsToServer(products, authToken);
   }
-  window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: products }));
   return products;
 }
 

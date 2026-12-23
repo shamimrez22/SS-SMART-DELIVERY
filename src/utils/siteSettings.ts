@@ -12,6 +12,7 @@ export const SITE_SETTINGS_EVENT = 'site-settings-changed';
 
 let hydratedFromServer = false;
 let realtimeAttached = false;
+let cloudSettingsAuthoritative = false;
 
 function normalizeSettings(parsed: Partial<SiteSettings>): SiteSettings {
   return {
@@ -56,6 +57,7 @@ export function hydrateSiteSettingsFromServer(): void {
     void fetch('/api/store/settings', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { settings?: Partial<SiteSettings> | null } | null) => {
+        if (cloudSettingsAuthoritative) return;
         if (data?.settings && typeof data.settings === 'object') {
           applyIncomingSettings(data.settings);
         }
@@ -67,15 +69,16 @@ export function hydrateSiteSettingsFromServer(): void {
 
   if (!realtimeAttached) {
     realtimeAttached = true;
-    // Instant cross-device push from server SSE
     subscribeRealtimeEvent('settings', (payload) => {
+      if (cloudSettingsAuthoritative) return;
       const data = payload as { settings?: Partial<SiteSettings> } | null;
       if (data?.settings && typeof data.settings === 'object') {
         applyIncomingSettings(data.settings);
       }
     });
-    // Real-time push from Firestore cloud
+    // Authoritative real-time push from Firestore cloud
     subscribeLiveSiteSettingsFromFirestore((remoteSettings) => {
+      cloudSettingsAuthoritative = true;
       applyIncomingSettings(remoteSettings);
     });
   }
@@ -103,9 +106,13 @@ export async function pushSiteSettingsToServer(
 export function saveSiteSettings(next: SiteSettings, authToken?: string | null): SiteSettings {
   localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(next));
   void pushSiteSettingsToServer(next, authToken);
-  void saveSiteSettingsToFirestore(next).catch(() => {
-    // Ignore if admin hasn't linked Firebase Google session yet
-  });
+  void saveSiteSettingsToFirestore(next)
+    .then((ok) => {
+      if (ok) cloudSettingsAuthoritative = true;
+    })
+    .catch(() => {
+      // Admin cloud not connected yet
+    });
   window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: next }));
   return next;
 }

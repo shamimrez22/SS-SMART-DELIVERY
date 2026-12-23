@@ -121,21 +121,27 @@ service cloud.firestore {
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['siteName', 'updatedAt'])
         && data.keys().hasOnly([
-          'siteName', 'siteNameEn', 'tagline', 'phone', 'whatsapp', 'email', 'address',
-          'showNoticeBar', 'announcementBadge',
+          'siteName', 'siteNameEn', 'tagline', 'ownerName', 'phone', 'whatsapp', 'email', 'address',
+          'description', 'noticeBarText', 'showNoticeBar', 'announcementBadge',
           'announcementTopEnabled', 'announcementTopText',
           'announcementMiddleEnabled', 'announcementMiddleText',
           'announcementBottomEnabled', 'announcementBottomText',
-          'primaryColor', 'gridCols', 'freeDeliveryThreshold',
-          'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
+          'facebookUrl', 'instagramUrl', 'youtubeUrl', 'tiktokUrl', 'messengerUrl', 'websiteUrl',
+          'privacyUrl', 'termsUrl', 'refundPolicyUrl', 'shippingPolicyUrl',
+          'bkashNumber', 'nagadNumber', 'metaPixelId',
+          'primaryColor', 'gridCols', 'showLiveSupport', 'courierName',
+          'freeDeliveryThreshold', 'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
         ])
         && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120
         && isOptionalString(data, 'siteNameEn', 120)
         && isOptionalString(data, 'tagline', 200)
+        && isOptionalString(data, 'ownerName', 120)
         && isOptionalString(data, 'phone', 40)
         && isOptionalString(data, 'whatsapp', 40)
         && isOptionalString(data, 'email', 160)
         && isOptionalString(data, 'address', 300)
+        && isOptionalString(data, 'description', 1000)
+        && isOptionalString(data, 'noticeBarText', 600)
         && isOptionalBool(data, 'showNoticeBar')
         && isOptionalString(data, 'announcementBadge', 40)
         && isOptionalBool(data, 'announcementTopEnabled')
@@ -144,11 +150,98 @@ service cloud.firestore {
         && isOptionalString(data, 'announcementMiddleText', 600)
         && isOptionalBool(data, 'announcementBottomEnabled')
         && isOptionalString(data, 'announcementBottomText', 600)
+        && isOptionalString(data, 'facebookUrl', 300)
+        && isOptionalString(data, 'instagramUrl', 300)
+        && isOptionalString(data, 'youtubeUrl', 300)
+        && isOptionalString(data, 'tiktokUrl', 300)
+        && isOptionalString(data, 'messengerUrl', 300)
+        && isOptionalString(data, 'websiteUrl', 300)
+        && isOptionalString(data, 'privacyUrl', 300)
+        && isOptionalString(data, 'termsUrl', 300)
+        && isOptionalString(data, 'refundPolicyUrl', 300)
+        && isOptionalString(data, 'shippingPolicyUrl', 300)
+        && isOptionalString(data, 'bkashNumber', 40)
+        && isOptionalString(data, 'nagadNumber', 40)
+        && isOptionalString(data, 'metaPixelId', 80)
         && isOptionalString(data, 'primaryColor', 30)
         && isOptionalNumber(data, 'gridCols', 2, 6)
+        && isOptionalBool(data, 'showLiveSupport')
+        && isOptionalString(data, 'courierName', 80)
         && isOptionalNumber(data, 'freeDeliveryThreshold', 0, 10000000)
         && isOptionalNumber(data, 'dhakaDeliveryCharge', 0, 100000)
         && isOptionalNumber(data, 'outsideDeliveryCharge', 0, 100000)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'slug', 'name', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'slug', 'name', 'nameEn', 'subtitle', 'image', 'promoBanner',
+          'subcategories', 'sortOrder', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && isOptionalString(data, 'nameEn', 160)
+        && isOptionalString(data, 'subtitle', 300)
+        && isOptionalString(data, 'image', 600000)
+        && isOptionalString(data, 'promoBanner', 600000)
+        && isOptionalStringList(data, 'subcategories', 30)
+        && isOptionalNumber(data, 'sortOrder', 0, 10000)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCoupon(data) {
+      return data.keys().hasAll(['id', 'code', 'type', 'value', 'minOrder', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'code', 'label', 'type', 'value', 'minOrder', 'active', 'updatedAt'])
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 60
+        && isOptionalString(data, 'label', 160)
+        && data.type in ['percent', 'free_shipping']
+        && data.value is number && data.value >= 0 && data.value <= 10000000
+        && data.minOrder is number && data.minOrder >= 0 && data.minOrder <= 10000000
+        && isOptionalBool(data, 'active')
+        && data.updatedAt == request.time;
+    }
+
+    function isValidHeroSlide(data) {
+      return data.keys().hasAll(['id', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'kicker', 'title', 'subtitle', 'ctaLabel', 'ctaCategory',
+          'image', 'fullBanner', 'gradient', 'sortOrder', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isOptionalString(data, 'kicker', 120)
+        && isOptionalString(data, 'title', 240)
+        && isOptionalString(data, 'subtitle', 600)
+        && isOptionalString(data, 'ctaLabel', 80)
+        && isOptionalString(data, 'ctaCategory', 120)
+        && isOptionalString(data, 'image', 600000)
+        && isOptionalBool(data, 'fullBanner')
+        && isOptionalString(data, 'gradient', 200)
+        && isOptionalNumber(data, 'sortOrder', 0, 10000)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidStoreMeta(data) {
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly([
+          'productsSynced', 'landingPagesSynced', 'categoriesSynced', 'couponsSynced', 'offersSynced',
+          'popupEnabled', 'popupTitle', 'popupSubtitle', 'popupCouponCode', 'popupDiscountText',
+          'promoBannerTitle', 'promoBannerText', 'updatedAt'
+        ])
+        && isOptionalBool(data, 'productsSynced')
+        && isOptionalBool(data, 'landingPagesSynced')
+        && isOptionalBool(data, 'categoriesSynced')
+        && isOptionalBool(data, 'couponsSynced')
+        && isOptionalBool(data, 'offersSynced')
+        && isOptionalBool(data, 'popupEnabled')
+        && isOptionalString(data, 'popupTitle', 200)
+        && isOptionalString(data, 'popupSubtitle', 500)
+        && isOptionalString(data, 'popupCouponCode', 60)
+        && isOptionalString(data, 'popupDiscountText', 120)
+        && isOptionalString(data, 'promoBannerTitle', 200)
+        && isOptionalString(data, 'promoBannerText', 500)
         && data.updatedAt == request.time;
     }
 
@@ -241,13 +334,71 @@ service cloud.firestore {
       allow create: if isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming()) && isAdmin();
       allow update: if isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'siteName', 'siteNameEn', 'tagline', 'phone', 'whatsapp', 'email', 'address',
-          'showNoticeBar', 'announcementBadge',
+          'siteName', 'siteNameEn', 'tagline', 'ownerName', 'phone', 'whatsapp', 'email', 'address',
+          'description', 'noticeBarText', 'showNoticeBar', 'announcementBadge',
           'announcementTopEnabled', 'announcementTopText',
           'announcementMiddleEnabled', 'announcementMiddleText',
           'announcementBottomEnabled', 'announcementBottomText',
-          'primaryColor', 'gridCols', 'freeDeliveryThreshold',
-          'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
+          'facebookUrl', 'instagramUrl', 'youtubeUrl', 'tiktokUrl', 'messengerUrl', 'websiteUrl',
+          'privacyUrl', 'termsUrl', 'refundPolicyUrl', 'shippingPolicyUrl',
+          'bkashNumber', 'nagadNumber', 'metaPixelId',
+          'primaryColor', 'gridCols', 'showLiveSupport', 'courierName',
+          'freeDeliveryThreshold', 'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if resource.data.id is string;
+      allow create: if isValidId(categoryId) && isValidCategory(incoming()) && incoming().id == categoryId && isAdmin();
+      allow update: if isValidId(categoryId) && isValidCategory(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'name', 'nameEn', 'subtitle', 'image', 'promoBanner',
+          'subcategories', 'sortOrder', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    match /coupons/{couponId} {
+      allow get: if isValidId(couponId);
+      allow list: if resource.data.id is string;
+      allow create: if isValidId(couponId) && isValidCoupon(incoming()) && incoming().id == couponId && isAdmin();
+      allow update: if isValidId(couponId) && isValidCoupon(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'label', 'type', 'value', 'minOrder', 'active', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(couponId) && isAdmin();
+    }
+
+    match /heroSlides/{slideId} {
+      allow get: if isValidId(slideId);
+      allow list: if resource.data.id is string;
+      allow create: if isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == slideId && isAdmin();
+      allow update: if isValidId(slideId) && isValidHeroSlide(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'kicker', 'title', 'subtitle', 'ctaLabel', 'ctaCategory',
+          'image', 'fullBanner', 'gradient', 'sortOrder', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(slideId) && isAdmin();
+    }
+
+    match /storeMeta/{metaId} {
+      allow get: if isValidId(metaId) && metaId == 'global';
+      allow list: if false;
+      allow create: if isValidId(metaId) && metaId == 'global' && isValidStoreMeta(incoming()) && isAdmin();
+      allow update: if isValidId(metaId) && metaId == 'global' && isValidStoreMeta(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'productsSynced', 'landingPagesSynced', 'categoriesSynced', 'couponsSynced', 'offersSynced',
+          'popupEnabled', 'popupTitle', 'popupSubtitle', 'popupCouponCode', 'popupDiscountText',
+          'promoBannerTitle', 'promoBannerText', 'updatedAt'
         ])
         && isAdmin();
       allow delete: if false;

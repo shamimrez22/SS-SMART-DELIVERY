@@ -178,6 +178,14 @@
           "type": "string",
           "maxLength": 120
         },
+        "tagline": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 120
+        },
         "phone": {
           "type": "string",
           "maxLength": 40
@@ -185,6 +193,22 @@
         "whatsapp": {
           "type": "string",
           "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "noticeBarText": {
+          "type": "string",
+          "maxLength": 600
         },
         "showNoticeBar": {
           "type": "boolean"
@@ -214,9 +238,32 @@
           "type": "string",
           "maxLength": 600
         },
+        "facebookUrl": { "type": "string", "maxLength": 300 },
+        "instagramUrl": { "type": "string", "maxLength": 300 },
+        "youtubeUrl": { "type": "string", "maxLength": 300 },
+        "tiktokUrl": { "type": "string", "maxLength": 300 },
+        "messengerUrl": { "type": "string", "maxLength": 300 },
+        "websiteUrl": { "type": "string", "maxLength": 300 },
+        "privacyUrl": { "type": "string", "maxLength": 300 },
+        "termsUrl": { "type": "string", "maxLength": 300 },
+        "refundPolicyUrl": { "type": "string", "maxLength": 300 },
+        "shippingPolicyUrl": { "type": "string", "maxLength": 300 },
+        "bkashNumber": { "type": "string", "maxLength": 40 },
+        "nagadNumber": { "type": "string", "maxLength": 40 },
+        "metaPixelId": { "type": "string", "maxLength": 80 },
         "primaryColor": {
           "type": "string",
           "maxLength": 30
+        },
+        "gridCols": {
+          "type": "number"
+        },
+        "showLiveSupport": {
+          "type": "boolean"
+        },
+        "courierName": {
+          "type": "string",
+          "maxLength": 80
         },
         "freeDeliveryThreshold": {
           "type": "number"
@@ -233,6 +280,79 @@
         }
       },
       "required": ["siteName", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Storefront category synced in real time across all browsers and devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "nameEn": { "type": "string", "maxLength": 160 },
+        "subtitle": { "type": "string", "maxLength": 300 },
+        "image": { "type": "string", "maxLength": 600000 },
+        "promoBanner": { "type": "string", "maxLength": 600000 },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "updatedAt"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Discount coupon synced in real time across all browsers and devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "label": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["percent", "free_shipping"] },
+        "value": { "type": "number" },
+        "minOrder": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "type", "value", "minOrder", "updatedAt"]
+    },
+    "HeroSlide": {
+      "title": "HeroSlide",
+      "description": "Homepage slider banner synced in real time across all browsers and devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kicker": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 240 },
+        "subtitle": { "type": "string", "maxLength": 600 },
+        "ctaLabel": { "type": "string", "maxLength": 80 },
+        "ctaCategory": { "type": "string", "maxLength": 120 },
+        "image": { "type": "string", "maxLength": 600000 },
+        "fullBanner": { "type": "boolean" },
+        "gradient": { "type": "string", "maxLength": 200 },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "updatedAt"]
+    },
+    "StoreMeta": {
+      "title": "StoreMeta",
+      "description": "Cloud sync metadata flags plus popup and promo banner copy synced across all browsers.",
+      "type": "object",
+      "properties": {
+        "productsSynced": { "type": "boolean" },
+        "landingPagesSynced": { "type": "boolean" },
+        "categoriesSynced": { "type": "boolean" },
+        "couponsSynced": { "type": "boolean" },
+        "offersSynced": { "type": "boolean" },
+        "popupEnabled": { "type": "boolean" },
+        "popupTitle": { "type": "string", "maxLength": 200 },
+        "popupSubtitle": { "type": "string", "maxLength": 500 },
+        "popupCouponCode": { "type": "string", "maxLength": 60 },
+        "popupDiscountText": { "type": "string", "maxLength": 120 },
+        "promoBannerTitle": { "type": "string", "maxLength": 200 },
+        "promoBannerText": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
     },
     "AdminUser": {
       "title": "AdminUser",
@@ -326,6 +446,22 @@
     "/siteSettings/{settingId}": {
       "schema": { "$ref": "#/entities/SiteSettings" },
       "description": "Publicly readable storefront settings and live notice bar announcements. Writable only by verified admins."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Publicly readable categories. Writable and deletable only by verified admins."
+    },
+    "/coupons/{couponId}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Publicly readable coupon definitions. Writable and deletable only by verified admins."
+    },
+    "/heroSlides/{slideId}": {
+      "schema": { "$ref": "#/entities/HeroSlide" },
+      "description": "Publicly readable hero slider banners. Writable and deletable only by verified admins."
+    },
+    "/storeMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/StoreMeta" },
+      "description": "Publicly readable catalog sync flags and popup/promo settings. Writable only by verified admins."
     },
     "/customerProfiles/{uid}": {
       "schema": { "$ref": "#/entities/CustomerProfile" },
