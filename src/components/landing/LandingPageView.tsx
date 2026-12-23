@@ -534,45 +534,10 @@ export function LandingPageView({
                   </div>
                 )}
 
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <h2 className="text-lg sm:text-xl font-black text-[#0B1E40] leading-snug">
-                      {displayProduct?.name || config.headline}
-                    </h2>
-                    {displayProduct?.sku && (
-                      <span className="text-[10.5px] font-extrabold text-[#008000] font-mono">
-                        SKU: {displayProduct.sku}
-                      </span>
-                    )}
-                  </div>
-
-                  {config.subheadline && (
-                    <p className="text-xs sm:text-sm font-medium text-gray-600 leading-relaxed">
-                      {config.subheadline}
-                    </p>
-                  )}
-
-                  {config.highlights.length > 0 && (
-                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs font-bold text-gray-700 pt-1">
-                      {config.highlights.map((item, i) => (
-                        <li key={i} className="flex items-start gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#008000] shrink-0 mt-0.5" />
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-2 text-[11px] pt-1">
-                    <div className="p-2 rounded-xs bg-[#ECFDF5] border border-[#008000]/25 flex items-center gap-1.5 font-extrabold text-[#065F46]">
-                      <Truck className="w-3.5 h-3.5 shrink-0" />
-                      <span>দ্রুত ডেলিভারি</span>
-                    </div>
-                    <div className="p-2 rounded-xs bg-[#FFF7ED] border border-[#F59E0B]/40 flex items-center gap-1.5 font-extrabold text-[#9A3412]">
-                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span>দেখে টাকা পরিশোধ</span>
-                    </div>
-                  </div>
+                <div className="pt-1">
+                  <h2 className="text-lg sm:text-xl font-black text-[#0B1E40] leading-snug">
+                    {displayProduct?.name || config.headline}
+                  </h2>
                 </div>
               </div>
 
@@ -923,6 +888,47 @@ export function LandingPageView({
           </div>
         </section>
       )}
+
+      {/* Product Details, Highlights & Trust Badges — placed at the very bottom */}
+      <section className="w-full px-3 sm:px-6 lg:px-8 pt-2 pb-2">
+        <div className="w-full max-w-6xl mx-auto">
+          <div className="bg-white border border-gray-200 rounded-xs p-4 sm:p-5 shadow-2xs space-y-3">
+            {displayProduct?.sku && (
+              <div className="text-[11px] font-extrabold text-[#008000] font-mono">
+                SKU: {displayProduct.sku}
+              </div>
+            )}
+
+            {config.subheadline && (
+              <p className="text-xs sm:text-sm font-medium text-gray-600 leading-relaxed">
+                {config.subheadline}
+              </p>
+            )}
+
+            {config.highlights.length > 0 && (
+              <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs font-bold text-gray-700 pt-0.5">
+                {config.highlights.map((item, i) => (
+                  <li key={i} className="flex items-start gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#008000] shrink-0 mt-0.5" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="grid grid-cols-2 gap-2 text-[11px] sm:max-w-md pt-1">
+              <div className="p-2 rounded-xs bg-[#ECFDF5] border border-[#008000]/25 flex items-center gap-1.5 font-extrabold text-[#065F46]">
+                <Truck className="w-3.5 h-3.5 shrink-0" />
+                <span>দ্রুত ডেলিভারি</span>
+              </div>
+              <div className="p-2 rounded-xs bg-[#FFF7ED] border border-[#F59E0B]/40 flex items-center gap-1.5 font-extrabold text-[#9A3412]">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>দেখে টাকা পরিশোধ</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Minimal Single-Line Footer inside Standalone Landing Page */}
       <footer className="w-full pt-5 pb-2 px-4 text-center text-[11px] font-semibold text-gray-500">

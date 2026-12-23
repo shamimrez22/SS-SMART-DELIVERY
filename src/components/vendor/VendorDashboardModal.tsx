@@ -363,23 +363,70 @@ export function VendorDashboardModal({
     }
   };
 
-  const handleAutoCreateLandingPageFromProduct = (prod: Product, openFbModal = false) => {
-    const existing = landingPages.find((lp) => lp.productId === prod.id);
-    if (existing) {
-      setSection('landing');
-      showToast(`Landing page ready: /?lp=${existing.slug}`);
-      if (openFbModal) setFbPostTarget(existing);
-      return existing;
-    }
+  const handleAutoCreateLandingPageFromProduct = (
+    prod: Product,
+    openFbModal = false,
+    productPool: Product[] = products
+  ) => {
     const disc = prod.discountPercent && prod.discountPercent > 0 ? prod.discountPercent : 0;
     const offerPrice = disc > 0 ? Math.round(prod.price * (1 - disc / 100)) : prod.price;
-    const uniqueSlug = ensureUniqueLandingSlug(prod.nameEn || prod.name || prod.sku, landingPages);
+    const dhakaDel =
+      typeof prod.dhakaDeliveryCharge === 'number'
+        ? prod.dhakaDeliveryCharge
+        : settings.dhakaDeliveryCharge;
+    const outsideDel =
+      typeof prod.outsideDeliveryCharge === 'number'
+        ? prod.outsideDeliveryCharge
+        : settings.outsideDeliveryCharge;
+    const sameCatRelated = productPool
+      .filter((item) => item.id !== prod.id && item.category === prod.category)
+      .slice(0, 4)
+      .map((item) => item.id);
+
     const highlights = [
       prod.material ? `MATERIAL: ${prod.material}` : '100% PREMIUM QUALITY GUARANTEED',
       prod.origin ? `ORIGIN: ${prod.origin}` : 'FAST NATIONWIDE HOME DELIVERY',
+      prod.unit ? `UNIT / SIZE: ${prod.unit}` : '',
+      prod.postId ? `SKU: ${prod.sku} · POST ID: ${prod.postId}` : `SKU: ${prod.sku}`,
+      dhakaDel === 0 && outsideDel === 0
+        ? 'FREE DELIVERY ALL OVER BANGLADESH'
+        : `DELIVERY: DHAKA ${dhakaDel === 0 ? 'FREE' : `৳${dhakaDel}`} · OUTSIDE ${outsideDel === 0 ? 'FREE' : `৳${outsideDel}`}`,
       'CASH ON DELIVERY — INSPECT BEFORE PAYING',
       '7-DAY EASY RETURN & EXCHANGE POLICY',
-    ];
+    ].filter(Boolean);
+
+    const existing = landingPages.find((lp) => lp.productId === prod.id);
+    if (existing) {
+      const updated: LandingPageConfig = {
+        ...existing,
+        headline: prod.name,
+        subheadline:
+          prod.description ||
+          `${prod.name} — Order now with Cash On Delivery and fast nationwide shipping.`,
+        mainImage: prod.image || existing.mainImage,
+        relatedCategory: prod.category || existing.relatedCategory,
+        relatedProductIds:
+          sameCatRelated.length > 0 ? sameCatRelated : existing.relatedProductIds,
+        offerPrice: Math.max(0, offerPrice),
+        regularPrice: Math.max(offerPrice, prod.price),
+        badgeText: disc > 0 ? `${disc}% SPECIAL DISCOUNT` : 'SPECIAL OFFER',
+        highlights,
+        ctaText: 'অর্ডার করুন — CASH ON DELIVERY',
+        active: true,
+      };
+      const nextPages = [
+        updated,
+        ...landingPages.filter((lp) => lp.id !== existing.id),
+      ];
+      saveLandingPages(nextPages, authToken);
+      setSection('landing');
+      setLpPage(1);
+      showToast(`Landing page synced & saved! /?lp=${updated.slug}`);
+      if (openFbModal) setFbPostTarget(updated);
+      return updated;
+    }
+
+    const uniqueSlug = ensureUniqueLandingSlug(prod.nameEn || prod.name || prod.sku, landingPages);
     const created: LandingPageConfig = {
       id: `lp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       slug: uniqueSlug,
@@ -390,6 +437,7 @@ export function VendorDashboardModal({
       productId: prod.id,
       mainImage: prod.image || undefined,
       relatedCategory: prod.category || undefined,
+      relatedProductIds: sameCatRelated.length > 0 ? sameCatRelated : undefined,
       offerPrice: Math.max(0, offerPrice),
       regularPrice: Math.max(offerPrice, prod.price),
       badgeText: disc > 0 ? `${disc}% SPECIAL DISCOUNT` : 'SPECIAL OFFER',
@@ -400,7 +448,8 @@ export function VendorDashboardModal({
     };
     saveLandingPages([created, ...landingPages], authToken);
     setSection('landing');
-    showToast(`Auto Landing Page created! Link: /?lp=${uniqueSlug}`);
+    setLpPage(1);
+    showToast(`Full Landing Page saved! Link: /?lp=${uniqueSlug}`);
     if (openFbModal) setFbPostTarget(created);
     return created;
   };
@@ -670,11 +719,10 @@ export function VendorDashboardModal({
     }
   };
 
-  const handleSaveProduct = (e: FormEvent) => {
-    e.preventDefault();
+  const persistProductFromDraft = (): { saved: Product; nextList: Product[] } | null => {
     if (!prodDraft.name.trim()) {
       setAiDescError('PRODUCT NAME (পণ্যের নাম) লিখুন।');
-      return;
+      return null;
     }
     const sellingNum = Math.max(0, Number(prodDraft.sellingPrice) || 0);
     const beforeNum = Math.max(0, Number(prodDraft.beforeDiscountPrice) || 0);
@@ -735,42 +783,57 @@ export function VendorDashboardModal({
         void upsertProductOnServer(updatedProduct, authToken).then((res) => {
           showToast(res.ok ? 'Product updated LIVE on all devices!' : 'Saved locally (check connection).');
         });
-      } else {
-        showToast('Product updated live.');
+        return { saved: updatedProduct, nextList };
       }
-    } else {
-      const created: Product = {
-        id: `ss-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        sku: prodDraft.sku.trim() || `SS-${Math.floor(1000 + Math.random() * 9000)}`,
-        postId: prodDraft.postId.trim() || undefined,
-        name: prodDraft.name.trim(),
-        nameEn: prodDraft.nameEn.trim() || prodDraft.name.trim(),
-        category: prodDraft.category,
-        unit: prodDraft.unit.trim() || undefined,
-        price: computedPrice,
-        discountPercent: computedDiscount,
-        dhakaDeliveryCharge: dhakaDelNum,
-        outsideDeliveryCharge: outsideDelNum,
-        stock: stockNum,
-        material: prodDraft.material.trim() || undefined,
-        origin: prodDraft.origin.trim() || undefined,
-        variants: variants.length > 0 ? variants : undefined,
-        description: prodDraft.description.trim() || prodDraft.name.trim(),
-        descriptionEn: prodDraft.descriptionEn.trim() || undefined,
-        careInstructions: prodDraft.careInstructions.trim() || undefined,
-        image: finalImage,
-        gallery: [finalImage],
-        featured: true,
-        rating: 5,
-        reviews: [],
-        vendorId: 'v-rupgonj',
-        createdAt: new Date().toISOString(),
-      };
-      saveProducts([created, ...products], authToken, { skipServerPush: true });
-      void upsertProductOnServer(created, authToken).then((res) => {
-        showToast(res.ok ? 'Published LIVE to all devices instantly!' : 'Saved locally (server offline).');
-      });
+      return null;
     }
+
+    const created: Product = {
+      id: `ss-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      sku: prodDraft.sku.trim() || `SS-${Math.floor(1000 + Math.random() * 9000)}`,
+      postId: prodDraft.postId.trim() || undefined,
+      name: prodDraft.name.trim(),
+      nameEn: prodDraft.nameEn.trim() || prodDraft.name.trim(),
+      category: prodDraft.category,
+      unit: prodDraft.unit.trim() || undefined,
+      price: computedPrice,
+      discountPercent: computedDiscount,
+      dhakaDeliveryCharge: dhakaDelNum,
+      outsideDeliveryCharge: outsideDelNum,
+      stock: stockNum,
+      material: prodDraft.material.trim() || undefined,
+      origin: prodDraft.origin.trim() || undefined,
+      variants: variants.length > 0 ? variants : undefined,
+      description: prodDraft.description.trim() || prodDraft.name.trim(),
+      descriptionEn: prodDraft.descriptionEn.trim() || undefined,
+      careInstructions: prodDraft.careInstructions.trim() || undefined,
+      image: finalImage,
+      gallery: [finalImage],
+      featured: true,
+      rating: 5,
+      reviews: [],
+      vendorId: 'v-rupgonj',
+      createdAt: new Date().toISOString(),
+    };
+    const nextList = [created, ...products];
+    saveProducts(nextList, authToken, { skipServerPush: true });
+    void upsertProductOnServer(created, authToken).then((res) => {
+      showToast(res.ok ? 'Published LIVE to all devices instantly!' : 'Saved locally (server offline).');
+    });
+    return { saved: created, nextList };
+  };
+
+  const handleSaveProduct = (e: FormEvent) => {
+    e.preventDefault();
+    const res = persistProductFromDraft();
+    if (!res) return;
+    resetProdForm();
+  };
+
+  const handleSaveProductAndCreateLanding = () => {
+    const res = persistProductFromDraft();
+    if (!res) return;
+    handleAutoCreateLandingPageFromProduct(res.saved, false, res.nextList);
     resetProdForm();
   };
 
@@ -1674,19 +1737,14 @@ export function VendorDashboardModal({
                               : 'ADD PRODUCT (পণ্য যোগ করুন)'}
                           </span>
                         </button>
-                        {editingProdId && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const target = products.find((p) => p.id === editingProdId);
-                              if (target) handleAutoCreateLandingPageFromProduct(target, false);
-                            }}
-                            className="h-10 px-4 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                          >
-                            <Link2 className="w-4 h-4" />
-                            <span>LANDING PAGE</span>
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={handleSaveProductAndCreateLanding}
+                          className="h-10 px-4 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Link2 className="w-4 h-4" />
+                          <span>LANDING PAGE</span>
+                        </button>
                       </div>
                     </div>
                   </div>

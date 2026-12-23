@@ -185,14 +185,44 @@ export function OrdersManagementView({
     return map;
   }, [orders]);
 
+  const productPostIdLookup = useMemo(() => {
+    const byId = new Map<string, string>();
+    const bySku = new Map<string, string>();
+    for (let i = 0; i < products.length; i += 1) {
+      const p = products[i];
+      const code = p.postId?.trim();
+      if (!code) continue;
+      if (p.id) byId.set(p.id, code);
+      if (p.sku) bySku.set(p.sku.trim().toLowerCase(), code);
+    }
+    return { byId, bySku };
+  }, [products]);
+
+  const getItemPostId = (item: Order['items'][number]): string => {
+    if (item.productId) {
+      const found = productPostIdLookup.byId.get(item.productId);
+      if (found) return found;
+    }
+    if (item.sku) {
+      const found = productPostIdLookup.bySku.get(item.sku.trim().toLowerCase());
+      if (found) return found;
+    }
+    return '';
+  };
+
   const filteredOrders = useMemo(() => {
     const q = (searchInput.trim() || appliedSearch.trim()).toLowerCase();
     return orders.filter((order) => {
       if (statusFilter !== 'All' && order.status !== statusFilter) return false;
       if (!q) return true;
-      const itemMatch = order.items.some(
-        (i) => i.sku.toLowerCase().includes(q) || i.name.toLowerCase().includes(q)
-      );
+      const itemMatch = order.items.some((i) => {
+        const postId = getItemPostId(i);
+        return (
+          i.sku.toLowerCase().includes(q) ||
+          i.name.toLowerCase().includes(q) ||
+          (postId && postId.toLowerCase().includes(q))
+        );
+      });
       return (
         order.id.toLowerCase().includes(q) ||
         order.customerName.toLowerCase().includes(q) ||
@@ -202,7 +232,7 @@ export function OrdersManagementView({
         itemMatch
       );
     });
-  }, [orders, statusFilter, searchInput, appliedSearch]);
+  }, [orders, statusFilter, searchInput, appliedSearch, productPostIdLookup]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -259,7 +289,21 @@ export function OrdersManagementView({
       setCopiedToken(token);
       setTimeout(() => setCopiedToken(null), 1400);
     } catch {
-      setCopiedToken(null);
+      try {
+        const el = document.createElement('textarea');
+        el.value = value;
+        el.setAttribute('readonly', '');
+        el.style.position = 'fixed';
+        el.style.left = '-9999px';
+        document.body.appendChild(el);
+        el.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(el);
+        setCopiedToken(ok ? token : null);
+        if (ok) setTimeout(() => setCopiedToken(null), 1400);
+      } catch {
+        setCopiedToken(null);
+      }
     }
   };
 
@@ -568,40 +612,65 @@ export function OrdersManagementView({
                             const rawQty = Math.max(1, Math.floor(Number(item.quantity) || 1));
                             const renderCount = Math.min(rawQty, 20);
                             const overflowCount = rawQty - renderCount;
-                            const rows = Array.from({ length: renderCount }, (_, pieceIdx) => (
-                              <div
-                                key={`${item.sku}-${itemIdx}-pcs-${pieceIdx}`}
-                                className="flex items-center gap-3"
-                              >
-                                <div className="w-20 h-20 shrink-0 border border-[#94A3B8] bg-white p-0 overflow-hidden rounded-xs shadow-2xs flex items-center justify-center">
-                                  <SafeImage
-                                    src={item.image}
-                                    alt={item.name}
-                                    className="w-full h-full object-cover"
-                                  />
-                                </div>
-                                <div className="min-w-0 leading-snug">
-                                  <div className="text-[11.5px] font-extrabold text-[#0F172A] truncate max-w-[260px]">
-                                    {item.name}
+                            const postId = getItemPostId(item);
+                            const rows = Array.from({ length: renderCount }, (_, pieceIdx) => {
+                              const postCopyToken = `post-${order.id}-${itemIdx}-${pieceIdx}`;
+                              return (
+                                <div
+                                  key={`${item.sku}-${itemIdx}-pcs-${pieceIdx}`}
+                                  className="flex items-center gap-3"
+                                >
+                                  <div className="w-20 h-20 shrink-0 border border-[#94A3B8] bg-white p-0 overflow-hidden rounded-xs shadow-2xs flex items-center justify-center">
+                                    <SafeImage
+                                      src={item.image}
+                                      alt={item.name}
+                                      className="w-full h-full object-cover"
+                                    />
                                   </div>
-                                  <div className="text-[10.5px] font-bold text-[#475569] mt-0.5 truncate max-w-[260px]">
-                                    {item.variant ? `${item.variant} · ` : ''}
-                                    <span className="font-mono font-extrabold text-[#007562]">
-                                      {item.sku}
-                                    </span>
+                                  <div className="min-w-0 leading-snug">
+                                    <div className="text-[11.5px] font-extrabold text-[#0F172A] truncate max-w-[260px]">
+                                      {item.name}
+                                    </div>
+                                    <div className="text-[10.5px] font-bold text-[#475569] mt-0.5 truncate max-w-[260px]">
+                                      {item.variant ? `${item.variant} · ` : ''}
+                                      <span className="font-mono font-extrabold text-[#007562]">
+                                        {item.sku}
+                                      </span>
+                                    </div>
+                                    {postId && (
+                                      <button
+                                        type="button"
+                                        onClick={() => copyText(postId, postCopyToken)}
+                                        title="COPY RESELLING / POST ID"
+                                        className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#93C5FD] text-[#1D4ED8] text-[10px] font-mono font-black rounded-xs cursor-pointer transition-colors max-w-[260px]"
+                                      >
+                                        <span className="font-sans font-extrabold text-[#1E3A8A]">
+                                          POST ID:
+                                        </span>
+                                        <span className="truncate">{postId}</span>
+                                        {copiedToken === postCopyToken ? (
+                                          <Check
+                                            className="w-3 h-3 text-[#059669] shrink-0"
+                                            strokeWidth={3}
+                                          />
+                                        ) : (
+                                          <Copy className="w-3 h-3 shrink-0" strokeWidth={2.2} />
+                                        )}
+                                      </button>
+                                    )}
+                                    {rawQty > 1 ? (
+                                      <div className="inline-flex items-center gap-1 mt-1 ml-1 px-1.5 py-0.5 bg-[#FEF3C7] border border-[#F59E0B] text-[#92400E] text-[9.5px] font-black rounded-xs">
+                                        PCS {pieceIdx + 1} OF {rawQty}
+                                      </div>
+                                    ) : (
+                                      <div className="text-[10px] font-bold text-[#64748B] mt-0.5">
+                                        QTY: 1
+                                      </div>
+                                    )}
                                   </div>
-                                  {rawQty > 1 ? (
-                                    <div className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 bg-[#FEF3C7] border border-[#F59E0B] text-[#92400E] text-[9.5px] font-black rounded-xs">
-                                      PCS {pieceIdx + 1} OF {rawQty}
-                                    </div>
-                                  ) : (
-                                    <div className="text-[10px] font-bold text-[#64748B] mt-0.5">
-                                      QTY: 1
-                                    </div>
-                                  )}
                                 </div>
-                              </div>
-                            ));
+                              );
+                            });
                             if (overflowCount > 0) {
                               rows.push(
                                 <div
