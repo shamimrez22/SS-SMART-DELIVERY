@@ -10,6 +10,7 @@ interface ProductGridProps {
   gridCols?: StoreGridColumns;
   onQuickView: (product: Product) => void;
   onAddToCart: (product: Product) => void;
+  onOrderNow?: (product: Product) => void;
   onToggleWishlist: (productId: string) => void;
   onViewAll?: () => void;
 }
@@ -28,6 +29,7 @@ export function ProductGrid({
   gridCols = 6,
   onQuickView,
   onAddToCart,
+  onOrderNow,
   onToggleWishlist,
   onViewAll,
 }: ProductGridProps) {
@@ -72,6 +74,7 @@ export function ProductGrid({
               isWishlisted={wishlistSet.has(product.id)}
               onQuickView={onQuickView}
               onAddToCart={onAddToCart}
+              onOrderNow={onOrderNow}
               onToggleWishlist={onToggleWishlist}
             />
           ))}

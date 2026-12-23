@@ -97,10 +97,10 @@ function hydrateCoupons(): void {
 async function pushCouponsToServer(
   coupons: CouponDefinition[],
   authToken?: string | null
-): Promise<void> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+): Promise<boolean> {
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return false;
   try {
-    await fetch('/api/admin/coupons', {
+    const res = await fetch('/api/admin/coupons', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -108,8 +108,9 @@ async function pushCouponsToServer(
       },
       body: JSON.stringify({ coupons }),
     });
+    return res.ok;
   } catch {
-    // Keep local save
+    return false;
   }
 }
 
@@ -127,24 +128,41 @@ export function getCoupons(): CouponDefinition[] {
   }
 }
 
+export async function saveCouponsAsync(
+  coupons: CouponDefinition[],
+  authToken?: string | null
+): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
+  const prev = getCoupons();
+  const nextCodes = new Set(coupons.map((c) => c.code.toUpperCase()));
+  persistAndEmit(coupons);
+
+  const [serverSynced, savedList, deletedList, metaSynced] = await Promise.all([
+    pushCouponsToServer(coupons, authToken),
+    Promise.all(coupons.map((cp) => saveCouponToFirestore(cp).catch(() => false))),
+    Promise.all(
+      prev
+        .filter((old) => !nextCodes.has(old.code.toUpperCase()))
+        .map((old) => deleteCouponFromFirestore(old.code).catch(() => false))
+    ),
+    saveStoreMetaToFirestore({ couponsSynced: true }).catch(() => false),
+  ]);
+
+  const allSaved = savedList.length === 0 || savedList.every(Boolean);
+  const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
+  const cloudSynced = Boolean(metaSynced && allSaved && allDeleted);
+  if (cloudSynced) {
+    cloudCouponsAuthoritative = true;
+    cloudCouponsSyncedFlag = true;
+  }
+
+  return { cloudSynced, serverSynced };
+}
+
 export function saveCoupons(
   coupons: CouponDefinition[],
   authToken?: string | null
 ): CouponDefinition[] {
-  const prev = getCoupons();
-  const nextCodes = new Set(coupons.map((c) => c.code.toUpperCase()));
-  persistAndEmit(coupons);
-  void pushCouponsToServer(coupons, authToken);
-
-  coupons.forEach((cp) => {
-    void saveCouponToFirestore(cp).catch(() => {});
-  });
-  prev.forEach((old) => {
-    if (!nextCodes.has(old.code.toUpperCase())) {
-      void deleteCouponFromFirestore(old.code).catch(() => {});
-    }
-  });
-  void saveStoreMetaToFirestore({ couponsSynced: true }).catch(() => {});
+  void saveCouponsAsync(coupons, authToken);
   return coupons;
 }
 

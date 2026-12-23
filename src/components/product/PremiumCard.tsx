@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Heart, ShoppingCart } from 'lucide-react';
+import { Heart, ShoppingBag, ShoppingCart } from 'lucide-react';
 import type { Product } from '../../types';
 import { formatBDT, getDiscountedPrice } from '../../utils/formatters';
 import { SafeImage } from '../common/SafeImage';
@@ -9,6 +9,7 @@ interface PremiumCardProps {
   isWishlisted: boolean;
   onQuickView: (product: Product) => void;
   onAddToCart: (product: Product) => void;
+  onOrderNow?: (product: Product) => void;
   onToggleWishlist: (productId: string) => void;
 }
 
@@ -17,6 +18,7 @@ export const PremiumCard = memo(function PremiumCard({
   isWishlisted,
   onQuickView,
   onAddToCart,
+  onOrderNow,
   onToggleWishlist,
 }: PremiumCardProps) {
   const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
@@ -90,20 +92,36 @@ export const PremiumCard = memo(function PremiumCard({
           </button>
         </h3>
 
-        <div className="space-y-0.5">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[13px] sm:text-sm font-bold text-[#F26522] tabular-nums whitespace-nowrap">
-              {formatBDT(finalPrice)}
-            </span>
-            <span className="text-[9px] sm:text-[10px] text-gray-400 truncate max-w-[82px]">
-              {product.category}
-            </span>
-          </div>
-          {hasDiscount && (
-            <div className="text-[10px] sm:text-[11px] text-gray-400 line-through tabular-nums">
-              {formatBDT(product.price)}
+        <div className="space-y-1.5 mt-auto">
+          <div className="space-y-0.5">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[13px] sm:text-sm font-bold text-[#F26522] tabular-nums whitespace-nowrap">
+                {formatBDT(finalPrice)}
+              </span>
+              <span className="text-[9px] sm:text-[10px] text-gray-400 truncate max-w-[82px]">
+                {product.category}
+              </span>
             </div>
-          )}
+            {hasDiscount && (
+              <div className="text-[10px] sm:text-[11px] text-gray-400 line-through tabular-nums leading-none">
+                {formatBDT(product.price)}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={outOfStock}
+            onClick={() => (onOrderNow ? onOrderNow(product) : onQuickView(product))}
+            className={`w-full h-7 rounded-[2px] text-[10.5px] sm:text-[11px] font-extrabold tracking-wide inline-flex items-center justify-center gap-1 transition-all ${
+              outOfStock
+                ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
+                : 'bg-[#F26522] hover:bg-[#D95316] active:scale-[0.99] text-white cursor-pointer'
+            }`}
+          >
+            {!outOfStock && <ShoppingBag className="w-3 h-3 shrink-0" />}
+            <span>{outOfStock ? 'STOCK OUT' : 'ORDER NOW'}</span>
+          </button>
         </div>
       </div>
     </article>

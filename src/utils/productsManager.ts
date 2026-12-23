@@ -206,26 +206,26 @@ export async function upsertProductOnServer(
 export async function deleteProductOnServer(
   productId: string,
   authToken?: string | null
-): Promise<void> {
-  void deleteProductFromFirestore(productId)
-    .then((ok) => {
-      if (ok) {
-        cloudProductsAuthoritative = true;
-        cloudProductsSyncedFlag = true;
-        void saveStoreMetaToFirestore({ productsSynced: true }).catch(() => {});
-      }
-    })
-    .catch(() => {});
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+): Promise<{ ok: boolean; cloudSynced: boolean }> {
+  const cloudOk = await deleteProductFromFirestore(productId).catch(() => false);
+  if (cloudOk) {
+    cloudProductsAuthoritative = true;
+    cloudProductsSyncedFlag = true;
+    void saveStoreMetaToFirestore({ productsSynced: true }).catch(() => {});
+  }
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) {
+    return { ok: cloudOk, cloudSynced: cloudOk };
+  }
   try {
-    await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
+    const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
       method: 'DELETE',
       headers: {
         Authorization: `Bearer ${authToken}`,
       },
     });
+    return { ok: res.ok || cloudOk, cloudSynced: cloudOk };
   } catch {
-    // Keep local save
+    return { ok: cloudOk, cloudSynced: cloudOk };
   }
 }
 

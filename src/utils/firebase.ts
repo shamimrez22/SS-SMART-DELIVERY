@@ -541,6 +541,15 @@ export async function saveSiteSettingsToFirestore(settings: SiteSettings): Promi
   }
 }
 
+export async function checkSiteSettingsDocExists(): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'siteSettings', 'global'));
+    return snap.exists();
+  } catch {
+    return true; // Assume exists on error so we never overwrite cloud data blindly
+  }
+}
+
 export interface StoreMetaData {
   productsSynced?: boolean;
   landingPagesSynced?: boolean;

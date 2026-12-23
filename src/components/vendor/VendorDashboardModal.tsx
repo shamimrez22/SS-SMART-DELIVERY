@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Activity,
   Camera,
@@ -45,14 +45,15 @@ import type {
   StoreGridColumns,
 } from '../../types';
 import { exportFullStoreBackup, restoreFullStoreBackup } from '../../utils/backupManager';
-import { getCategories, saveCategories } from '../../utils/categoryManager';
-import { saveCoupons } from '../../utils/couponsManager';
+import { getCategories, saveCategoriesAsync } from '../../utils/categoryManager';
+import { saveCouponsAsync } from '../../utils/couponsManager';
 import { formatBDT } from '../../utils/formatters';
 import { optimizeImageFile } from '../../utils/imageOptimizer';
 import {
   ensureUniqueLandingSlug,
   pushLandingPagesToServer,
   saveLandingPages,
+  saveLandingPagesAsync,
 } from '../../utils/landingPagesManager';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import {
@@ -70,6 +71,7 @@ import {
 import { getLandingPageUrl, slugifyText } from '../../utils/scaledStore';
 import {
   ADMIN_FIREBASE_EMAIL,
+  checkSiteSettingsDocExists,
   hasFirebasePasswordProvider,
   isVerifiedFirebaseAdmin,
   signInAdminWithGoogle,
@@ -79,8 +81,16 @@ import {
   syncAllStoreDataToFirestore,
   updateAdminFirebaseCredentials,
 } from '../../utils/firebase';
-import { getSiteSettings, resetSiteSettings, saveSiteSettings } from '../../utils/siteSettings';
-import { getSpecialOffers, saveSpecialOffers } from '../../utils/specialOfferManager';
+import {
+  getSiteSettings,
+  resetSiteSettings,
+  saveSiteSettingsAsync,
+  SITE_SETTINGS_STORAGE_KEY,
+} from '../../utils/siteSettings';
+import {
+  getSpecialOffers,
+  saveSpecialOffersAsync,
+} from '../../utils/specialOfferManager';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { AnnouncementNoticeBar } from '../common/AnnouncementNoticeBar';
 import { BrandLogo } from '../common/BrandLogo';
@@ -322,6 +332,26 @@ export function VendorDashboardModal({
   const firebaseAdminConnected = isVerifiedFirebaseAdmin(firebaseUser);
   const hasServerSession = Boolean(authToken && authToken !== LOCAL_ADMIN_TOKEN);
   const liveSyncReady = hasServerSession || firebaseAdminConnected;
+
+  // One-time auto-heal: if siteSettings/global doesn't exist in Firestore yet, push this admin browser's saved settings immediately
+  const autoSyncedSettingsRef = useRef(false);
+  useEffect(() => {
+    if (!firebaseAdminConnected || autoSyncedSettingsRef.current) return;
+    autoSyncedSettingsRef.current = true;
+    void checkSiteSettingsDocExists()
+      .then((exists) => {
+        if (exists) return;
+        let hasLocal = false;
+        try {
+          hasLocal = Boolean(localStorage.getItem(SITE_SETTINGS_STORAGE_KEY));
+        } catch {
+          hasLocal = false;
+        }
+        if (!hasLocal) return;
+        void saveSiteSettingsAsync(getSiteSettings(), authToken);
+      })
+      .catch(() => {});
+  }, [firebaseAdminConnected, authToken]);
 
   // Live Firestore orders subscription when verified Google Admin is connected
   useEffect(() => {
@@ -582,7 +612,7 @@ export function VendorDashboardModal({
     }
   };
 
-  const handleDuplicateLandingPage = (lp: LandingPageConfig) => {
+  const handleDuplicateLandingPage = async (lp: LandingPageConfig) => {
     const uniqueSlug = ensureUniqueLandingSlug(`${lp.slug}-copy`, landingPages);
     const cloned: LandingPageConfig = {
       ...lp,
@@ -591,8 +621,12 @@ export function VendorDashboardModal({
       headline: `${lp.headline} (COPY)`,
       createdAt: new Date().toISOString(),
     };
-    saveLandingPages([cloned, ...landingPages], authToken);
-    showToast('Landing page duplicated with new link!');
+    const status = await saveLandingPagesAsync([cloned, ...landingPages], authToken);
+    showToast(
+      status.cloudSynced || status.serverSynced
+        ? 'Landing page duplicated & synced LIVE everywhere!'
+        : 'Duplicated locally — login to Live Cloud to sync all devices!'
+    );
   };
 
   // Product editor draft (matches user's exact Define New Product Record layout)
@@ -877,11 +911,17 @@ export function VendorDashboardModal({
       return updatedProduct;
     });
     saveProducts(nextList, authToken, { skipServerPush: true });
-    if (updatedProduct) void upsertProductOnServer(updatedProduct, authToken);
+    if (updatedProduct) {
+      void upsertProductOnServer(updatedProduct, authToken).then((res) => {
+        if (!res.ok) {
+          showToast('Stock saved locally — login to Live Cloud to sync all devices!');
+        }
+      });
+    }
   };
 
   // --- Categories CRUD (Name Only) ---
-  const handleAddCategory = (e?: FormEvent) => {
+  const handleAddCategory = async (e?: FormEvent) => {
     if (e) e.preventDefault();
     const cleanName = newCategoryName.trim().toUpperCase();
     if (!cleanName) {
@@ -900,17 +940,17 @@ export function VendorDashboardModal({
     };
     const next = [...categoriesDraft, newCat];
     setCategoriesDraft(next);
-    saveCategories(next, authToken);
     setNewCategoryName('');
+    const status = await saveCategoriesAsync(next, authToken);
     showToast(
-      liveSyncReady
+      status.cloudSynced || status.serverSynced
         ? `Category "${cleanName}" synced LIVE to all browsers!`
         : `Category "${cleanName}" saved on THIS browser only — connect Live Cloud!`
     );
   };
 
   // --- Coupons CRUD ---
-  const handleAddCoupon = (e: FormEvent) => {
+  const handleAddCoupon = async (e: FormEvent) => {
     e.preventDefault();
     const code = couponDraft.code.trim().toUpperCase();
     if (!code) return;
@@ -929,28 +969,37 @@ export function VendorDashboardModal({
       },
       ...coupons.filter((c) => c.code !== code),
     ];
-    saveCoupons(next, authToken);
     setCouponDraft({ code: '', label: '', type: 'percent', value: 10, minOrder: 500, active: true });
+    const status = await saveCouponsAsync(next, authToken);
     showToast(
-      liveSyncReady
+      status.cloudSynced || status.serverSynced
         ? `Coupon ${code} synced LIVE to all browsers!`
         : `Coupon ${code} saved on THIS browser only — connect Live Cloud!`
     );
   };
 
-  const handleToggleCoupon = (code: string) => {
-    saveCoupons(
+  const handleToggleCoupon = async (code: string) => {
+    const status = await saveCouponsAsync(
       coupons.map((c) => (c.code === code ? { ...c, active: c.active === false ? true : false } : c)),
       authToken
     );
+    showToast(
+      status.cloudSynced || status.serverSynced
+        ? `Coupon ${code} updated LIVE on all devices!`
+        : `Saved on THIS browser only — connect Live Cloud!`
+    );
   };
 
-  const handleDeleteCoupon = (code: string) => {
-    saveCoupons(
+  const handleDeleteCoupon = async (code: string) => {
+    const status = await saveCouponsAsync(
       coupons.filter((c) => c.code !== code),
       authToken
     );
-    showToast(`Coupon ${code} deleted.`);
+    showToast(
+      status.cloudSynced || status.serverSynced
+        ? `Coupon ${code} deleted LIVE on all devices!`
+        : `Deleted locally — connect Live Cloud to sync all devices!`
+    );
   };
 
   // --- Landing Pages CRUD (Unlimited with Guaranteed Unique Auto Links) ---
@@ -1031,7 +1080,7 @@ export function VendorDashboardModal({
     showToast(`Editing: ${lp.headline}`);
   };
 
-  const handleCreateLandingPage = (e: FormEvent) => {
+  const handleCreateLandingPage = async (e: FormEvent) => {
     e.preventDefault();
     if (!lpDraft.headline.trim()) return;
     const otherPages = editingLpId
@@ -1071,9 +1120,13 @@ export function VendorDashboardModal({
             }
           : existing
       );
-      saveLandingPages(updatedList, authToken);
       resetLpDraft();
-      showToast(`Updated! Link: /?lp=${uniqueSlug}`);
+      const status = await saveLandingPagesAsync(updatedList, authToken);
+      showToast(
+        status.cloudSynced || status.serverSynced
+          ? `Updated LIVE everywhere! Link: /?lp=${uniqueSlug}`
+          : `Saved locally — connect Live Cloud to sync all devices!`
+      );
       return;
     }
 
@@ -1094,10 +1147,14 @@ export function VendorDashboardModal({
       active: true,
       createdAt: new Date().toISOString(),
     };
-    saveLandingPages([created, ...landingPages], authToken);
     resetLpDraft();
     setLpPage(1);
-    showToast(`Published! Link: /?lp=${uniqueSlug}`);
+    const status = await saveLandingPagesAsync([created, ...landingPages], authToken);
+    showToast(
+      status.cloudSynced || status.serverSynced
+        ? `Published LIVE everywhere! Link: /?lp=${uniqueSlug}`
+        : `Saved locally — connect Live Cloud to sync all devices!`
+    );
   };
 
   // --- Full Backup Restore ---
@@ -1905,14 +1962,18 @@ export function VendorDashboardModal({
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={async () => {
                               saveProducts(
                                 products.filter((item) => item.id !== p.id),
                                 authToken,
                                 { skipServerPush: true }
                               );
-                              void deleteProductOnServer(p.id, authToken);
-                              showToast('Product removed.');
+                              const res = await deleteProductOnServer(p.id, authToken);
+                              showToast(
+                                res.ok
+                                  ? 'Product removed LIVE from all devices!'
+                                  : 'Removed locally — connect Live Cloud to sync all devices!'
+                              );
                             }}
                             className="w-7 h-7 border border-[#C3C4C7] bg-white text-[#50575E] hover:text-[#D63638] hover:border-[#D63638] flex items-center justify-center cursor-pointer"
                           >
@@ -2093,10 +2154,10 @@ export function VendorDashboardModal({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        saveCategories(categoriesDraft, authToken);
+                      onClick={async () => {
+                        const status = await saveCategoriesAsync(categoriesDraft, authToken);
                         showToast(
-                          liveSyncReady
+                          status.cloudSynced || status.serverSynced
                             ? 'Categories synced LIVE to all browsers!'
                             : 'Categories saved on THIS browser only — connect Live Cloud!'
                         );
@@ -2145,11 +2206,15 @@ export function VendorDashboardModal({
                           />
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={async () => {
                               const next = categoriesDraft.filter((c) => c.id !== cat.id);
                               setCategoriesDraft(next);
-                              saveCategories(next, authToken);
-                              showToast('Category deleted.');
+                              const status = await saveCategoriesAsync(next, authToken);
+                              showToast(
+                                status.cloudSynced || status.serverSynced
+                                  ? 'Category deleted LIVE from all devices!'
+                                  : 'Deleted locally — connect Live Cloud to sync all devices!'
+                              );
                             }}
                             aria-label={`Delete ${cat.name}`}
                             className="w-9 h-9 flex items-center justify-center text-[#DC2626] hover:bg-[#FEE2E2] border border-transparent hover:border-[#FCA5A5] cursor-pointer shrink-0 transition-colors"
@@ -2187,9 +2252,16 @@ export function VendorDashboardModal({
                           <button
                             key={sw.hex}
                             type="button"
-                            onClick={() =>
-                              setSettingsDraft((s) => ({ ...s, primaryColor: sw.hex }))
-                            }
+                            onClick={async () => {
+                              const next = { ...settingsDraft, primaryColor: sw.hex };
+                              setSettingsDraft(next);
+                              const status = await saveSiteSettingsAsync(next, authToken);
+                              showToast(
+                                status.cloudSynced || status.serverSynced
+                                  ? `Theme color synced LIVE to all devices!`
+                                  : 'Saved on THIS browser only — connect Live Cloud!'
+                              );
+                            }}
                             className={`flex items-center gap-2 px-3 py-2 border-2 text-xs font-bold cursor-pointer ${
                               active ? 'border-[#1D2327] bg-[#F6F7F7]' : 'border-[#DCDCDE] bg-white'
                             }`}
@@ -2211,7 +2283,16 @@ export function VendorDashboardModal({
                         <button
                           key={cols}
                           type="button"
-                          onClick={() => setSettingsDraft((s) => ({ ...s, gridCols: cols }))}
+                          onClick={async () => {
+                            const next = { ...settingsDraft, gridCols: cols };
+                            setSettingsDraft(next);
+                            const status = await saveSiteSettingsAsync(next, authToken);
+                            showToast(
+                              status.cloudSynced || status.serverSynced
+                                ? `${cols}-column layout synced LIVE to all devices!`
+                                : 'Saved on THIS browser only — connect Live Cloud!'
+                            );
+                          }}
                           className={`px-4 py-2 border-2 text-xs font-bold cursor-pointer ${
                             (settingsDraft.gridCols || 6) === cols
                               ? 'border-[#007562] bg-emerald-50 text-[#007562]'
@@ -2232,9 +2313,16 @@ export function VendorDashboardModal({
                         <input
                           type="checkbox"
                           checked={settingsDraft.showNoticeBar}
-                          onChange={(e) =>
-                            setSettingsDraft((s) => ({ ...s, showNoticeBar: e.target.checked }))
-                          }
+                          onChange={async (e) => {
+                            const next = { ...settingsDraft, showNoticeBar: e.target.checked };
+                            setSettingsDraft(next);
+                            const status = await saveSiteSettingsAsync(next, authToken);
+                            showToast(
+                              status.cloudSynced || status.serverSynced
+                                ? 'Top bar updated LIVE on all devices!'
+                                : 'Saved on THIS browser only — connect Live Cloud!'
+                            );
+                          }}
                           className="w-4 h-4 accent-[#007562]"
                         />
                         <span>SHOW TOP HELPLINE BAR</span>
@@ -2243,9 +2331,16 @@ export function VendorDashboardModal({
                         <input
                           type="checkbox"
                           checked={settingsDraft.showLiveSupport !== false}
-                          onChange={(e) =>
-                            setSettingsDraft((s) => ({ ...s, showLiveSupport: e.target.checked }))
-                          }
+                          onChange={async (e) => {
+                            const next = { ...settingsDraft, showLiveSupport: e.target.checked };
+                            setSettingsDraft(next);
+                            const status = await saveSiteSettingsAsync(next, authToken);
+                            showToast(
+                              status.cloudSynced || status.serverSynced
+                                ? 'Live support toggle updated LIVE on all devices!'
+                                : 'Saved on THIS browser only — connect Live Cloud!'
+                            );
+                          }}
                           className="w-4 h-4 accent-[#007562]"
                         />
                         <span>SHOW FLOATING LIVE SUPPORT</span>
@@ -2254,9 +2349,16 @@ export function VendorDashboardModal({
                         <input
                           type="checkbox"
                           checked={offersDraft.popupEnabled}
-                          onChange={(e) =>
-                            setOffersDraft((o) => ({ ...o, popupEnabled: e.target.checked }))
-                          }
+                          onChange={async (e) => {
+                            const next = { ...offersDraft, popupEnabled: e.target.checked };
+                            setOffersDraft(next);
+                            const status = await saveSpecialOffersAsync(next, authToken);
+                            showToast(
+                              status.cloudSynced || status.serverSynced
+                                ? 'Coupon popup updated LIVE on all devices!'
+                                : 'Saved on THIS browser only — connect Live Cloud!'
+                            );
+                          }}
                           className="w-4 h-4 accent-[#007562]"
                         />
                         <span>ENABLE COUPON POPUP</span>
@@ -2264,11 +2366,18 @@ export function VendorDashboardModal({
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        saveSiteSettings(settingsDraft, authToken);
-                        saveSpecialOffers(offersDraft, authToken);
+                      onClick={async () => {
+                        const [sStatus, oStatus] = await Promise.all([
+                          saveSiteSettingsAsync(settingsDraft, authToken),
+                          saveSpecialOffersAsync(offersDraft, authToken),
+                        ]);
+                        const synced =
+                          sStatus.cloudSynced ||
+                          sStatus.serverSynced ||
+                          oStatus.cloudSynced ||
+                          oStatus.serverSynced;
                         showToast(
-                          liveSyncReady
+                          synced
                             ? 'Theme & layout synced LIVE to all browsers!'
                             : 'Saved on THIS browser only — connect Live Cloud!'
                         );
@@ -2337,12 +2446,19 @@ export function VendorDashboardModal({
                             <input
                               type="checkbox"
                               checked={Boolean(settingsDraft.announcementTopEnabled)}
-                              onChange={(e) =>
-                                setSettingsDraft((s) => ({
-                                  ...s,
+                              onChange={async (e) => {
+                                const next = {
+                                  ...settingsDraft,
                                   announcementTopEnabled: e.target.checked,
-                                }))
-                              }
+                                };
+                                setSettingsDraft(next);
+                                const status = await saveSiteSettingsAsync(next, authToken);
+                                showToast(
+                                  status.cloudSynced || status.serverSynced
+                                    ? 'Top announcement updated LIVE on all devices!'
+                                    : 'Saved on THIS browser only — connect Live Cloud!'
+                                );
+                              }}
                               className="w-4 h-4 accent-[#007562] shrink-0"
                             />
                             <span>উপরের নোটিশ (TOP)</span>
@@ -2376,12 +2492,19 @@ export function VendorDashboardModal({
                             <input
                               type="checkbox"
                               checked={Boolean(settingsDraft.announcementMiddleEnabled)}
-                              onChange={(e) =>
-                                setSettingsDraft((s) => ({
-                                  ...s,
+                              onChange={async (e) => {
+                                const next = {
+                                  ...settingsDraft,
                                   announcementMiddleEnabled: e.target.checked,
-                                }))
-                              }
+                                };
+                                setSettingsDraft(next);
+                                const status = await saveSiteSettingsAsync(next, authToken);
+                                showToast(
+                                  status.cloudSynced || status.serverSynced
+                                    ? 'Middle announcement updated LIVE on all devices!'
+                                    : 'Saved on THIS browser only — connect Live Cloud!'
+                                );
+                              }}
                               className="w-4 h-4 accent-[#007562] shrink-0"
                             />
                             <span>মাঝখানের নোটিশ (MIDDLE)</span>
@@ -2415,12 +2538,19 @@ export function VendorDashboardModal({
                             <input
                               type="checkbox"
                               checked={Boolean(settingsDraft.announcementBottomEnabled)}
-                              onChange={(e) =>
-                                setSettingsDraft((s) => ({
-                                  ...s,
+                              onChange={async (e) => {
+                                const next = {
+                                  ...settingsDraft,
                                   announcementBottomEnabled: e.target.checked,
-                                }))
-                              }
+                                };
+                                setSettingsDraft(next);
+                                const status = await saveSiteSettingsAsync(next, authToken);
+                                showToast(
+                                  status.cloudSynced || status.serverSynced
+                                    ? 'Bottom announcement updated LIVE on all devices!'
+                                    : 'Saved on THIS browser only — connect Live Cloud!'
+                                );
+                              }}
                               className="w-4 h-4 accent-[#007562] shrink-0"
                             />
                             <span>নিচের নোটিশ (BOTTOM)</span>
@@ -2445,10 +2575,10 @@ export function VendorDashboardModal({
 
                       <button
                         type="button"
-                        onClick={() => {
-                          saveSiteSettings(settingsDraft, authToken);
+                        onClick={async () => {
+                          const status = await saveSiteSettingsAsync(settingsDraft, authToken);
                           showToast(
-                            liveSyncReady
+                            status.cloudSynced || status.serverSynced
                               ? 'Notice bars synced LIVE to all browsers!'
                               : 'Notice bars saved on THIS browser only — connect Live Cloud!'
                           );
@@ -2467,11 +2597,11 @@ export function VendorDashboardModal({
             {section === 'verify' && (
               <div className="space-y-4 max-w-5xl">
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
-                    saveSiteSettings(settingsDraft, authToken);
+                    const status = await saveSiteSettingsAsync(settingsDraft, authToken);
                     showToast(
-                      liveSyncReady
+                      status.cloudSynced || status.serverSynced
                         ? 'Store settings synced LIVE to all browsers!'
                         : 'Settings saved on THIS browser only — connect Live Cloud!'
                     );
@@ -2767,10 +2897,15 @@ export function VendorDashboardModal({
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={async () => {
                               const restored = resetSiteSettings(authToken);
                               setSettingsDraft(restored);
-                              showToast('Reset to defaults.');
+                              const status = await saveSiteSettingsAsync(restored, authToken);
+                              showToast(
+                                status.cloudSynced || status.serverSynced
+                                  ? 'Reset to defaults LIVE on all devices!'
+                                  : 'Reset locally — connect Live Cloud to sync all devices!'
+                              );
                             }}
                             className="w-full py-2 border border-[#C3C4C7] bg-[#F6F7F7] text-xs font-bold text-[#50575E] hover:bg-[#F0F0F1] cursor-pointer"
                           >
@@ -3312,13 +3447,17 @@ export function VendorDashboardModal({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    saveLandingPages(
+                                  onClick={async () => {
+                                    if (editingLpId === lp.id) resetLpDraft();
+                                    const status = await saveLandingPagesAsync(
                                       landingPages.filter((x) => x.id !== lp.id),
                                       authToken
                                     );
-                                    if (editingLpId === lp.id) resetLpDraft();
-                                    showToast('Landing page deleted.');
+                                    showToast(
+                                      status.cloudSynced || status.serverSynced
+                                        ? 'Landing page deleted LIVE on all devices!'
+                                        : 'Deleted locally — connect Live Cloud to sync all devices!'
+                                    );
                                   }}
                                   className="w-7 h-7 border border-[#EF4444] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#DC2626] hover:text-white flex items-center justify-center rounded-xs cursor-pointer"
                                 >

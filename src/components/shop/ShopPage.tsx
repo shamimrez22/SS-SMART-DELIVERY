@@ -16,6 +16,7 @@ interface ShopPageProps {
   initialSearchOpen?: boolean;
   onQuickView: (product: Product) => void;
   onAddToCart: (product: Product) => void;
+  onOrderNow?: (product: Product) => void;
   onToggleWishlist: (productId: string) => void;
 }
 
@@ -38,6 +39,7 @@ export function ShopPage({
   gridCols = 6,
   onQuickView,
   onAddToCart,
+  onOrderNow,
   onToggleWishlist,
 }: ShopPageProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory || 'all');
@@ -381,6 +383,7 @@ export function ShopPage({
                 isWishlisted={wishlistSet.has(product.id)}
                 onQuickView={onQuickView}
                 onAddToCart={onAddToCart}
+                onOrderNow={onOrderNow}
                 onToggleWishlist={onToggleWishlist}
               />
             ))}

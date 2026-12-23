@@ -149,10 +149,10 @@ export function hydrateLandingPagesFromDB(): void {
 export async function pushLandingPagesToServer(
   pages: LandingPageConfig[],
   authToken?: string | null
-): Promise<void> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+): Promise<boolean> {
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return false;
   try {
-    await fetch('/api/admin/landing-pages', {
+    const res = await fetch('/api/admin/landing-pages', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -160,8 +160,9 @@ export async function pushLandingPagesToServer(
       },
       body: JSON.stringify({ landingPages: pages }),
     });
+    return res.ok;
   } catch {
-    // Keep local save
+    return false;
   }
 }
 
@@ -182,33 +183,44 @@ export function getLandingPages(): LandingPageConfig[] {
   }
 }
 
+export async function saveLandingPagesAsync(
+  pages: LandingPageConfig[],
+  authToken?: string | null
+): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
+  const prev = getLandingPages();
+  const nextIds = new Set(pages.map((p) => p.id));
+  persistAndEmit(pages);
+
+  const changed = pages.filter((lp) => {
+    const old = prev.find((x) => x.id === lp.id);
+    return !old || old !== lp;
+  });
+  const removed = prev.filter((old) => !nextIds.has(old.id));
+  const touched = changed.length > 0 || removed.length > 0;
+
+  const [serverSynced, savedList, deletedList, metaSynced] = await Promise.all([
+    pushLandingPagesToServer(pages, authToken),
+    Promise.all(changed.map((lp) => saveLandingPageToFirestore(lp).catch(() => false))),
+    Promise.all(removed.map((old) => deleteLandingPageFromFirestore(old.id).catch(() => false))),
+    touched ? saveStoreMetaToFirestore({ landingPagesSynced: true }).catch(() => false) : Promise.resolve(true),
+  ]);
+
+  const allSaved = savedList.length === 0 || savedList.every(Boolean);
+  const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
+  const cloudSynced = Boolean(touched ? metaSynced && allSaved && allDeleted : allSaved);
+  if (cloudSynced && touched) {
+    cloudLpAuthoritative = true;
+    cloudLpSyncedFlag = true;
+  }
+
+  return { cloudSynced, serverSynced };
+}
+
 export function saveLandingPages(
   pages: LandingPageConfig[],
   authToken?: string | null
 ): LandingPageConfig[] {
-  const prev = getLandingPages();
-  const nextIds = new Set(pages.map((p) => p.id));
-  persistAndEmit(pages);
-  void pushLandingPagesToServer(pages, authToken);
-
-  // Mirror added, updated, and deleted landing pages immediately to Firestore
-  let touched = false;
-  pages.forEach((lp) => {
-    const old = prev.find((x) => x.id === lp.id);
-    if (!old || old !== lp) {
-      touched = true;
-      void saveLandingPageToFirestore(lp).catch(() => {});
-    }
-  });
-  prev.forEach((old) => {
-    if (!nextIds.has(old.id)) {
-      touched = true;
-      void deleteLandingPageFromFirestore(old.id).catch(() => {});
-    }
-  });
-  if (touched) {
-    void saveStoreMetaToFirestore({ landingPagesSynced: true }).catch(() => {});
-  }
+  void saveLandingPagesAsync(pages, authToken);
   return pages;
 }
 

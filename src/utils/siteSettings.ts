@@ -102,10 +102,10 @@ export function hydrateSiteSettingsFromServer(): void {
 export async function pushSiteSettingsToServer(
   next: SiteSettings,
   authToken?: string | null
-): Promise<void> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+): Promise<boolean> {
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return false;
   try {
-    await fetch('/api/admin/settings', {
+    const res = await fetch('/api/admin/settings', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -113,22 +113,37 @@ export async function pushSiteSettingsToServer(
       },
       body: JSON.stringify({ settings: next }),
     });
+    return res.ok;
   } catch {
-    // Keep local save
+    return false;
   }
 }
 
-export function saveSiteSettings(next: SiteSettings, authToken?: string | null): SiteSettings {
-  localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(next));
-  void pushSiteSettingsToServer(next, authToken);
-  void saveSiteSettingsToFirestore(next)
-    .then((ok) => {
-      if (ok) cloudSettingsAuthoritative = true;
-    })
-    .catch(() => {
-      // Admin cloud not connected yet
-    });
+export async function saveSiteSettingsAsync(
+  next: SiteSettings,
+  authToken?: string | null
+): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
+  try {
+    localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
   window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: next }));
+
+  const [serverSynced, cloudSynced] = await Promise.all([
+    pushSiteSettingsToServer(next, authToken),
+    saveSiteSettingsToFirestore(next).catch(() => false),
+  ]);
+
+  if (cloudSynced) {
+    cloudSettingsAuthoritative = true;
+  }
+
+  return { cloudSynced, serverSynced };
+}
+
+export function saveSiteSettings(next: SiteSettings, authToken?: string | null): SiteSettings {
+  void saveSiteSettingsAsync(next, authToken);
   return next;
 }
 

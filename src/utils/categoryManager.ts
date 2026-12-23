@@ -92,10 +92,10 @@ function hydrateCategories(): void {
 async function pushCategoriesToServer(
   categories: Category[],
   authToken?: string | null
-): Promise<void> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+): Promise<boolean> {
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return false;
   try {
-    await fetch('/api/admin/categories', {
+    const res = await fetch('/api/admin/categories', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -103,8 +103,9 @@ async function pushCategoriesToServer(
       },
       body: JSON.stringify({ categories }),
     });
+    return res.ok;
   } catch {
-    // Keep local save
+    return false;
   }
 }
 
@@ -125,21 +126,39 @@ export function getCategories(): Category[] {
   }
 }
 
-export function saveCategories(categories: Category[], authToken?: string | null): Category[] {
+export async function saveCategoriesAsync(
+  categories: Category[],
+  authToken?: string | null
+): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
   const prev = getCategories();
   const nextIds = new Set(categories.map((c) => c.id || c.slug));
   persistAndEmit(categories);
-  void pushCategoriesToServer(categories, authToken);
 
-  categories.forEach((cat, idx) => {
-    void saveCategoryToFirestore(cat, idx).catch(() => {});
-  });
-  prev.forEach((old) => {
-    if (!nextIds.has(old.id || old.slug)) {
-      void deleteCategoryFromFirestore(old.id || old.slug).catch(() => {});
-    }
-  });
-  void saveStoreMetaToFirestore({ categoriesSynced: true }).catch(() => {});
+  const [serverSynced, savedList, , metaSynced] = await Promise.all([
+    pushCategoriesToServer(categories, authToken),
+    Promise.all(
+      categories.map((cat, idx) => saveCategoryToFirestore(cat, idx).catch(() => false))
+    ),
+    Promise.all(
+      prev
+        .filter((old) => !nextIds.has(old.id || old.slug))
+        .map((old) => deleteCategoryFromFirestore(old.id || old.slug).catch(() => false))
+    ),
+    saveStoreMetaToFirestore({ categoriesSynced: true }).catch(() => false),
+  ]);
+
+  const allSaved = savedList.length === 0 || savedList.every(Boolean);
+  const cloudSynced = Boolean(metaSynced && allSaved);
+  if (cloudSynced) {
+    cloudCategoriesAuthoritative = true;
+    cloudCategoriesSyncedFlag = true;
+  }
+
+  return { cloudSynced, serverSynced };
+}
+
+export function saveCategories(categories: Category[], authToken?: string | null): Category[] {
+  void saveCategoriesAsync(categories, authToken);
   return categories;
 }
 

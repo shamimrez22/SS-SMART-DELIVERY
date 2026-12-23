@@ -401,7 +401,7 @@ export default function App() {
     [showToast]
   );
 
-  const handleDirectOrder = (product: Product, quantity = 1, variant?: string) => {
+  const handleDirectOrder = useCallback((product: Product, quantity = 1, variant?: string) => {
     const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
     const chosenVariant = variant || product.variants?.[0];
     setDirectOrderItems([
@@ -421,7 +421,7 @@ export default function App() {
       },
     ]);
     setCheckoutOpen(true);
-  };
+  }, []);
 
   const handleUpdateCartQty = (productId: string, variant: string | undefined, qty: number) => {
     if (qty <= 0) {
@@ -631,6 +631,7 @@ export default function App() {
                 gridCols={settings.gridCols}
                 onQuickView={handleOpenProduct}
                 onAddToCart={(prod) => handleAddToCart(prod, 1)}
+                onOrderNow={(prod) => handleDirectOrder(prod, 1)}
                 onToggleWishlist={handleToggleWishlist}
                 onViewAll={() => navigate('shop', 'all')}
               />
@@ -657,6 +658,7 @@ export default function App() {
                 gridCols={settings.gridCols}
                 onQuickView={handleOpenProduct}
                 onAddToCart={(prod) => handleAddToCart(prod, 1)}
+                onOrderNow={(prod) => handleDirectOrder(prod, 1)}
                 onToggleWishlist={handleToggleWishlist}
               />
             )}
@@ -674,6 +676,7 @@ export default function App() {
             gridCols={settings.gridCols}
             onQuickView={handleOpenProduct}
             onAddToCart={(p) => handleAddToCart(p, 1)}
+            onOrderNow={(p) => handleDirectOrder(p, 1)}
             onToggleWishlist={handleToggleWishlist}
           />
         )}
