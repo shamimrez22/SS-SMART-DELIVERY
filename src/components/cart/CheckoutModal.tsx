@@ -55,15 +55,45 @@ export function CheckoutModal({
       ? Math.round((subtotal * appliedCoupon.value) / 100)
       : 0;
 
-  const isFreeShipping =
-    subtotal >= settings.freeDeliveryThreshold ||
-    Boolean(appliedCoupon && appliedCoupon.type === 'free_shipping' && subtotal >= appliedCoupon.minOrder);
-
-  const deliveryCharge = isFreeShipping
+  const isCouponFreeShipping = Boolean(
+    appliedCoupon && appliedCoupon.type === 'free_shipping' && subtotal >= appliedCoupon.minOrder
+  );
+  const hasCustomDhaka = items.some((i) => typeof i.dhakaDeliveryCharge === 'number');
+  const hasCustomOutside = items.some((i) => typeof i.outsideDeliveryCharge === 'number');
+  const effectiveDhakaCharge = isCouponFreeShipping
     ? 0
-    : deliveryArea === 'dhaka'
-      ? settings.dhakaDeliveryCharge
-      : settings.outsideDeliveryCharge;
+    : hasCustomDhaka
+      ? Math.max(
+          ...items.map((i) =>
+            typeof i.dhakaDeliveryCharge === 'number'
+              ? i.dhakaDeliveryCharge
+              : subtotal >= settings.freeDeliveryThreshold
+                ? 0
+                : settings.dhakaDeliveryCharge
+          )
+        )
+      : subtotal >= settings.freeDeliveryThreshold
+        ? 0
+        : settings.dhakaDeliveryCharge;
+  const effectiveOutsideCharge = isCouponFreeShipping
+    ? 0
+    : hasCustomOutside
+      ? Math.max(
+          ...items.map((i) =>
+            typeof i.outsideDeliveryCharge === 'number'
+              ? i.outsideDeliveryCharge
+              : subtotal >= settings.freeDeliveryThreshold
+                ? 0
+                : settings.outsideDeliveryCharge
+          )
+        )
+      : subtotal >= settings.freeDeliveryThreshold
+        ? 0
+        : settings.outsideDeliveryCharge;
+  const isFreeShipping =
+    deliveryArea === 'dhaka' ? effectiveDhakaCharge === 0 : effectiveOutsideCharge === 0;
+  const deliveryCharge =
+    deliveryArea === 'dhaka' ? effectiveDhakaCharge : effectiveOutsideCharge;
 
   const total = Math.max(0, subtotal - discountAmount + deliveryCharge);
 
@@ -276,7 +306,7 @@ export function CheckoutModal({
                   >
                     <div className="text-xs font-extrabold">INSIDE DHAKA</div>
                     <div className="text-xs opacity-90 tabular-nums mt-0.5">
-                      {isFreeShipping ? 'FREE DELIVERY' : formatBDT(settings.dhakaDeliveryCharge)} · 24–48 HRS
+                      {effectiveDhakaCharge === 0 ? 'FREE DELIVERY' : formatBDT(effectiveDhakaCharge)} · 24–48 HRS
                     </div>
                   </button>
                   <button
@@ -290,7 +320,7 @@ export function CheckoutModal({
                   >
                     <div className="text-xs font-extrabold">OUTSIDE DHAKA</div>
                     <div className="text-xs opacity-90 tabular-nums mt-0.5">
-                      {isFreeShipping ? 'FREE DELIVERY' : formatBDT(settings.outsideDeliveryCharge)} · 2–4 DAYS
+                      {effectiveOutsideCharge === 0 ? 'FREE DELIVERY' : formatBDT(effectiveOutsideCharge)} · 2–4 DAYS
                     </div>
                   </button>
                 </div>

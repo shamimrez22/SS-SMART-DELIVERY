@@ -59,7 +59,7 @@ export function TrackingPage({ orders, onOpenInvoice }: TrackingPageProps) {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-3 sm:px-5 lg:px-6 py-10 sm:py-14">
+    <div className="max-w-4xl mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-6">
       <div className="text-center max-w-2xl mx-auto mb-8 space-y-2.5">
         <p className="text-xs font-extrabold text-[#F26522] tracking-wider">ORDER LOOKUP</p>
         <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0B1E40]">TRACK YOUR ORDER</h1>

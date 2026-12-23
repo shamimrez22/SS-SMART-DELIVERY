@@ -9,7 +9,7 @@ interface AboutPageProps {
 
 export function AboutPage({ settings, onExploreShop }: AboutPageProps) {
   return (
-    <div className="w-full px-3 sm:px-5 lg:px-6 py-10 sm:py-14 space-y-14">
+    <div className="w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-6 space-y-8">
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch bg-white border border-gray-200 rounded-sm p-6 sm:p-10">
         <div className="lg:col-span-6 flex flex-col justify-center space-y-5">
           <p className="text-xs font-extrabold text-[#F26522] tracking-wider">OUR HERITAGE &amp; STORY</p>

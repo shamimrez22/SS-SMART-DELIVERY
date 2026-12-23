@@ -72,7 +72,7 @@ export function Footer({ settings, onNavigate, onOpenAccount }: FooterProps) {
 
   return (
     <footer className="glass-dark text-white mt-6 no-print border-t border-white/15">
-      <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-7 pb-5">
+      <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-5 pb-4">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6 lg:gap-7">
           {/* Column 1: Brand Info, Contact Details & Social Icons */}
           <div className="lg:col-span-3 space-y-2.5">

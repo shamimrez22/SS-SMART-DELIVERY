@@ -573,11 +573,11 @@ export function OrdersManagementView({
                                 key={`${item.sku}-${itemIdx}-pcs-${pieceIdx}`}
                                 className="flex items-center gap-3"
                               >
-                                <div className="w-20 h-20 shrink-0 border border-[#94A3B8] bg-white p-1 overflow-hidden rounded-xs shadow-2xs flex items-center justify-center">
+                                <div className="w-20 h-20 shrink-0 border border-[#94A3B8] bg-white p-0 overflow-hidden rounded-xs shadow-2xs flex items-center justify-center">
                                   <SafeImage
                                     src={item.image}
                                     alt={item.name}
-                                    className="w-full h-full object-contain"
+                                    className="w-full h-full object-cover"
                                   />
                                 </div>
                                 <div className="min-w-0 leading-snug">

@@ -1,0 +1,278 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Storefront product permanently stored in Firestore until explicitly deleted by an admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sku": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "nameEn": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "price": {
+          "type": "number"
+        },
+        "discountPercent": {
+          "type": "number"
+        },
+        "dhakaDeliveryCharge": {
+          "type": "number"
+        },
+        "outsideDeliveryCharge": {
+          "type": "number"
+        },
+        "stock": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "material": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "origin": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "descriptionEn": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "careInstructions": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 600000
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "vendorId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "sku", "name", "category", "price", "stock", "image", "updatedAt"]
+    },
+    "LandingPage": {
+      "title": "LandingPage",
+      "description": "Single-product promotional landing page stored in Firestore for live cross-device sync.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "headline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "subheadline": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "mainImage": {
+          "type": "string",
+          "maxLength": 600000
+        },
+        "relatedCategory": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "offerPrice": {
+          "type": "number"
+        },
+        "regularPrice": {
+          "type": "number"
+        },
+        "badgeText": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "ctaText": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "slug", "headline", "productId", "offerPrice", "regularPrice", "active", "updatedAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global storefront configuration including real-time announcement notice bars synced to every open browser.",
+      "type": "object",
+      "properties": {
+        "siteName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "siteNameEn": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "showNoticeBar": {
+          "type": "boolean"
+        },
+        "announcementBadge": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "announcementTopEnabled": {
+          "type": "boolean"
+        },
+        "announcementTopText": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "announcementMiddleEnabled": {
+          "type": "boolean"
+        },
+        "announcementMiddleText": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "announcementBottomEnabled": {
+          "type": "boolean"
+        },
+        "announcementBottomText": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "primaryColor": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "freeDeliveryThreshold": {
+          "type": "number"
+        },
+        "dhakaDeliveryCharge": {
+          "type": "number"
+        },
+        "outsideDeliveryCharge": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["siteName", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted admin allowlist document granting Firestore write permissions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Publicly readable product catalog. Writable and deletable only by verified admins."
+    },
+    "/landingPages/{landingPageId}": {
+      "schema": { "$ref": "#/entities/LandingPage" },
+      "description": "Publicly readable promotional landing pages. Writable and deletable only by verified admins."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Publicly readable storefront settings and live notice bar announcements. Writable only by verified admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role records. Strictly readable only by the matching admin or bootstrapped owner; client writes blocked."
+    }
+  }
+}

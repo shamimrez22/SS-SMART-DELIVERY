@@ -135,7 +135,7 @@ export function ProductDetailPage({
 
   return (
     <div className="w-full min-h-screen">
-      <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 py-5 sm:py-6 my-3 glass-surface rounded-sm">
+      <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 py-3 sm:py-4 my-2 glass-surface rounded-sm">
         {/* Top Back Button + Breadcrumb with subtle bottom hairline divider */}
         <div className="flex flex-wrap items-center gap-3 pb-4 mb-6 border-b border-gray-200 text-xs">
           <button
@@ -399,7 +399,28 @@ export function ProductDetailPage({
                 </span>
                 <div className="min-w-0 leading-tight">
                   <div className="text-[11px] font-black text-[#0B1E40]">CASH ON DELIVERY</div>
-                  <div className="text-[10px] font-semibold text-gray-500">ALL 64 DISTRICTS</div>
+                  <div className="text-[10px] font-semibold text-gray-500">
+                    DHAKA:{' '}
+                    {(typeof product.dhakaDeliveryCharge === 'number'
+                      ? product.dhakaDeliveryCharge
+                      : (settings?.dhakaDeliveryCharge ?? 60)) === 0
+                      ? 'FREE'
+                      : formatBDT(
+                          typeof product.dhakaDeliveryCharge === 'number'
+                            ? product.dhakaDeliveryCharge
+                            : (settings?.dhakaDeliveryCharge ?? 60)
+                        )}{' '}
+                    · OUT:{' '}
+                    {(typeof product.outsideDeliveryCharge === 'number'
+                      ? product.outsideDeliveryCharge
+                      : (settings?.outsideDeliveryCharge ?? 120)) === 0
+                      ? 'FREE'
+                      : formatBDT(
+                          typeof product.outsideDeliveryCharge === 'number'
+                            ? product.outsideDeliveryCharge
+                            : (settings?.outsideDeliveryCharge ?? 120)
+                        )}
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-2.5 p-3 rounded-md bg-[#F8FAFC] border border-gray-200">
@@ -425,7 +446,7 @@ export function ProductDetailPage({
         </div>
 
         {/* Clean Pure-Text PRODUCT DETAILS & SPECIFICATIONS Section */}
-        <section className="py-8 border-t border-gray-200 space-y-4">
+        <section className="py-5 border-t border-gray-200 space-y-3">
           <h2 className="text-sm font-black text-[#0B1E40] tracking-wide">
             PRODUCT DETAILS &amp; SPECIFICATIONS
           </h2>
@@ -656,7 +677,7 @@ export function ProductDetailPage({
 
         {/* Clean 5-Column MORE ITEMS YOU MIGHT LIKE Grid (exact match to reference screenshot) */}
         {relatedProducts.length > 0 && (
-          <section className="py-8 border-t border-gray-200 space-y-4">
+          <section className="py-5 border-t border-gray-200 space-y-3">
             <h2 className="text-sm sm:text-base font-black text-[#0B1E40]">
               MORE ITEMS YOU MIGHT LIKE
             </h2>

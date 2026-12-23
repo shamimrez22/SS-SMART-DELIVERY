@@ -250,7 +250,7 @@ export const DEFAULT_HERO_SLIDES: HeroSlide[] = [
 
 export const DEFAULT_SPECIAL_OFFERS: SpecialOfferSettings = {
   heroSlides: DEFAULT_HERO_SLIDES,
-  popupEnabled: true,
+  popupEnabled: false,
   popupTitle: 'SPECIAL 10% OFF YOUR FIRST ORDER',
   popupSubtitle:
     'WELCOME TO BANGLAR TAAT. USE THE COUPON CODE BELOW AT CHECKOUT ON ANY ORDER OVER ৳500 TO SAVE 10% INSTANTLY.',

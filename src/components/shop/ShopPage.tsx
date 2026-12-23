@@ -195,14 +195,14 @@ export function ShopPage({
   const activeCategoryObj = categories.find((c) => c.slug === selectedCategory);
 
   return (
-    <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 py-4 sm:py-6">
+    <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 py-2.5 sm:py-3">
       {/* Header */}
-      <div className="mb-4 pb-3 border-b border-gray-200 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+      <div className="mb-2.5 pb-2 border-b border-gray-200 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <p className="text-[11px] font-bold text-[#F26522] mb-0.5">
             {activeCategoryObj ? activeCategoryObj.nameEn : 'COMPLETE CATALOG'}
           </p>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#0B1E40]">
+          <h1 className="text-lg sm:text-xl font-extrabold text-[#0B1E40]">
             {activeCategoryObj ? activeCategoryObj.name : 'ALL PRODUCTS'}
           </h1>
           {activeCategoryObj?.promoBanner && (
@@ -215,7 +215,7 @@ export function ShopPage({
       </div>
 
       {/* Search & Controls */}
-      <div className="glass-surface rounded-sm p-3 sm:p-4 mb-5 space-y-3">
+      <div className="glass-surface rounded-sm p-2.5 sm:p-3 mb-3 space-y-2">
         <form onSubmit={handleAiSearch} className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -268,9 +268,9 @@ export function ShopPage({
           </div>
         )}
 
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pt-2 border-t border-gray-100">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 pt-2 border-t border-gray-100">
           {/* Category Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setSelectedCategory('all')}
@@ -382,7 +382,7 @@ export function ShopPage({
             ))}
           </div>
 
-          <div className="mt-6 glass-surface rounded-sm px-4">
+          <div className="mt-3 glass-surface rounded-sm px-3">
             <PaginationBar
               currentPage={safePage}
               totalItems={filteredProducts.length}

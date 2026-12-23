@@ -1,0 +1,213 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'shamimrez22@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
+
+    function isOptionalStringList(data, field, maxItems) {
+      return !(field in data) || (
+        data[field] is list &&
+        data[field].size() <= maxItems &&
+        (data[field].size() == 0 || data[field][0] is string)
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'sku', 'name', 'category', 'price', 'stock', 'image', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'sku', 'name', 'nameEn', 'category', 'price', 'discountPercent',
+          'dhakaDeliveryCharge', 'outsideDeliveryCharge',
+          'stock', 'unit', 'material', 'origin', 'description', 'descriptionEn',
+          'careInstructions', 'image', 'gallery', 'variants', 'tags',
+          'featured', 'rating', 'vendorId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 240
+        && isOptionalString(data, 'nameEn', 240)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 100
+        && data.price is number && data.price >= 0 && data.price <= 100000000
+        && isOptionalNumber(data, 'discountPercent', 0, 99)
+        && isOptionalNumber(data, 'dhakaDeliveryCharge', 0, 100000)
+        && isOptionalNumber(data, 'outsideDeliveryCharge', 0, 100000)
+        && data.stock is number && data.stock >= 0 && data.stock <= 10000000
+        && isOptionalString(data, 'unit', 60)
+        && isOptionalString(data, 'material', 200)
+        && isOptionalString(data, 'origin', 160)
+        && isOptionalString(data, 'description', 4000)
+        && isOptionalString(data, 'descriptionEn', 4000)
+        && isOptionalString(data, 'careInstructions', 1000)
+        && data.image is string && data.image.size() <= 600000
+        && isOptionalStringList(data, 'gallery', 8)
+        && isOptionalStringList(data, 'variants', 24)
+        && isOptionalStringList(data, 'tags', 20)
+        && isOptionalBool(data, 'featured')
+        && isOptionalNumber(data, 'rating', 0, 5)
+        && isOptionalString(data, 'vendorId', 80)
+        && isOptionalString(data, 'createdAt', 60)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidLandingPage(data) {
+      return data.keys().hasAll(['id', 'slug', 'headline', 'productId', 'offerPrice', 'regularPrice', 'active', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'slug', 'headline', 'subheadline', 'productId', 'mainImage',
+          'relatedCategory', 'relatedProductIds', 'offerPrice', 'regularPrice',
+          'badgeText', 'highlights', 'ctaText', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 100 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 260
+        && isOptionalString(data, 'subheadline', 600)
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
+        && isOptionalString(data, 'mainImage', 600000)
+        && isOptionalString(data, 'relatedCategory', 100)
+        && isOptionalStringList(data, 'relatedProductIds', 8)
+        && data.offerPrice is number && data.offerPrice >= 0 && data.offerPrice <= 100000000
+        && data.regularPrice is number && data.regularPrice >= 0 && data.regularPrice <= 100000000
+        && isOptionalString(data, 'badgeText', 120)
+        && isOptionalStringList(data, 'highlights', 16)
+        && isOptionalString(data, 'ctaText', 120)
+        && data.active is bool
+        && isOptionalString(data, 'createdAt', 60)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['siteName', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteName', 'siteNameEn', 'tagline', 'phone', 'whatsapp', 'email', 'address',
+          'showNoticeBar', 'announcementBadge',
+          'announcementTopEnabled', 'announcementTopText',
+          'announcementMiddleEnabled', 'announcementMiddleText',
+          'announcementBottomEnabled', 'announcementBottomText',
+          'primaryColor', 'gridCols', 'freeDeliveryThreshold',
+          'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
+        ])
+        && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120
+        && isOptionalString(data, 'siteNameEn', 120)
+        && isOptionalString(data, 'tagline', 200)
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'whatsapp', 40)
+        && isOptionalString(data, 'email', 160)
+        && isOptionalString(data, 'address', 300)
+        && isOptionalBool(data, 'showNoticeBar')
+        && isOptionalString(data, 'announcementBadge', 40)
+        && isOptionalBool(data, 'announcementTopEnabled')
+        && isOptionalString(data, 'announcementTopText', 600)
+        && isOptionalBool(data, 'announcementMiddleEnabled')
+        && isOptionalString(data, 'announcementMiddleText', 600)
+        && isOptionalBool(data, 'announcementBottomEnabled')
+        && isOptionalString(data, 'announcementBottomText', 600)
+        && isOptionalString(data, 'primaryColor', 30)
+        && isOptionalNumber(data, 'gridCols', 2, 6)
+        && isOptionalNumber(data, 'freeDeliveryThreshold', 0, 10000000)
+        && isOptionalNumber(data, 'dhakaDeliveryCharge', 0, 100000)
+        && isOptionalNumber(data, 'outsideDeliveryCharge', 0, 100000)
+        && data.updatedAt == request.time;
+    }
+
+    // 4. Collection Rules
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if resource.data.id is string;
+      allow create: if isValidId(productId) && isValidProduct(incoming()) && incoming().id == productId && isAdmin();
+      allow update: if isValidId(productId) && isValidProduct(incoming())
+        && incoming().id == existing().id
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'sku', 'name', 'nameEn', 'category', 'price', 'discountPercent',
+          'dhakaDeliveryCharge', 'outsideDeliveryCharge',
+          'stock', 'unit', 'material', 'origin', 'description', 'descriptionEn',
+          'careInstructions', 'image', 'gallery', 'variants', 'tags',
+          'featured', 'rating', 'vendorId', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    match /landingPages/{landingPageId} {
+      allow get: if isValidId(landingPageId);
+      allow list: if resource.data.id is string;
+      allow create: if isValidId(landingPageId) && isValidLandingPage(incoming()) && incoming().id == landingPageId && isAdmin();
+      allow update: if isValidId(landingPageId) && isValidLandingPage(incoming())
+        && incoming().id == existing().id
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'headline', 'subheadline', 'productId', 'mainImage',
+          'relatedCategory', 'relatedProductIds', 'offerPrice', 'regularPrice',
+          'badgeText', 'highlights', 'ctaText', 'active', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(landingPageId) && isAdmin();
+    }
+
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'global';
+      allow list: if false;
+      allow create: if isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming()) && isAdmin();
+      allow update: if isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'siteName', 'siteNameEn', 'tagline', 'phone', 'whatsapp', 'email', 'address',
+          'showNoticeBar', 'announcementBadge',
+          'announcementTopEnabled', 'announcementTopText',
+          'announcementMiddleEnabled', 'announcementMiddleText',
+          'announcementBottomEnabled', 'announcementBottomText',
+          'primaryColor', 'gridCols', 'freeDeliveryThreshold',
+          'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isVerified() && (request.auth.uid == adminUid || isAdmin());
+      allow list: if false;
+      allow write: if false;
+    }
+  }
+}

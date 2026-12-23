@@ -109,16 +109,16 @@ export function Navbar({
       className="sticky top-0 z-40 glass-header no-print"
     >
       {/* Row 1: Logo + Home + Shop + Search + Compact Utility Buttons */}
-      <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 h-16 sm:h-[74px] flex items-center justify-between gap-2 sm:gap-3 lg:gap-4">
+      <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 h-12 sm:h-[54px] flex items-center justify-between gap-2 sm:gap-2.5 lg:gap-3">
         {/* Logo, Home & Shop */}
-        <div className="flex items-center gap-3 sm:gap-4 lg:gap-5 shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3.5 lg:gap-4 shrink-0">
           <button
             type="button"
             onClick={() => (onOpenAdmin ? onOpenAdmin() : onNavigate('home'))}
             title={settings.siteName}
             className="flex items-center cursor-pointer shrink-0 hover:opacity-90 transition-opacity select-none focus:outline-none"
           >
-            <BrandLogo name={settings.siteName} variant="dark" size="xl" />
+            <BrandLogo name={settings.siteName} variant="dark" size="md" />
           </button>
 
           <button
@@ -147,7 +147,7 @@ export function Navbar({
         {/* Center Wide Orange-Bordered Search Bar */}
         <form
           onSubmit={handleSearch}
-          className="hidden md:flex flex-1 max-w-xl h-9 border-2 border-[#F26522] rounded-sm overflow-hidden bg-white focus-within:ring-2 focus-within:ring-[#F26522]/25"
+          className="hidden md:flex flex-1 max-w-xl h-8 border-2 border-[#F26522] rounded-sm overflow-hidden bg-white focus-within:ring-2 focus-within:ring-[#F26522]/25"
         >
           <input
             type="text"
@@ -176,11 +176,11 @@ export function Navbar({
         </form>
 
         {/* Right Compact Utility Buttons (Moved TRACK ORDER & WISHLIST here!) */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => onNavigate('track')}
-            className={`hidden sm:inline-flex h-9 px-2.5 border rounded-sm transition-colors items-center gap-1.5 cursor-pointer shrink-0 text-[11px] font-bold whitespace-nowrap ${
+            className={`hidden sm:inline-flex h-8 px-2 border rounded-sm transition-colors items-center gap-1 cursor-pointer shrink-0 text-[10.5px] font-bold whitespace-nowrap ${
               activePage === 'track'
                 ? 'border-[#F26522] bg-orange-50 text-[#F26522]'
                 : 'border-gray-300 bg-white text-[#0B1E40] hover:border-[#F26522] hover:text-[#F26522]'
@@ -194,12 +194,12 @@ export function Navbar({
           <button
             type="button"
             onClick={onOpenWishlist}
-            className="hidden sm:inline-flex h-9 px-2.5 border border-gray-300 rounded-sm bg-white hover:border-[#F26522] hover:text-[#F26522] transition-colors items-center gap-1.5 cursor-pointer shrink-0 text-[11px] font-bold text-[#0B1E40] whitespace-nowrap"
+            className="hidden sm:inline-flex h-8 px-2 border border-gray-300 rounded-sm bg-white hover:border-[#F26522] hover:text-[#F26522] transition-colors items-center gap-1 cursor-pointer shrink-0 text-[10.5px] font-bold text-[#0B1E40] whitespace-nowrap"
             title="WISHLIST"
           >
             <Heart className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden lg:inline">WISHLIST</span>
-            <span className="min-w-[18px] h-[18px] px-1 bg-gray-100 text-[#0B1E40] text-[10px] font-extrabold rounded-sm tabular-nums flex items-center justify-center">
+            <span className="min-w-[17px] h-[17px] px-1 bg-gray-100 text-[#0B1E40] text-[10px] font-extrabold rounded-sm tabular-nums flex items-center justify-center">
               {wishlistCount}
             </span>
           </button>
@@ -207,15 +207,15 @@ export function Navbar({
           <button
             type="button"
             onClick={onOpenAccount}
-            className="h-9 px-2.5 border border-gray-300 rounded-sm bg-white hover:border-[#F26522] transition-colors flex items-center gap-1.5 text-left cursor-pointer shrink-0"
+            className="h-8 px-2 border border-gray-300 rounded-sm bg-white hover:border-[#F26522] transition-colors flex items-center gap-1.5 text-left cursor-pointer shrink-0"
             title={accountName ? `ACCOUNT: ${accountName}` : 'SIGN IN / SIGN UP'}
           >
-            <User className="w-4 h-4 text-[#0B1E40] shrink-0" />
+            <User className="w-3.5 h-3.5 text-[#0B1E40] shrink-0" />
             <div className="hidden xl:block leading-none">
               <div className="text-[9px] text-gray-500 font-semibold">
                 {accountName ? 'MY ACCOUNT' : 'WELCOME'}
               </div>
-              <div className="text-[11px] font-bold text-[#0B1E40] whitespace-nowrap mt-0.5 max-w-[92px] truncate">
+              <div className="text-[10.5px] font-bold text-[#0B1E40] whitespace-nowrap max-w-[92px] truncate">
                 {accountName ? accountName.split(' ')[0] : 'SIGN IN'}
               </div>
             </div>
@@ -224,12 +224,12 @@ export function Navbar({
           <button
             type="button"
             onClick={onOpenCart}
-            className="h-9 px-2.5 border border-gray-300 rounded-sm bg-white hover:border-[#F26522] transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="h-8 px-2 border border-gray-300 rounded-sm bg-white hover:border-[#F26522] transition-colors flex items-center gap-1 cursor-pointer shrink-0"
             title="SHOPPING CART"
           >
-            <ShoppingBag className="w-4 h-4 text-[#0B1E40] shrink-0" />
-            <span className="hidden sm:inline text-[11px] font-bold text-[#0B1E40]">CART</span>
-            <span className="min-w-[20px] h-[20px] px-1 bg-[#F26522] text-white text-[11px] font-extrabold rounded-sm tabular-nums flex items-center justify-center">
+            <ShoppingBag className="w-3.5 h-3.5 text-[#0B1E40] shrink-0" />
+            <span className="hidden sm:inline text-[10.5px] font-bold text-[#0B1E40]">CART</span>
+            <span className="min-w-[18px] h-[18px] px-1 bg-[#F26522] text-white text-[10px] font-extrabold rounded-sm tabular-nums flex items-center justify-center">
               {cartCount}
             </span>
           </button>
@@ -237,8 +237,8 @@ export function Navbar({
       </div>
 
       {/* Mobile Search Bar */}
-      <form onSubmit={handleSearch} className="md:hidden px-3 pb-2 bg-white/75 backdrop-blur-sm">
-        <div className="flex h-9 border-2 border-[#F26522] rounded-sm overflow-hidden bg-white/95">
+      <form onSubmit={handleSearch} className="md:hidden px-3 pb-1.5 bg-white/75 backdrop-blur-sm">
+        <div className="flex h-8 border-2 border-[#F26522] rounded-sm overflow-hidden bg-white/95">
           <input
             type="text"
             value={searchQuery}
@@ -268,8 +268,8 @@ export function Navbar({
 
       {/* Row 2: Clean Glossy Category Strip with Dedicated SHOP Link */}
       <div className="bg-white/65 backdrop-blur-md border-t border-white/80 relative">
-        <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 h-10 flex items-center gap-4 text-[12px] sm:text-[13px]">
-          <nav className="flex items-center gap-4 sm:gap-5 lg:gap-6 overflow-x-auto no-scrollbar w-full">
+        <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 h-8 flex items-center gap-3 text-[11px] sm:text-[12px]">
+          <nav className="flex items-center gap-3 sm:gap-4 lg:gap-5 overflow-x-auto no-scrollbar w-full">
             {/* ALL CATEGORIES Accordion Trigger */}
             <button
               type="button"

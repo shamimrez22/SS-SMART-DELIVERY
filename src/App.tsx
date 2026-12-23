@@ -269,15 +269,7 @@ export default function App() {
 
   // Product updates automatically flow through productMap.get(activeProductId)
 
-  useEffect(() => {
-    if (!offers.popupEnabled || activePage === 'landing') return;
-    if (sessionStorage.getItem('bt-offer-modal-shown')) return;
-    const timer = setTimeout(() => {
-      setOfferModalOpen(true);
-      sessionStorage.setItem('bt-offer-modal-shown', '1');
-    }, 18000);
-    return () => clearTimeout(timer);
-  }, [offers.popupEnabled, activePage]);
+  // Auto welcome/10%-off popup disabled so it never interrupts shoppers on any browser.
 
   const showToast = useCallback((message: string) => {
     setFeedbackToast(message);
@@ -376,6 +368,8 @@ export default function App() {
             image: product.image,
             variant: chosenVariant,
             quantity,
+            dhakaDeliveryCharge: product.dhakaDeliveryCharge,
+            outsideDeliveryCharge: product.outsideDeliveryCharge,
           },
         ];
       });
@@ -399,6 +393,8 @@ export default function App() {
         image: product.image,
         variant: chosenVariant,
         quantity,
+        dhakaDeliveryCharge: product.dhakaDeliveryCharge,
+        outsideDeliveryCharge: product.outsideDeliveryCharge,
       },
     ]);
     setCheckoutOpen(true);
@@ -543,7 +539,7 @@ export default function App() {
       )}
 
       {!isStandaloneLanding && settings.announcementTopEnabled && settings.announcementTopText?.trim() && (
-        <div className="pt-2.5">
+        <div className="pt-1.5">
           <AnnouncementNoticeBar
             badge={settings.announcementBadge}
             text={settings.announcementTopText}
@@ -569,8 +565,8 @@ export default function App() {
             />
 
             {/* High-Trust E-Commerce Service Bar */}
-            <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-3">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+            <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-2">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
                 {[
                   { icon: Truck, title: 'FAST DELIVERY', sub: 'NATIONWIDE 24–72 HRS' },
                   { icon: ShieldCheck, title: 'CASH ON DELIVERY', sub: 'PAY AFTER INSPECTION' },
@@ -579,7 +575,7 @@ export default function App() {
                 ].map(({ icon: Icon, title, sub }) => (
                   <div
                     key={title}
-                    className="glass-surface rounded-sm px-3 py-2.5 flex items-center gap-2.5"
+                    className="glass-surface rounded-sm px-2.5 py-2 flex items-center gap-2"
                   >
                     <div className="w-8 h-8 rounded-sm bg-orange-50/90 border border-orange-200/60 text-[#F26522] flex items-center justify-center shrink-0">
                       <Icon className="w-4 h-4" />
@@ -594,7 +590,7 @@ export default function App() {
             </section>
 
             {settings.announcementMiddleEnabled && settings.announcementMiddleText?.trim() && (
-              <div className="pt-3">
+              <div className="pt-1.5">
                 <AnnouncementNoticeBar
                   badge={settings.announcementBadge}
                   text={settings.announcementMiddleText}

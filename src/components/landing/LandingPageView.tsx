@@ -179,29 +179,81 @@ export function LandingPageView({
     displayProduct?.image ||
     '';
 
-  // Related products under the landing page: 4 + 4 = up to 8 items
+  // Auto-resolve main product even on fresh live load before prop sync settles
+  const effectiveMainProduct = useMemo(
+    () => product || allProducts.find((p) => p.id === config.productId),
+    [product, allProducts, config.productId]
+  );
+
+  // Related products under the landing page:
+  // ALWAYS auto-shows minimum 4 (up to 8) products from the same category without manual picking.
   const relatedProducts = useMemo(() => {
     if (!allProducts.length) return [];
+
+    const mainId = effectiveMainProduct?.id || config.productId || '';
+    const map = new Map(allProducts.map((p) => [p.id, p]));
+    const result: Product[] = [];
+    const seen = new Set<string>();
+    if (mainId) seen.add(mainId);
+
+    // 1. Keep any valid manually picked products first (preserving admin order)
     const pickedIds = (config.relatedProductIds || []).filter(Boolean);
-    if (pickedIds.length > 0) {
-      const map = new Map(allProducts.map((p) => [p.id, p]));
-      return pickedIds
-        .map((id) => map.get(id))
-        .filter((p): p is Product => Boolean(p))
-        .slice(0, 8);
+    for (const id of pickedIds) {
+      if (result.length >= 8) break;
+      if (seen.has(id)) continue;
+      const found = map.get(id);
+      if (found) {
+        seen.add(found.id);
+        result.push(found);
+      }
     }
 
-    const targetCategory = (config.relatedCategory || product?.category || '').trim().toLowerCase();
-    const sameCategory = targetCategory
-      ? allProducts.filter(
-          (p) => p.id !== product?.id && p.category.trim().toLowerCase() === targetCategory
+    // Helper: newest-first sort by createdAt (falls back cleanly to existing catalog order)
+    const sortNewestFirst = (list: Product[]) =>
+      [...list].sort((a, b) => {
+        const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
+        const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
+        if (Number.isFinite(tb) && Number.isFinite(ta) && tb !== ta) return tb - ta;
+        return 0;
+      });
+
+    // 2. Auto-fill from same category up to 8 (guarantees 4–8 same-category products automatically)
+    const targetCategory = (config.relatedCategory || effectiveMainProduct?.category || '')
+      .trim()
+      .toLowerCase();
+    if (targetCategory && result.length < 8) {
+      const sameCategory = sortNewestFirst(
+        allProducts.filter(
+          (p) => !seen.has(p.id) && (p.category || '').trim().toLowerCase() === targetCategory
         )
-      : [];
-    const extras = allProducts.filter(
-      (p) => p.id !== product?.id && !sameCategory.some((sc) => sc.id === p.id)
-    );
-    return [...sameCategory, ...extras].slice(0, 8);
-  }, [allProducts, config.relatedProductIds, config.relatedCategory, product?.id, product?.category]);
+      );
+      for (const p of sameCategory) {
+        if (result.length >= 8) break;
+        seen.add(p.id);
+        result.push(p);
+      }
+    }
+
+    // 3. If category has fewer than 4 other items, auto top-up to at least 4 (or catalog max)
+    //    so the 4-column related row is always balanced locally and after going live
+    if (result.length < 4) {
+      const extras = sortNewestFirst(allProducts.filter((p) => !seen.has(p.id)));
+      for (const p of extras) {
+        if (result.length >= 4) break;
+        seen.add(p.id);
+        result.push(p);
+      }
+    }
+
+    return result.slice(0, 8);
+  }, [
+    allProducts,
+    config.productId,
+    config.relatedProductIds,
+    config.relatedCategory,
+    effectiveMainProduct?.id,
+    effectiveMainProduct?.category,
+  ]);
 
   const hours = Math.floor(remainingSeconds / 3600);
   const minutes = Math.floor((remainingSeconds % 3600) / 60);
@@ -220,12 +272,19 @@ export function LandingPageView({
       : displayProduct?.price || 0
     : config.offerPrice || product?.price || 0;
   const subtotal = unitPrice * qty;
-  const deliveryCharge =
-    subtotal >= settings.freeDeliveryThreshold
-      ? 0
-      : area === 'dhaka'
-        ? settings.dhakaDeliveryCharge
+  const effectiveDhakaCharge =
+    typeof displayProduct?.dhakaDeliveryCharge === 'number'
+      ? Math.max(0, displayProduct.dhakaDeliveryCharge)
+      : subtotal >= settings.freeDeliveryThreshold
+        ? 0
+        : settings.dhakaDeliveryCharge;
+  const effectiveOutsideCharge =
+    typeof displayProduct?.outsideDeliveryCharge === 'number'
+      ? Math.max(0, displayProduct.outsideDeliveryCharge)
+      : subtotal >= settings.freeDeliveryThreshold
+        ? 0
         : settings.outsideDeliveryCharge;
+  const deliveryCharge = area === 'dhaka' ? effectiveDhakaCharge : effectiveOutsideCharge;
   const total = subtotal + deliveryCharge;
   const saveAmount = Math.max(0, (effectiveRegularPrice - unitPrice) * qty);
   const shareUrl = getLandingPageUrl(config.slug);
@@ -731,9 +790,7 @@ export function LandingPageView({
                         >
                           <span>ঢাকার ভিতরে</span>
                           <span className="font-mono text-[11px] font-black mt-0.5">
-                            {subtotal >= settings.freeDeliveryThreshold
-                              ? 'ফ্রি'
-                              : formatBDT(settings.dhakaDeliveryCharge)}
+                            {effectiveDhakaCharge === 0 ? 'ফ্রি' : formatBDT(effectiveDhakaCharge)}
                           </span>
                         </button>
                         <button
@@ -747,9 +804,7 @@ export function LandingPageView({
                         >
                           <span>ঢাকার বাইরে</span>
                           <span className="font-mono text-[11px] font-black mt-0.5">
-                            {subtotal >= settings.freeDeliveryThreshold
-                              ? 'ফ্রি'
-                              : formatBDT(settings.outsideDeliveryCharge)}
+                            {effectiveOutsideCharge === 0 ? 'ফ্রি' : formatBDT(effectiveOutsideCharge)}
                           </span>
                         </button>
                       </div>
@@ -800,8 +855,8 @@ export function LandingPageView({
           <div className="w-full max-w-6xl mx-auto">
             <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b-2 border-[#008000]">
               <h2 className="text-sm sm:text-base font-black text-[#0B1E40]">
-                {config.relatedCategory || product?.category
-                  ? `${config.relatedCategory || product?.category} — আরও পণ্য`
+                {config.relatedCategory || effectiveMainProduct?.category
+                  ? `${config.relatedCategory || effectiveMainProduct?.category} — আরও পণ্য`
                   : 'আরও জনপ্রিয় পণ্য'}
               </h2>
               <span className="text-[11px] font-extrabold text-[#008000]">

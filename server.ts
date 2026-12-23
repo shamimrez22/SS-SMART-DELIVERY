@@ -627,6 +627,42 @@ async function createServer(): Promise<void> {
     res.json({ landingPage: found });
   });
 
+  // Real-time SSE client pool for instant cross-device notice bar, products & landing page updates
+  const sseClients = new Set<express.Response>();
+  const broadcastStoreEvent = (event: 'settings' | 'products' | 'landingPages', payload: unknown) => {
+    if (sseClients.size === 0) return;
+    const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const client of sseClients) {
+      try {
+        client.write(frame);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  };
+
+  app.get('/api/store/events', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    res.write(': connected\n\n');
+    sseClients.add(res);
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(keepAlive);
+        sseClients.delete(res);
+      }
+    }, 25000);
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      sseClients.delete(res);
+    });
+  });
+
   app.get('/api/store/products', (_req, res) => {
     res.json({ products: storeDB.products });
   });
@@ -906,6 +942,7 @@ async function createServer(): Promise<void> {
     }
     storeDB.settings = raw as Record<string, unknown>;
     persistStoreDB();
+    broadcastStoreEvent('settings', { settings: storeDB.settings });
     res.json({ ok: true, settings: storeDB.settings });
   });
 
@@ -1090,6 +1127,7 @@ async function createServer(): Promise<void> {
       .map(sanitizeLandingPage)
       .filter((x: StoredLandingPage | null): x is StoredLandingPage => x !== null);
     persistStoreDB();
+    broadcastStoreEvent('landingPages', { landingPages: storeDB.landingPages });
     res.json({ ok: true, count: storeDB.landingPages.length });
   });
 
@@ -1111,6 +1149,7 @@ async function createServer(): Promise<void> {
         image: isSafeImageSrc(item.image),
       }));
     persistStoreDB();
+    broadcastStoreEvent('products', { action: 'sync', count: storeDB.products.length });
     res.json({ ok: true, count: storeDB.products.length });
   });
 
@@ -1133,6 +1172,7 @@ async function createServer(): Promise<void> {
       storeDB.products.unshift(clean);
     }
     persistStoreDB();
+    broadcastStoreEvent('products', { action: 'upsert', product: clean });
     res.json({ ok: true, count: storeDB.products.length });
   });
 
@@ -1144,6 +1184,7 @@ async function createServer(): Promise<void> {
     }
     storeDB.products = storeDB.products.filter((p) => String(p.id) !== id);
     persistStoreDB();
+    broadcastStoreEvent('products', { action: 'delete', id });
     res.json({ ok: true, count: storeDB.products.length });
   });
 
@@ -1304,6 +1345,68 @@ async function createServer(): Promise<void> {
 
       const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
       res.json(parsed);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 9. AI Facebook Post Generator for Landing Pages (Admin protected, Gemini Interactions API)
+  app.post('/api/admin/generate-facebook-post', requireAdminAuth, standardJson, async (req, res) => {
+    const product =
+      req.body?.product && typeof req.body.product === 'object'
+        ? (req.body.product as Record<string, unknown>)
+        : {};
+    const store =
+      req.body?.store && typeof req.body.store === 'object'
+        ? (req.body.store as Record<string, unknown>)
+        : {};
+    const name = String(product.name || '').trim().slice(0, 180);
+    if (!name) {
+      res.status(400).json({ error: 'PRODUCT INFORMATION IS REQUIRED.' });
+      return;
+    }
+
+    try {
+      const ai = getGeminiClient();
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction:
+          'You are an expert Bangladeshi Facebook e-commerce copywriter. Write a clean, high-converting, ready-to-post Facebook sales caption in natural Bengali (with clear English terms like Cash On Delivery, Order Now where natural) using ONLY the provided product and store data. Include an attention-grabbing headline, regular price vs offer price, concise bullet-point features/highlights, delivery charge info, hotline/WhatsApp number, the exact live landing page order link, and 5-7 relevant hashtags. Never invent fake discounts or specs. Return JSON matching the schema.',
+        input: JSON.stringify({ product, store }),
+        generation_config: { thinking_level: 'low' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              headline: { type: 'string', description: 'Short catchy headline for the post.' },
+              postText: {
+                type: 'string',
+                description: 'Full ready-to-paste Facebook post body with bullet points, price, delivery info, hotline, and live order link.',
+              },
+              hashtags: {
+                type: 'string',
+                description: 'Space-separated relevant hashtags.',
+              },
+            },
+            required: ['headline', 'postText', 'hashtags'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(interaction.output_text?.trim() || '{}') as {
+        headline?: string;
+        postText?: string;
+        hashtags?: string;
+      };
+      res.json({
+        headline: String(parsed.headline || name),
+        postText: String(parsed.postText || ''),
+        hashtags: String(parsed.hashtags || ''),
+      });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });

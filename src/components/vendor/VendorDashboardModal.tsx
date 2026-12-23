@@ -3,6 +3,7 @@ import {
   Activity,
   Camera,
   Check,
+  Cloud,
   Copy,
   DollarSign,
   Download,
@@ -23,6 +24,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Share2,
   ShoppingBag,
   Sliders,
   Tag,
@@ -60,13 +62,24 @@ import {
   upsertProductOnServer,
 } from '../../utils/productsManager';
 import { getLandingPageUrl, slugifyText } from '../../utils/scaledStore';
+import {
+  isVerifiedFirebaseAdmin,
+  saveLandingPageToFirestore,
+  saveProductToFirestore,
+  saveSiteSettingsToFirestore,
+  signInAdminWithGoogle,
+  signOutAdminFromFirebase,
+  subscribeFirebaseAuth,
+} from '../../utils/firebase';
 import { getSiteSettings, resetSiteSettings, saveSiteSettings } from '../../utils/siteSettings';
 import { getSpecialOffers, saveSpecialOffers } from '../../utils/specialOfferManager';
+import type { User as FirebaseUser } from 'firebase/auth';
 import { AnnouncementNoticeBar } from '../common/AnnouncementNoticeBar';
 import { BrandLogo } from '../common/BrandLogo';
 import { PaginationBar } from '../common/PaginationBar';
 import { SafeImage } from '../common/SafeImage';
 import { AdminOverviewPanel } from './AdminOverviewPanel';
+import { FacebookPostModal } from './FacebookPostModal';
 import { OrdersManagementView } from './OrdersManagementView';
 import { SliderGalleryManager } from './SliderGalleryManager';
 import { TrackingDashboardView } from './TrackingDashboardView';
@@ -230,6 +243,104 @@ export function VendorDashboardModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authToken, autoRefreshEnabled]);
 
+  // --- Firebase Cloud Sync & Facebook Post AI Modal ---
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [syncingFirebase, setSyncingFirebase] = useState(false);
+  const [fbPostTarget, setFbPostTarget] = useState<LandingPageConfig | null>(null);
+
+  useEffect(() => {
+    const unsub = subscribeFirebaseAuth((u) => setFirebaseUser(u));
+    return unsub;
+  }, []);
+
+  const firebaseAdminConnected = isVerifiedFirebaseAdmin(firebaseUser);
+
+  const handleToggleFirebaseCloud = async () => {
+    if (firebaseUser) {
+      await signOutAdminFromFirebase();
+      showToast('Firebase cloud disconnected.');
+      return;
+    }
+    try {
+      const u = await signInAdminWithGoogle();
+      if (isVerifiedFirebaseAdmin(u)) {
+        showToast('Firebase Cloud connected! All products & notices sync permanently.');
+      } else {
+        showToast(`Signed in as ${u.email}. Use admin Gmail for cloud writes.`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Firebase Google sign-in cancelled.');
+    }
+  };
+
+  const handleSyncAllToFirebase = async () => {
+    if (!firebaseAdminConnected) {
+      await handleToggleFirebaseCloud();
+      return;
+    }
+    setSyncingFirebase(true);
+    try {
+      await saveSiteSettingsToFirestore(settings);
+      let pCount = 0;
+      for (const p of products) {
+        const ok = await saveProductToFirestore(p);
+        if (ok) pCount += 1;
+      }
+      let lCount = 0;
+      for (const lp of landingPages) {
+        const ok = await saveLandingPageToFirestore(lp);
+        if (ok) lCount += 1;
+      }
+      showToast(`Firebase synced: ${pCount} products, ${lCount} landing pages!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Firebase sync failed.');
+    } finally {
+      setSyncingFirebase(false);
+    }
+  };
+
+  const handleAutoCreateLandingPageFromProduct = (prod: Product, openFbModal = false) => {
+    const existing = landingPages.find((lp) => lp.productId === prod.id);
+    if (existing) {
+      setSection('landing');
+      showToast(`Landing page ready: /?lp=${existing.slug}`);
+      if (openFbModal) setFbPostTarget(existing);
+      return existing;
+    }
+    const disc = prod.discountPercent && prod.discountPercent > 0 ? prod.discountPercent : 0;
+    const offerPrice = disc > 0 ? Math.round(prod.price * (1 - disc / 100)) : prod.price;
+    const uniqueSlug = ensureUniqueLandingSlug(prod.nameEn || prod.name || prod.sku, landingPages);
+    const highlights = [
+      prod.material ? `MATERIAL: ${prod.material}` : '100% PREMIUM QUALITY GUARANTEED',
+      prod.origin ? `ORIGIN: ${prod.origin}` : 'FAST NATIONWIDE HOME DELIVERY',
+      'CASH ON DELIVERY — INSPECT BEFORE PAYING',
+      '7-DAY EASY RETURN & EXCHANGE POLICY',
+    ];
+    const created: LandingPageConfig = {
+      id: `lp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      slug: uniqueSlug,
+      headline: prod.name,
+      subheadline:
+        prod.description ||
+        `${prod.name} — Order now with Cash On Delivery and fast nationwide shipping.`,
+      productId: prod.id,
+      mainImage: prod.image || undefined,
+      relatedCategory: prod.category || undefined,
+      offerPrice: Math.max(0, offerPrice),
+      regularPrice: Math.max(offerPrice, prod.price),
+      badgeText: disc > 0 ? `${disc}% SPECIAL DISCOUNT` : 'SPECIAL OFFER',
+      highlights,
+      ctaText: 'অর্ডার করুন — CASH ON DELIVERY',
+      active: true,
+      createdAt: new Date().toISOString(),
+    };
+    saveLandingPages([created, ...landingPages], authToken);
+    setSection('landing');
+    showToast(`Auto Landing Page created! Link: /?lp=${uniqueSlug}`);
+    if (openFbModal) setFbPostTarget(created);
+    return created;
+  };
+
   // Coupon creator draft
   const [couponDraft, setCouponDraft] = useState<CouponDefinition>({
     code: '',
@@ -357,6 +468,8 @@ export function VendorDashboardModal({
     unit: '1 PCS',
     sellingPrice: '',
     beforeDiscountPrice: '',
+    dhakaDeliveryCharge: '',
+    outsideDeliveryCharge: '',
     stock: '50',
     material: '',
     origin: '',
@@ -385,6 +498,8 @@ export function VendorDashboardModal({
       unit: '1 PCS',
       sellingPrice: '',
       beforeDiscountPrice: '',
+      dhakaDeliveryCharge: '',
+      outsideDeliveryCharge: '',
       stock: '50',
       material: '',
       origin: '',
@@ -411,6 +526,10 @@ export function VendorDashboardModal({
       unit: p.unit || '1 PCS',
       sellingPrice: String(finalSell),
       beforeDiscountPrice: hasDiscount ? String(p.price) : '',
+      dhakaDeliveryCharge:
+        typeof p.dhakaDeliveryCharge === 'number' ? String(p.dhakaDeliveryCharge) : '',
+      outsideDeliveryCharge:
+        typeof p.outsideDeliveryCharge === 'number' ? String(p.outsideDeliveryCharge) : '',
       stock: String(p.stock),
       material: p.material || '',
       origin: p.origin || '',
@@ -505,6 +624,17 @@ export function VendorDashboardModal({
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const dhakaDelNum =
+      prodDraft.dhakaDeliveryCharge.trim() !== '' &&
+      Number.isFinite(Number(prodDraft.dhakaDeliveryCharge))
+        ? Math.max(0, Math.round(Number(prodDraft.dhakaDeliveryCharge)))
+        : undefined;
+    const outsideDelNum =
+      prodDraft.outsideDeliveryCharge.trim() !== '' &&
+      Number.isFinite(Number(prodDraft.outsideDeliveryCharge))
+        ? Math.max(0, Math.round(Number(prodDraft.outsideDeliveryCharge)))
+        : undefined;
+
     if (editingProdId) {
       let updatedProduct: Product | null = null;
       const nextList = products.map((p) => {
@@ -518,6 +648,8 @@ export function VendorDashboardModal({
           unit: prodDraft.unit.trim() || undefined,
           price: computedPrice,
           discountPercent: computedDiscount,
+          dhakaDeliveryCharge: dhakaDelNum,
+          outsideDeliveryCharge: outsideDelNum,
           stock: stockNum,
           material: prodDraft.material.trim() || undefined,
           origin: prodDraft.origin.trim() || undefined,
@@ -531,8 +663,13 @@ export function VendorDashboardModal({
         return updatedProduct;
       });
       saveProducts(nextList, authToken, { skipServerPush: true });
-      if (updatedProduct) void upsertProductOnServer(updatedProduct, authToken);
-      showToast('Product updated live.');
+      if (updatedProduct) {
+        void upsertProductOnServer(updatedProduct, authToken).then((res) => {
+          showToast(res.ok ? 'Product updated LIVE on all devices!' : 'Saved locally (check connection).');
+        });
+      } else {
+        showToast('Product updated live.');
+      }
     } else {
       const created: Product = {
         id: `ss-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -543,6 +680,8 @@ export function VendorDashboardModal({
         unit: prodDraft.unit.trim() || undefined,
         price: computedPrice,
         discountPercent: computedDiscount,
+        dhakaDeliveryCharge: dhakaDelNum,
+        outsideDeliveryCharge: outsideDelNum,
         stock: stockNum,
         material: prodDraft.material.trim() || undefined,
         origin: prodDraft.origin.trim() || undefined,
@@ -559,8 +698,9 @@ export function VendorDashboardModal({
         createdAt: new Date().toISOString(),
       };
       saveProducts([created, ...products], authToken, { skipServerPush: true });
-      void upsertProductOnServer(created, authToken);
-      showToast('New product published to storefront!');
+      void upsertProductOnServer(created, authToken).then((res) => {
+        showToast(res.ok ? 'Published LIVE to all devices instantly!' : 'Saved locally (server offline).');
+      });
     }
     resetProdForm();
   };
@@ -1043,6 +1183,30 @@ export function VendorDashboardModal({
               </label>
               <button
                 type="button"
+                onClick={() => void (firebaseAdminConnected ? handleSyncAllToFirebase() : handleToggleFirebaseCloud())}
+                disabled={syncingFirebase}
+                title={
+                  firebaseAdminConnected
+                    ? `Firebase connected (${firebaseUser?.email}). Click to sync all products now.`
+                    : 'Connect Firebase Google Cloud for permanent product storage & live sync'
+                }
+                className={`inline-flex items-center gap-1 h-8 px-2 border rounded-xs text-[10px] font-extrabold cursor-pointer shrink-0 ${
+                  firebaseAdminConnected
+                    ? 'border-[#007562] bg-[#E8FAF0] text-[#005C4D]'
+                    : 'border-[#F59E0B] bg-[#FEF3C7] text-[#92400E]'
+                }`}
+              >
+                <Cloud className={`w-3.5 h-3.5 ${syncingFirebase ? 'animate-pulse' : ''}`} />
+                <span className="hidden md:inline">
+                  {syncingFirebase
+                    ? 'SYNCING...'
+                    : firebaseAdminConnected
+                      ? 'FIREBASE LIVE'
+                      : 'CONNECT DB'}
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={onClose}
                 aria-label="Close dashboard"
                 className="p-1.5 border border-[#94A3B8] rounded-xs bg-white text-[#0F172A] hover:bg-[#0F172A] hover:text-white cursor-pointer transition-colors shrink-0"
@@ -1234,6 +1398,46 @@ export function VendorDashboardModal({
                           </div>
                         </div>
 
+                        {/* Per-Product Delivery Charge (0 = Free, Blank = Store Default) */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div>
+                            <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                              DELIVERY CHARGE DHAKA - ৳ (ঢাকার ভিতরে)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={prodDraft.dhakaDeliveryCharge}
+                              onChange={(e) =>
+                                setProdDraft((p) => ({
+                                  ...p,
+                                  dhakaDeliveryCharge: e.target.value,
+                                }))
+                              }
+                              placeholder={`DEFAULT: ৳${settings.dhakaDeliveryCharge} (0 = FREE)`}
+                              className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] tabular-nums focus:bg-white focus:border-[#007562] focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                              DELIVERY CHARGE OUTSIDE - ৳ (ঢাকার বাইরে)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={prodDraft.outsideDeliveryCharge}
+                              onChange={(e) =>
+                                setProdDraft((p) => ({
+                                  ...p,
+                                  outsideDeliveryCharge: e.target.value,
+                                }))
+                              }
+                              placeholder={`DEFAULT: ৳${settings.outsideDeliveryCharge} (0 = FREE)`}
+                              className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] tabular-nums focus:bg-white focus:border-[#007562] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
                         {/* Product Photo URL + Browse */}
                         <div>
                           <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
@@ -1377,6 +1581,19 @@ export function VendorDashboardModal({
                               : 'ADD PRODUCT (পণ্য যোগ করুন)'}
                           </span>
                         </button>
+                        {editingProdId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const target = products.find((p) => p.id === editingProdId);
+                              if (target) handleAutoCreateLandingPageFromProduct(target, false);
+                            }}
+                            className="h-10 px-4 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Link2 className="w-4 h-4" />
+                            <span>LANDING PAGE</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1416,6 +1633,23 @@ export function VendorDashboardModal({
                           <div className="text-[12px] font-black text-[#EA580C] tabular-nums">
                             {formatBDT(p.price)}
                             {p.discountPercent ? ` (-${p.discountPercent}%)` : ''}
+                            {(typeof p.dhakaDeliveryCharge === 'number' ||
+                              typeof p.outsideDeliveryCharge === 'number') && (
+                              <span className="ml-2 text-[10px] font-bold text-[#007562]">
+                                · DEL:{' '}
+                                {typeof p.dhakaDeliveryCharge === 'number'
+                                  ? p.dhakaDeliveryCharge === 0
+                                    ? 'FREE'
+                                    : `৳${p.dhakaDeliveryCharge}`
+                                  : `৳${settings.dhakaDeliveryCharge}`}
+                                /
+                                {typeof p.outsideDeliveryCharge === 'number'
+                                  ? p.outsideDeliveryCharge === 0
+                                    ? 'FREE'
+                                    : `৳${p.outsideDeliveryCharge}`
+                                  : `৳${settings.outsideDeliveryCharge}`}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center gap-1 border border-[#8C8F94] px-1 py-0.5 bg-white text-xs">
@@ -1436,6 +1670,15 @@ export function VendorDashboardModal({
                           </button>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleAutoCreateLandingPageFromProduct(p, false)}
+                            title="AUTO CREATE LANDING PAGE FROM THIS PRODUCT"
+                            className="px-2 py-1 border border-[#007562] bg-[#E8FAF0] text-[#005C4D] hover:bg-[#007562] hover:text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            <span>LANDING PAGE</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleEditProduct(p)}
@@ -2795,6 +3038,15 @@ export function VendorDashboardModal({
                                 </button>
                                 <button
                                   type="button"
+                                  onClick={() => setFbPostTarget(lp)}
+                                  title="DOWNLOAD IMAGE & AUTO-GENERATE FACEBOOK POST WITH AI"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#1877F2] hover:bg-[#1465D1] text-white text-[11px] font-extrabold rounded-xs cursor-pointer"
+                                >
+                                  <Share2 className="w-3 h-3" />
+                                  <span>FACEBOOK POST</span>
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => onPreviewLandingPage(lp.id)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#F26522] hover:bg-[#D95316] text-white text-[11px] font-extrabold rounded-xs cursor-pointer"
                                 >
@@ -2844,6 +3096,15 @@ export function VendorDashboardModal({
           </div>
         </main>
       </div>
+
+      <FacebookPostModal
+        open={Boolean(fbPostTarget)}
+        landingPage={fbPostTarget}
+        product={fbPostTarget ? products.find((p) => p.id === fbPostTarget.productId) : undefined}
+        settings={settings}
+        authToken={authToken}
+        onClose={() => setFbPostTarget(null)}
+      />
     </div>
   );
 }

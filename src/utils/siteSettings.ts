@@ -1,10 +1,16 @@
 import { DEFAULT_SITE_SETTINGS } from '../data/mockData';
 import type { SiteSettings } from '../types';
+import {
+  saveSiteSettingsToFirestore,
+  subscribeLiveSiteSettingsFromFirestore,
+} from './firebase';
+import { subscribeRealtimeEvent } from './realtimeSync';
 
 export const SITE_SETTINGS_STORAGE_KEY = 'ss-site-settings-v3';
 export const SITE_SETTINGS_EVENT = 'site-settings-changed';
 
 let hydratedFromServer = false;
+let realtimeAttached = false;
 
 function normalizeSettings(parsed: Partial<SiteSettings>): SiteSettings {
   return {
@@ -22,6 +28,16 @@ function normalizeSettings(parsed: Partial<SiteSettings>): SiteSettings {
   };
 }
 
+function applyIncomingSettings(incoming: Partial<SiteSettings>): void {
+  const merged = normalizeSettings(incoming);
+  try {
+    localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(merged));
+  } catch {
+    // Ignore storage quota errors
+  }
+  window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: merged }));
+}
+
 export function getSiteSettings(): SiteSettings {
   try {
     const raw = localStorage.getItem(SITE_SETTINGS_STORAGE_KEY);
@@ -33,20 +49,35 @@ export function getSiteSettings(): SiteSettings {
 }
 
 export function hydrateSiteSettingsFromServer(): void {
-  if (hydratedFromServer || typeof window === 'undefined') return;
-  hydratedFromServer = true;
-  void fetch('/api/store/settings', { cache: 'no-store' })
-    .then((res) => (res.ok ? res.json() : null))
-    .then((data: { settings?: Partial<SiteSettings> | null } | null) => {
+  if (typeof window === 'undefined') return;
+  if (!hydratedFromServer) {
+    hydratedFromServer = true;
+    void fetch('/api/store/settings', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { settings?: Partial<SiteSettings> | null } | null) => {
+        if (data?.settings && typeof data.settings === 'object') {
+          applyIncomingSettings(data.settings);
+        }
+      })
+      .catch(() => {
+        // Offline fallback
+      });
+  }
+
+  if (!realtimeAttached) {
+    realtimeAttached = true;
+    // Instant cross-device push from server SSE
+    subscribeRealtimeEvent('settings', (payload) => {
+      const data = payload as { settings?: Partial<SiteSettings> } | null;
       if (data?.settings && typeof data.settings === 'object') {
-        const merged = normalizeSettings(data.settings);
-        localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(merged));
-        window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: merged }));
+        applyIncomingSettings(data.settings);
       }
-    })
-    .catch(() => {
-      // Offline fallback
     });
+    // Real-time push from Firestore cloud
+    subscribeLiveSiteSettingsFromFirestore((remoteSettings) => {
+      applyIncomingSettings(remoteSettings);
+    });
+  }
 }
 
 export async function pushSiteSettingsToServer(
@@ -71,6 +102,9 @@ export async function pushSiteSettingsToServer(
 export function saveSiteSettings(next: SiteSettings, authToken?: string | null): SiteSettings {
   localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(next));
   void pushSiteSettingsToServer(next, authToken);
+  void saveSiteSettingsToFirestore(next).catch(() => {
+    // Ignore if admin hasn't linked Firebase Google session yet
+  });
   window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: next }));
   return next;
 }

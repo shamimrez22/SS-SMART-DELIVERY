@@ -23,7 +23,7 @@ export function ContactPage({ settings }: ContactPageProps) {
   };
 
   return (
-    <div className="w-full px-3 sm:px-5 lg:px-6 py-10 sm:py-14">
+    <div className="w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-6">
       <div className="mb-8 pb-4 border-b border-gray-200">
         <p className="text-xs font-extrabold text-[#F26522] mb-1">SUPPORT &amp; INQUIRIES</p>
         <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0B1E40]">CONTACT US</h1>

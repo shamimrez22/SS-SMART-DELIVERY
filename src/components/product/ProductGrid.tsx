@@ -34,9 +34,9 @@ export function ProductGrid({
   const wishlistSet = useMemo(() => new Set(wishlistIds), [wishlistIds]);
 
   return (
-    <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 py-3 sm:py-4">
+    <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 py-2 sm:py-2.5">
       {(title || kicker) && (
-        <div className="flex items-center justify-between gap-4 mb-3">
+        <div className="flex items-center justify-between gap-4 mb-2">
           <div>
             {kicker && (
               <div className="text-[10px] font-extrabold text-[#F26522] tracking-wider">

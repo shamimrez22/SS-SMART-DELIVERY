@@ -39,7 +39,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
   };
 
   return (
-    <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-2.5 sm:pt-3.5 pb-1.5 sm:pb-2.5">
+    <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-1.5 sm:pt-2 pb-1 sm:pb-1.5">
       <div
         className="group relative w-full rounded-sm overflow-hidden shadow-sm border border-orange-300/60"
         onMouseEnter={() => setPaused(true)}

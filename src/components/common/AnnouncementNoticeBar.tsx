@@ -18,8 +18,8 @@ export function AnnouncementNoticeBar({
 
   return (
     <div className={`w-full max-w-[1340px] mx-auto px-3 sm:px-5 no-print ${className}`}>
-      <div className="glass-notice rounded-[2px] px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center gap-2.5 sm:gap-3 overflow-hidden">
-        <span className="inline-flex items-center justify-center bg-[#D97706] text-white font-black text-[10px] sm:text-[11px] tracking-wider px-2.5 py-1 rounded-[2px] shrink-0 uppercase leading-none select-none">
+      <div className="glass-notice rounded-[2px] px-2 sm:px-2.5 py-1 flex items-center gap-2 sm:gap-2.5 overflow-hidden">
+        <span className="inline-flex items-center justify-center bg-[#D97706] text-white font-black text-[9.5px] sm:text-[10.5px] tracking-wider px-2 py-0.5 rounded-[2px] shrink-0 uppercase leading-none select-none">
           {badgeLabel}
         </span>
 

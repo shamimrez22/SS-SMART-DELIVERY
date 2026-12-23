@@ -22,6 +22,8 @@ export interface Product {
   category: string;
   price: number;
   discountPercent?: number;
+  dhakaDeliveryCharge?: number;
+  outsideDeliveryCharge?: number;
   stock: number;
   unit?: string;
   material?: string;
@@ -70,6 +72,8 @@ export interface CartItem {
   image: string;
   variant?: string;
   quantity: number;
+  dhakaDeliveryCharge?: number;
+  outsideDeliveryCharge?: number;
 }
 
 export interface OrderItem {

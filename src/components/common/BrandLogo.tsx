@@ -47,7 +47,9 @@ export function BrandLogo({
       {/* Geometric SS Express Shield Emblem */}
       <svg
         viewBox="0 0 48 48"
-        className={`${iconSize} shrink-0 drop-shadow-xs`}
+        shapeRendering="geometricPrecision"
+        textRendering="geometricPrecision"
+        className={`${iconSize} shrink-0`}
         aria-hidden="true"
       >
         <defs>
