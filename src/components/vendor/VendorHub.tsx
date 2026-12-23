@@ -13,6 +13,7 @@ import {
   ADMIN_FIREBASE_EMAIL,
   isVerifiedFirebaseAdmin,
   signInAdminWithGoogle,
+  signOutAdminFromFirebase,
 } from '../../utils/firebase';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import {
@@ -59,6 +60,8 @@ export function VendorHub({
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const [serverReachable, setServerReachable] = useState<boolean | null>(null);
+  const [showLegacyFormOnStatic, setShowLegacyFormOnStatic] = useState(false);
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = authToken;
 
@@ -80,9 +83,28 @@ export function VendorHub({
     }
   };
 
-  // Every time the Admin Panel opens or closes, force a fresh login
+  // Every time the Admin Panel opens or closes, force a fresh login and detect live backend availability
   useEffect(() => {
     clearAndRevokeSession();
+    setShowLegacyFormOnStatic(false);
+    if (!open) {
+      setServerReachable(null);
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/health', { cache: 'no-store' })
+      .then((res) => readJsonSafe<{ ok?: boolean }>(res))
+      .then((parsed) => {
+        if (!cancelled) {
+          setServerReachable(Boolean(parsed.ok && parsed.data?.ok));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setServerReachable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
 
   if (!open) return null;
@@ -102,6 +124,7 @@ export function VendorHub({
     try {
       const user = await signInAdminWithGoogle();
       if (!isVerifiedFirebaseAdmin(user)) {
+        await signOutAdminFromFirebase().catch(() => {});
         setErrorMsg(
           `অ্যাক্সেস অনুমোদিত নয়। শুধুমাত্র নির্ধারিত অ্যাডমিন (${ADMIN_FIREBASE_EMAIL}) প্রবেশ করতে পারবেন।`
         );
@@ -123,12 +146,14 @@ export function VendorHub({
   };
 
   const handleVerifiedLocalFallback = async (username: string, password: string) => {
-    // Strictly deny access to anyone if no verified admin credential exists on this browser.
-    // Never allow visitors to claim or create a new admin account from the login screen.
+    setServerReachable(false);
+    // Strictly deny access if no verified admin credential exists on this browser.
+    // On static hosting without the Express backend, guide the owner to Google sign-in
+    // which works from any device and unlocks live cross-browser Firestore sync.
     const exists = await hasLocalAdminAccount();
     if (!exists) {
       setErrorMsg(
-        'শুধুমাত্র অনুমোদিত অ্যাডমিন প্রবেশ করতে পারবেন। এই ডিভাইসে সার্ভার যাচাইকরণ পাওয়া যায়নি।'
+        `এই হোস্টিংয়ে ব্যাকএন্ড সার্ভার চালু নেই, তাই যেকোনো ডিভাইস থেকে ঢুকতে উপরের "Sign In with Google (${ADMIN_FIREBASE_EMAIL})" বাটনটি ব্যবহার করুন।`
       );
       return;
     }
@@ -236,79 +261,165 @@ export function VendorHub({
             Admin Panel Sign In
           </h2>
           <p className="text-sm font-medium text-[#475569] leading-relaxed">
-            শুধুমাত্র অনুমোদিত অ্যাডমিন ইউজারনেম ও পাসওয়ার্ড দিয়ে প্রবেশ করতে পারবেন।
+            {serverReachable === false
+              ? `যেকোনো মোবাইল বা পিসি থেকে নিরাপদে ঢুকতে ও সব ব্রাউজারে সাথে সাথে লাইভ আপডেট করতে অ্যাডমিন Google (${ADMIN_FIREBASE_EMAIL}) দিয়ে সাইন ইন করুন।`
+              : 'শুধুমাত্র অনুমোদিত অ্যাডমিন ইউজারনেম ও পাসওয়ার্ড দিয়ে প্রবেশ করতে পারবেন।'}
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
-          {errorMsg && (
-            <div className="bg-red-50 border border-red-200 rounded-xs p-3 text-xs font-semibold text-red-700 normal-case">
-              {errorMsg}
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">
-              Username
-            </label>
-            <div className="relative">
-              <User className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                name="admin-login-user"
-                required
-                autoFocus
-                autoComplete="off"
-                value={usernameInput}
-                onChange={(e) => setUsernameInput(e.target.value)}
-                placeholder="Enter username"
-                className="normal-case w-full h-10 pl-9 pr-3 border border-gray-300 rounded-xs text-sm font-semibold focus:border-[#007562] focus:outline-none"
-              />
-            </div>
+        {errorMsg && (
+          <div className="mb-4 bg-red-50 border border-red-200 rounded-xs p-3 text-xs font-semibold text-red-700 normal-case leading-relaxed">
+            {errorMsg}
           </div>
+        )}
 
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="password"
-                name="admin-login-pass"
-                required
-                autoComplete="new-password"
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-                placeholder="Enter password"
-                className="normal-case w-full h-10 pl-9 pr-3 border border-gray-300 rounded-xs text-sm font-semibold focus:border-[#007562] focus:outline-none"
-              />
+        {serverReachable === false ? (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={handleGoogleAdminLogin}
+              disabled={googleSubmitting}
+              className="w-full h-11 bg-[#007562] hover:bg-[#005C4D] text-white rounded-xs font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
+            >
+              <Cloud className="w-4 h-4" />
+              <span>
+                {googleSubmitting
+                  ? 'Verifying...'
+                  : 'Sign In with Google (All Devices)'}
+              </span>
+            </button>
+            <div className="text-[11px] font-semibold text-gray-500 text-center">
+              শুধুমাত্র অনুমোদিত ইমেইল: <strong className="text-[#0F172A]">{ADMIN_FIREBASE_EMAIL}</strong>
             </div>
+
+            <div className="pt-3 border-t border-gray-100 text-center">
+              <button
+                type="button"
+                onClick={() => setShowLegacyFormOnStatic((v) => !v)}
+                className="text-[11px] font-bold text-gray-500 hover:text-[#0B1E40] cursor-pointer"
+              >
+                {showLegacyFormOnStatic
+                  ? 'Hide Username / Password Form'
+                  : 'Use Username / Password (if previously saved on this device)'}
+              </button>
+            </div>
+
+            {showLegacyFormOnStatic && (
+              <form onSubmit={handleSubmit} autoComplete="off" className="space-y-3 pt-1">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Username
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      name="admin-login-user"
+                      required
+                      autoComplete="off"
+                      value={usernameInput}
+                      onChange={(e) => setUsernameInput(e.target.value)}
+                      placeholder="Enter username"
+                      className="normal-case w-full h-10 pl-9 pr-3 border border-gray-300 rounded-xs text-sm font-semibold focus:border-[#007562] focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="password"
+                      name="admin-login-pass"
+                      required
+                      autoComplete="new-password"
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      placeholder="Enter password"
+                      className="normal-case w-full h-10 pl-9 pr-3 border border-gray-300 rounded-xs text-sm font-semibold focus:border-[#007562] focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full h-10 border border-[#007562] text-[#007562] hover:bg-[#ECFDF5] rounded-xs font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>{submitting ? 'Signing in...' : 'Sign In with Password'}</span>
+                </button>
+              </form>
+            )}
           </div>
+        ) : (
+          <>
+            <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Username
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    name="admin-login-user"
+                    required
+                    autoFocus
+                    autoComplete="off"
+                    value={usernameInput}
+                    onChange={(e) => setUsernameInput(e.target.value)}
+                    placeholder="Enter username"
+                    className="normal-case w-full h-10 pl-9 pr-3 border border-gray-300 rounded-xs text-sm font-semibold focus:border-[#007562] focus:outline-none"
+                  />
+                </div>
+              </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full h-10 bg-[#007562] hover:bg-[#005C4D] text-white rounded-xs font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>{submitting ? 'Signing in...' : 'Sign In to Dashboard'}</span>
-          </button>
-        </form>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    name="admin-login-pass"
+                    required
+                    autoComplete="new-password"
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="Enter password"
+                    className="normal-case w-full h-10 pl-9 pr-3 border border-gray-300 rounded-xs text-sm font-semibold focus:border-[#007562] focus:outline-none"
+                  />
+                </div>
+              </div>
 
-        <div className="mt-4 pt-3 border-t border-gray-100 text-center">
-          <button
-            type="button"
-            onClick={handleGoogleAdminLogin}
-            disabled={googleSubmitting}
-            className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold text-gray-500 hover:text-[#0B1E40] cursor-pointer transition-colors disabled:opacity-60"
-          >
-            <Cloud className="w-3.5 h-3.5" />
-            <span>
-              {googleSubmitting ? 'Verifying...' : 'Verified Owner Sign In (Google)'}
-            </span>
-          </button>
-        </div>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full h-10 bg-[#007562] hover:bg-[#005C4D] text-white rounded-xs font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{submitting ? 'Signing in...' : 'Sign In to Dashboard'}</span>
+              </button>
+            </form>
+
+            <div className="mt-4 pt-3 border-t border-gray-100 text-center">
+              <button
+                type="button"
+                onClick={handleGoogleAdminLogin}
+                disabled={googleSubmitting}
+                className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold text-gray-500 hover:text-[#0B1E40] cursor-pointer transition-colors disabled:opacity-60"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                <span>
+                  {googleSubmitting ? 'Verifying...' : 'Verified Owner Sign In (Google)'}
+                </span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
