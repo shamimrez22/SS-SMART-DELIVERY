@@ -1,0 +1,333 @@
+@import "tailwindcss";
+
+@theme {
+  --color-market-navy: #0B1E40;
+  --color-market-orange: #F26522;
+  --color-market-orange-dark: #D95316;
+  --color-market-canvas: #F5F6F8;
+  --color-admin-teal: #007562;
+  --color-admin-teal-dark: #005C4D;
+  --color-admin-forest: #0B3D2E;
+  --color-admin-mint: #E8FAF0;
+  --color-ink: #1E293B;
+  --color-muted: #64748B;
+  --font-display: "Plus Jakarta Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", "Hind Siliguri", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: #EEF2F7;
+    color: #1E293B;
+    font-size: 16.5px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  @media (min-width: 768px) {
+    html {
+      font-size: 17px;
+    }
+  }
+
+  body {
+    line-height: 1.5;
+    font-weight: 600;
+    text-transform: uppercase;
+    background-color: #EEF2F7;
+    background-image:
+      radial-gradient(at 8% 4%, rgba(242, 101, 34, 0.09) 0px, transparent 42%),
+      radial-gradient(at 92% 6%, rgba(14, 165, 233, 0.11) 0px, transparent 40%),
+      radial-gradient(at 50% 42%, rgba(255, 255, 255, 0.72) 0px, transparent 58%),
+      radial-gradient(at 15% 88%, rgba(16, 185, 129, 0.08) 0px, transparent 45%),
+      radial-gradient(at 88% 85%, rgba(245, 158, 11, 0.08) 0px, transparent 45%);
+    background-attachment: fixed;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+
+  h1 {
+    font-weight: 800;
+  }
+
+  h2 {
+    font-weight: 800;
+  }
+
+  h3 {
+    font-weight: 700;
+  }
+
+  p {
+    line-height: 1.6;
+  }
+
+  input, select, textarea, button {
+    font-family: var(--font-sans);
+    text-transform: inherit;
+  }
+
+  input[type="password"],
+  input[type="email"],
+  input[type="url"],
+  input[autocomplete="username"],
+  input[autocomplete="current-password"],
+  input[autocomplete="new-password"],
+  .normal-case {
+    text-transform: none !important;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-market-orange);
+    outline-offset: 2px;
+  }
+}
+
+/* Global Glossy Glassmorphism Surfaces (fast GPU-composited) */
+.glass-header {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(255, 255, 255, 0.78) 100%);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 20px -8px rgba(11, 30, 64, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.glass-surface {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.70) 100%);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 6px 22px -12px rgba(11, 30, 64, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 0 0 1px rgba(148, 163, 184, 0.18);
+}
+
+.glass-card {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 252, 0.82) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 4px 16px -8px rgba(11, 30, 64, 0.14),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 0 0 1px rgba(148, 163, 184, 0.22);
+  content-visibility: auto;
+  contain-intrinsic-size: 270px;
+}
+
+.glass-card:hover {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.99) 0%, rgba(255, 250, 246, 0.94) 100%);
+  box-shadow:
+    0 12px 28px -12px rgba(242, 101, 34, 0.24),
+    0 4px 12px -4px rgba(11, 30, 64, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  transform: translateY(-2px);
+}
+
+.glass-notice {
+  background: linear-gradient(135deg, rgba(255, 251, 235, 0.92) 0%, rgba(254, 243, 199, 0.78) 100%);
+  backdrop-filter: blur(10px) saturate(160%);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+  border: 1px solid rgba(252, 211, 77, 0.92);
+  box-shadow:
+    0 4px 14px -8px rgba(217, 119, 6, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.glass-dark {
+  background: linear-gradient(160deg, rgba(11, 24, 52, 0.96) 0%, rgba(6, 13, 30, 0.98) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Live Theme & Layout brand accent bindings */
+:root {
+  --brand-accent: var(--color-market-orange, #F26522);
+  --brand-accent-dark: color-mix(in srgb, var(--brand-accent) 85%, black);
+}
+
+.bg-\[\#F26522\] { background-color: var(--brand-accent) !important; }
+.text-\[\#F26522\] { color: var(--brand-accent) !important; }
+.border-\[\#F26522\] { border-color: var(--brand-accent) !important; }
+.fill-\[\#F26522\] { fill: var(--brand-accent) !important; }
+.accent-\[\#F26522\] { accent-color: var(--brand-accent) !important; }
+.hover\:bg-\[\#F26522\]:hover { background-color: var(--brand-accent) !important; }
+.hover\:text-\[\#F26522\]:hover { color: var(--brand-accent) !important; }
+.hover\:border-\[\#F26522\]:hover { border-color: var(--brand-accent) !important; }
+.focus\:border-\[\#F26522\]:focus { border-color: var(--brand-accent) !important; }
+.hover\:bg-\[\#D95316\]:hover { background-color: var(--brand-accent-dark) !important; }
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes bt-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-bt-marquee {
+  display: flex;
+  width: max-content;
+  animation: bt-marquee 34s linear infinite;
+}
+
+.animate-bt-marquee:hover {
+  animation-play-state: paused;
+}
+
+@keyframes ss-order-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7), 0 0 12px rgba(245, 158, 11, 0.38);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.9), 0 0 22px rgba(249, 115, 22, 0.65);
+  }
+}
+
+@keyframes ss-order-row-glow {
+  0%, 100% {
+    background-color: #FEF3C7;
+    box-shadow: inset 5px 0 0 #F59E0B;
+  }
+  50% {
+    background-color: #FDE68A;
+    box-shadow: inset 5px 0 0 #EA580C, inset 0 0 18px rgba(245, 158, 11, 0.32);
+  }
+}
+
+.new-order-glow {
+  animation: ss-order-glow 1.35s ease-in-out infinite;
+}
+
+.new-order-row-glow {
+  animation: ss-order-row-glow 1.45s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-bt-marquee,
+  .new-order-glow,
+  .new-order-row-glow {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Print-ready invoice / cash memo styles */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  #bt-printable-invoice-sheet,
+  #bt-printable-invoice-sheet * {
+    visibility: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  #bt-printable-invoice-sheet {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 20px !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
+/* Clean marketplace scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #F5F6F8;
+}
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--brand-accent);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Boost micro text sizes gently so nothing looks tiny across the site */
+.text-\[9px\] { font-size: 11px !important; }
+.text-\[9\.5px\] { font-size: 11.5px !important; }
+.text-\[10px\] { font-size: 12px !important; }
+.text-\[10\.5px\] { font-size: 12px !important; }
+.text-\[11px\] { font-size: 13px !important; }
+.text-\[11\.5px\] { font-size: 13px !important; }
+.text-\[12px\] { font-size: 13.5px !important; }
+
+/* Crisp, clear, proportional readability inside Admin Panel */
+.admin-crisp label {
+  font-size: 12.5px !important;
+  font-weight: 800 !important;
+  color: #0F172A !important;
+  letter-spacing: 0.02em;
+}
+.admin-crisp input[type="text"],
+.admin-crisp input[type="number"],
+.admin-crisp input[type="tel"],
+.admin-crisp input[type="email"],
+.admin-crisp input[type="password"],
+.admin-crisp input[type="url"],
+.admin-crisp select,
+.admin-crisp textarea {
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  color: #0F172A !important;
+}
+.admin-crisp input::placeholder,
+.admin-crisp textarea::placeholder {
+  color: #64748B !important;
+  font-weight: 600 !important;
+}
+.admin-crisp p {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #334155;
+  line-height: 1.5;
+}

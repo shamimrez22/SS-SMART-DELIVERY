@@ -1,0 +1,837 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Headphones, RotateCcw, ShieldCheck, Truck } from 'lucide-react';
+import { AboutPage } from './components/about/AboutPage';
+import { AIChatBot } from './components/ai/AIChatBot';
+import { CartDrawer } from './components/cart/CartDrawer';
+import { CheckoutModal } from './components/cart/CheckoutModal';
+import { AnnouncementNoticeBar } from './components/common/AnnouncementNoticeBar';
+import { PaginationBar } from './components/common/PaginationBar';
+import { ContactPage } from './components/contact/ContactPage';
+import { InvoiceReportModal } from './components/invoice/InvoiceReportModal';
+import { LandingPageView } from './components/landing/LandingPageView';
+import { AutoNoticeModal } from './components/layout/AutoNoticeModal';
+import { Footer } from './components/layout/Footer';
+import { GlobalTopNoticeBar } from './components/layout/GlobalTopNoticeBar';
+import { MobileBottomNav } from './components/layout/MobileBottomNav';
+import { Navbar } from './components/layout/Navbar';
+import { HeroSection } from './components/marketplace/HeroSection';
+import { ProductDetailPage } from './components/product/ProductDetailPage';
+import { ProductGrid } from './components/product/ProductGrid';
+import { ShopPage } from './components/shop/ShopPage';
+import { TrackingPage } from './components/tracking/TrackingPage';
+import { AccountModal } from './components/user/AccountModal';
+import { VendorHub } from './components/vendor/VendorHub';
+import { WishlistDrawer } from './components/wishlist/WishlistDrawer';
+import { DEFAULT_USER_PROFILE } from './data/mockData';
+import type {
+  ActivePage,
+  CartItem,
+  Category,
+  CouponDefinition,
+  CustomerUser,
+  LandingPageConfig,
+  Order,
+  Product,
+  SiteSettings,
+  SpecialOfferSettings,
+} from './types';
+import { getCategories, subscribeCategories } from './utils/categoryManager';
+import { getCoupons, subscribeCoupons } from './utils/couponsManager';
+import { getDiscountedPrice } from './utils/formatters';
+import { getLandingPages, subscribeLandingPages } from './utils/landingPagesManager';
+import { getOrders, subscribeOrders } from './utils/ordersManager';
+import { addProductReview, getProducts, subscribeProducts } from './utils/productsManager';
+import { getSiteSettings, subscribeSiteSettings } from './utils/siteSettings';
+import { getSpecialOffers, subscribeSpecialOffers } from './utils/specialOfferManager';
+
+const CART_KEY = 'bt-cart-v1';
+const WISHLIST_KEY = 'bt-wishlist-v1';
+const USER_KEY = 'bt-user-profile-v1';
+const RECENT_KEY = 'bt-recently-viewed-v1';
+const HOME_PAGE_SIZE = 50;
+
+export default function App() {
+  const [settings, setSettings] = useState<SiteSettings>(() => getSiteSettings());
+  const [products, setProducts] = useState<Product[]>(() => getProducts());
+  const [categories, setCategories] = useState<Category[]>(() => getCategories());
+  const [coupons, setCoupons] = useState<CouponDefinition[]>(() => getCoupons());
+  const [landingPages, setLandingPages] = useState<LandingPageConfig[]>(() => getLandingPages());
+  const [orders, setOrders] = useState<Order[]>(() => getOrders());
+  const [offers, setOffers] = useState<SpecialOfferSettings>(() => getSpecialOffers());
+
+  const [activePage, setActivePage] = useState<ActivePage>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('lp')) return 'landing';
+    if (params.get('product')) return 'product';
+    return 'home';
+  });
+  const [activeLandingId, setActiveLandingId] = useState<string | null>(() => {
+    const lpSlug = new URLSearchParams(window.location.search).get('lp');
+    const pages = getLandingPages();
+    if (lpSlug) {
+      const hit = pages.find((lp) => lp.slug.toLowerCase() === lpSlug.toLowerCase());
+      if (hit) return hit.id;
+    }
+    return pages[0]?.id || null;
+  });
+  const [homePage, setHomePage] = useState(1);
+  const [shopCategory, setShopCategory] = useState<string>('all');
+  const [headerSearch, setHeaderSearch] = useState('');
+  const [submittedSearch, setSubmittedSearch] = useState('');
+
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(CART_KEY);
+      return raw ? (JSON.parse(raw) as CartItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(WISHLIST_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(RECENT_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  // Strictly isolated per-user session (Bearer token lives ONLY in React memory, never localStorage)
+  const [customerToken, setCustomerToken] = useState<string | null>(null);
+  const [customerUser, setCustomerUser] = useState<CustomerUser | null>(null);
+  const [customerOrders, setCustomerOrders] = useState<Order[]>([]);
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponDefinition | null>(null);
+
+  const userProfile = customerUser
+    ? {
+        name: customerUser.name,
+        phone: customerUser.phone,
+        email: customerUser.email,
+        address: customerUser.address,
+        city: customerUser.city,
+      }
+    : DEFAULT_USER_PROFILE;
+
+  // Clear any legacy shared profile saved in localStorage so nobody sees a previous user's data
+  useEffect(() => {
+    try {
+      localStorage.removeItem(USER_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const fetchMyOrders = useCallback(async (tokenOverride?: string | null) => {
+    const tok = tokenOverride ?? customerToken;
+    if (!tok) {
+      setCustomerOrders([]);
+      return;
+    }
+    try {
+      const res = await fetch('/api/auth/my-orders', {
+        headers: { Authorization: `Bearer ${tok}` },
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        setCustomerToken(null);
+        setCustomerUser(null);
+        setCustomerOrders([]);
+        return;
+      }
+      if (res.ok) {
+        const data = (await res.json()) as { orders?: Order[] };
+        setCustomerOrders(Array.isArray(data.orders) ? data.orders : []);
+      }
+    } catch {
+      // Offline keep current own orders
+    }
+  }, [customerToken]);
+
+  const handleCustomerAuthenticated = useCallback(
+    (token: string, user: CustomerUser) => {
+      setCustomerToken(token);
+      setCustomerUser(user);
+      setCustomerOrders([]);
+      void fetchMyOrders(token);
+      showToast(`WELCOME, ${user.name}!`);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fetchMyOrders]
+  );
+
+  const handleCustomerLogout = useCallback(async () => {
+    const tok = customerToken;
+    setCustomerToken(null);
+    setCustomerUser(null);
+    setCustomerOrders([]);
+    if (tok) {
+      try {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tok}` },
+        });
+      } catch {
+        // ignore network error on logout
+      }
+    }
+    setFeedbackToast('SIGNED OUT SAFELY.');
+    setTimeout(() => setFeedbackToast(''), 2200);
+  }, [customerToken]);
+
+  const [noticeBarDismissed, setNoticeBarDismissed] = useState(false);
+  const [offerModalOpen, setOfferModalOpen] = useState(false);
+  const [activeProductId, setActiveProductId] = useState<string | null>(() => {
+    const prodSku = new URLSearchParams(window.location.search).get('product');
+    if (prodSku) {
+      const hit = getProducts().find((p) => p.sku.toLowerCase() === prodSku.toLowerCase());
+      if (hit) return hit.id;
+    }
+    return null;
+  });
+  const [cartOpen, setCartOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [directOrderItems, setDirectOrderItems] = useState<CartItem[] | null>(null);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
+  const [feedbackToast, setFeedbackToast] = useState('');
+
+  useEffect(() => {
+    const unsubs = [
+      subscribeSiteSettings(setSettings),
+      subscribeProducts(setProducts),
+      subscribeCategories(setCategories),
+      subscribeCoupons(setCoupons),
+      subscribeLandingPages(setLandingPages),
+      subscribeOrders(setOrders),
+      subscribeSpecialOffers(setOffers),
+    ];
+    return () => unsubs.forEach((fn) => fn());
+  }, []);
+
+  // Sync URL query params (?lp=slug or ?product=SKU) when IndexedDB hydrates
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const lpSlug = params.get('lp');
+    if (lpSlug && landingPages.length > 0) {
+      const hit = landingPages.find((lp) => lp.slug.toLowerCase() === lpSlug.toLowerCase());
+      if (hit) {
+        setActiveLandingId(hit.id);
+        setActivePage('landing');
+      }
+    }
+  }, [landingPages]);
+
+  useEffect(() => {
+    const prodSku = new URLSearchParams(window.location.search).get('product');
+    if (prodSku && products.length > 0 && !activeProductId) {
+      const hit = products.find((p) => p.sku.toLowerCase() === prodSku.toLowerCase());
+      if (hit) {
+        setActiveProductId(hit.id);
+        setActivePage('product');
+      }
+    }
+  }, [products, activeProductId]);
+
+  useEffect(() => {
+    document.title = `${settings.siteName} — ${settings.siteNameEn}`;
+  }, [settings.siteName, settings.siteNameEn]);
+
+  useEffect(() => {
+    const brandColor = settings.primaryColor || '#F26522';
+    document.documentElement.style.setProperty('--color-market-orange', brandColor);
+  }, [settings.primaryColor]);
+
+  useEffect(() => {
+    localStorage.setItem(CART_KEY, JSON.stringify(cart));
+  }, [cart]);
+
+  useEffect(() => {
+    localStorage.setItem(WISHLIST_KEY, JSON.stringify(wishlistIds));
+  }, [wishlistIds]);
+
+  useEffect(() => {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(recentlyViewedIds.slice(0, 12)));
+  }, [recentlyViewedIds]);
+
+  // Product updates automatically flow through productMap.get(activeProductId)
+
+  useEffect(() => {
+    if (!offers.popupEnabled || activePage === 'landing') return;
+    if (sessionStorage.getItem('bt-offer-modal-shown')) return;
+    const timer = setTimeout(() => {
+      setOfferModalOpen(true);
+      sessionStorage.setItem('bt-offer-modal-shown', '1');
+    }, 18000);
+    return () => clearTimeout(timer);
+  }, [offers.popupEnabled, activePage]);
+
+  const showToast = useCallback((message: string) => {
+    setFeedbackToast(message);
+    setTimeout(() => setFeedbackToast(''), 2200);
+  }, []);
+
+  const updateUrlParam = (key: string, value: string | null) => {
+    try {
+      const url = new URL(window.location.href);
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history API restrictions in embedded frames
+    }
+  };
+
+  const navigate = useCallback((page: ActivePage, category = 'all') => {
+    if (page !== 'landing') updateUrlParam('lp', null);
+    if (page !== 'product') updateUrlParam('product', null);
+    if (page === 'shop') {
+      setShopCategory(category);
+      if (category !== 'all') {
+        setSubmittedSearch('');
+        setHeaderSearch('');
+      }
+    }
+    setActivePage(page);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleHeaderSearchSubmit = (q: string) => {
+    updateUrlParam('lp', null);
+    updateUrlParam('product', null);
+    setSubmittedSearch(q.trim());
+    setShopCategory('all');
+    setActivePage('shop');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectSubcategory = (categorySlug: string, subcategoryName: string) => {
+    updateUrlParam('lp', null);
+    updateUrlParam('product', null);
+    setShopCategory(categorySlug);
+    setHeaderSearch(subcategoryName);
+    setSubmittedSearch(subcategoryName);
+    setActivePage('shop');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handlePreviewLandingPage = (pageId: string) => {
+    const target = landingPages.find((lp) => lp.id === pageId);
+    setActiveLandingId(pageId);
+    setAdminOpen(false);
+    updateUrlParam('product', null);
+    setActivePage('landing');
+    if (target) updateUrlParam('lp', target.slug);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenProduct = useCallback((prod: Product) => {
+    updateUrlParam('lp', null);
+    updateUrlParam('product', prod.sku);
+    setActiveProductId(prod.id);
+    setActivePage('product');
+    setRecentlyViewedIds((prev) => [prod.id, ...prev.filter((id) => id !== prod.id)].slice(0, 12));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleAddToCart = useCallback(
+    (product: Product, quantity = 1, variant?: string) => {
+      const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
+      const chosenVariant = variant || product.variants?.[0];
+      setCart((prev) => {
+        const existingIdx = prev.findIndex(
+          (item) => item.productId === product.id && item.variant === chosenVariant
+        );
+        if (existingIdx >= 0) {
+          const next = [...prev];
+          next[existingIdx] = {
+            ...next[existingIdx],
+            quantity: Math.min(product.stock || 99, next[existingIdx].quantity + quantity),
+          };
+          return next;
+        }
+        return [
+          ...prev,
+          {
+            productId: product.id,
+            sku: product.sku,
+            name: product.name,
+            nameEn: product.nameEn,
+            price: finalPrice,
+            originalPrice: product.price,
+            discountPercent: product.discountPercent,
+            image: product.image,
+            variant: chosenVariant,
+            quantity,
+          },
+        ];
+      });
+      showToast(`ADDED "${product.name}" TO CART`);
+    },
+    [showToast]
+  );
+
+  const handleDirectOrder = (product: Product, quantity = 1, variant?: string) => {
+    const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
+    const chosenVariant = variant || product.variants?.[0];
+    setDirectOrderItems([
+      {
+        productId: product.id,
+        sku: product.sku,
+        name: product.name,
+        nameEn: product.nameEn,
+        price: finalPrice,
+        originalPrice: product.price,
+        discountPercent: product.discountPercent,
+        image: product.image,
+        variant: chosenVariant,
+        quantity,
+      },
+    ]);
+    setCheckoutOpen(true);
+  };
+
+  const handleUpdateCartQty = (productId: string, variant: string | undefined, qty: number) => {
+    if (qty <= 0) {
+      handleRemoveCartItem(productId, variant);
+      return;
+    }
+    setCart((prev) =>
+      prev.map((item) =>
+        item.productId === productId && item.variant === variant
+          ? { ...item, quantity: qty }
+          : item
+      )
+    );
+  };
+
+  const handleRemoveCartItem = (productId: string, variant: string | undefined) => {
+    setCart((prev) =>
+      prev.filter((item) => !(item.productId === productId && item.variant === variant))
+    );
+  };
+
+  const handleToggleWishlist = useCallback(
+    (productId: string) => {
+      setWishlistIds((prev) => {
+        const exists = prev.includes(productId);
+        showToast(exists ? 'REMOVED FROM WISHLIST' : 'SAVED TO WISHLIST');
+        return exists ? prev.filter((id) => id !== productId) : [...prev, productId];
+      });
+    },
+    [showToast]
+  );
+
+  const handleOrderConfirmed = (order: Order) => {
+    if (directOrderItems) {
+      setDirectOrderItems(null);
+    } else {
+      setCart([]);
+    }
+    setAppliedCoupon(null);
+    if (customerToken) {
+      setCustomerOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+    }
+    showToast(`ORDER ${order.id} CONFIRMED!`);
+  };
+
+  const handleAddReview = (productId: string, author: string, rating: number, comment: string) => {
+    addProductReview(productId, { author, rating, comment });
+    showToast('REVIEW SUBMITTED!');
+  };
+
+  const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const wishlistProducts = useMemo(
+    () => wishlistIds.map((id) => productMap.get(id)).filter((p): p is Product => Boolean(p)),
+    [wishlistIds, productMap]
+  );
+  const recentlyViewedProducts = useMemo(
+    () =>
+      recentlyViewedIds
+        .map((id) => productMap.get(id))
+        .filter((p): p is Product => Boolean(p))
+        .slice(0, 6),
+    [recentlyViewedIds, productMap]
+  );
+
+  // Always show recently uploaded products serially (newest first) on the Home page
+  const latestProducts = useMemo(() => {
+    const copy = products.slice();
+    copy.sort((a, b) => {
+      const bt = Date.parse(b.createdAt || '') || 0;
+      const at = Date.parse(a.createdAt || '') || 0;
+      return bt - at;
+    });
+    return copy;
+  }, [products]);
+
+  // Home page displays up to 50 products per page with bordered numbered pagination serial underneath
+  const homeTotalPages = Math.max(1, Math.ceil(latestProducts.length / HOME_PAGE_SIZE));
+  const safeHomePage = Math.min(homePage, homeTotalPages);
+  const homeProducts = useMemo(() => {
+    const start = (safeHomePage - 1) * HOME_PAGE_SIZE;
+    return latestProducts.slice(start, start + HOME_PAGE_SIZE);
+  }, [latestProducts, safeHomePage]);
+
+  const handleHomePageChange = (page: number) => {
+    setHomePage(page);
+    const el = document.getElementById('home-catalog-top');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const activeLanding =
+    landingPages.find((lp) => lp.id === activeLandingId) ||
+    landingPages.find((lp) => lp.active !== false) ||
+    landingPages[0] ||
+    null;
+
+  const activeLandingProduct = activeLanding ? productMap.get(activeLanding.productId) : undefined;
+  const activeProduct = activeProductId ? productMap.get(activeProductId) || null : null;
+  const isStandaloneLanding = activePage === 'landing';
+
+  return (
+    <div
+      className={`min-h-screen flex flex-col text-[#1F2937] ${
+        isStandaloneLanding ? 'bg-[#F7F7F7]' : 'pb-14 md:pb-0'
+      }`}
+    >
+      {!isStandaloneLanding && settings.showNoticeBar && !noticeBarDismissed && (
+        <GlobalTopNoticeBar
+          settings={settings}
+          onDismiss={() => setNoticeBarDismissed(true)}
+          onOpenOffer={() => setOfferModalOpen(true)}
+        />
+      )}
+
+      {!isStandaloneLanding && (
+        <Navbar
+          settings={settings}
+          categories={categories}
+          products={products}
+          activePage={activePage}
+          cartCount={cartCount}
+          wishlistCount={wishlistIds.length}
+          searchQuery={headerSearch}
+          onSearchChange={setHeaderSearch}
+          onSearchSubmit={handleHeaderSearchSubmit}
+          onNavigate={navigate}
+          onSelectSubcategory={handleSelectSubcategory}
+          onOpenLandingPage={
+            activeLanding ? () => handlePreviewLandingPage(activeLanding.id) : undefined
+          }
+          onOpenCart={() => setCartOpen(true)}
+          onOpenWishlist={() => setWishlistOpen(true)}
+          onOpenAccount={() => setAccountOpen(true)}
+          accountName={customerUser?.name || null}
+          onOpenAdmin={() => setAdminOpen(true)}
+        />
+      )}
+
+      {!isStandaloneLanding && settings.announcementTopEnabled && settings.announcementTopText?.trim() && (
+        <div className="pt-2.5">
+          <AnnouncementNoticeBar
+            badge={settings.announcementBadge}
+            text={settings.announcementTopText}
+          />
+        </div>
+      )}
+
+      {feedbackToast && (
+        <div
+          role="status"
+          className="fixed bottom-16 md:bottom-8 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 bg-[#0B1E40] text-white rounded-sm shadow-lg text-xs font-bold whitespace-nowrap no-print"
+        >
+          {feedbackToast}
+        </div>
+      )}
+
+      <main className="flex-1">
+        {activePage === 'home' && (
+          <>
+            <HeroSection
+              slides={offers.heroSlides}
+              onExplore={(cat) => navigate('shop', cat || 'all')}
+            />
+
+            {/* High-Trust E-Commerce Service Bar */}
+            <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-3">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+                {[
+                  { icon: Truck, title: 'FAST DELIVERY', sub: 'NATIONWIDE 24–72 HRS' },
+                  { icon: ShieldCheck, title: 'CASH ON DELIVERY', sub: 'PAY AFTER INSPECTION' },
+                  { icon: RotateCcw, title: '7-DAY EASY RETURN', sub: 'HASSLE-FREE EXCHANGE' },
+                  { icon: Headphones, title: '24/7 SUPPORT', sub: 'CALL & WHATSAPP HELP' },
+                ].map(({ icon: Icon, title, sub }) => (
+                  <div
+                    key={title}
+                    className="glass-surface rounded-sm px-3 py-2.5 flex items-center gap-2.5"
+                  >
+                    <div className="w-8 h-8 rounded-sm bg-orange-50/90 border border-orange-200/60 text-[#F26522] flex items-center justify-center shrink-0">
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 leading-tight">
+                      <div className="text-[11px] font-extrabold text-[#0B1E40] truncate">{title}</div>
+                      <div className="text-[9px] font-semibold text-gray-500 truncate">{sub}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {settings.announcementMiddleEnabled && settings.announcementMiddleText?.trim() && (
+              <div className="pt-3">
+                <AnnouncementNoticeBar
+                  badge={settings.announcementBadge}
+                  text={settings.announcementMiddleText}
+                />
+              </div>
+            )}
+
+            {/* Home Catalog (Always newest uploaded serially, 50 per page + numbered pagination) */}
+            <div id="home-catalog-top" className="scroll-mt-24">
+              <ProductGrid
+                kicker="RECENTLY UPLOADED"
+                title={`LATEST PRODUCTS (${products.length})`}
+                products={homeProducts}
+                wishlistIds={wishlistIds}
+                gridCols={settings.gridCols}
+                onQuickView={handleOpenProduct}
+                onAddToCart={(prod) => handleAddToCart(prod, 1)}
+                onToggleWishlist={handleToggleWishlist}
+                onViewAll={() => navigate('shop', 'all')}
+              />
+
+              <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pb-4">
+                <div className="glass-surface rounded-sm px-3 sm:px-4">
+                  <PaginationBar
+                    currentPage={safeHomePage}
+                    totalItems={latestProducts.length}
+                    pageSize={HOME_PAGE_SIZE}
+                    onPageChange={handleHomePageChange}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Recently Viewed Products */}
+            {recentlyViewedProducts.length > 0 && (
+              <ProductGrid
+                kicker="YOUR BROWSING HISTORY"
+                title="RECENTLY VIEWED"
+                products={recentlyViewedProducts}
+                wishlistIds={wishlistIds}
+                gridCols={settings.gridCols}
+                onQuickView={handleOpenProduct}
+                onAddToCart={(prod) => handleAddToCart(prod, 1)}
+                onToggleWishlist={handleToggleWishlist}
+              />
+            )}
+          </>
+        )}
+
+        {activePage === 'shop' && (
+          <ShopPage
+            key={`${shopCategory}-${submittedSearch}`}
+            products={products}
+            categories={categories}
+            wishlistIds={wishlistIds}
+            initialCategory={shopCategory}
+            initialQuery={submittedSearch}
+            gridCols={settings.gridCols}
+            onQuickView={handleOpenProduct}
+            onAddToCart={(p) => handleAddToCart(p, 1)}
+            onToggleWishlist={handleToggleWishlist}
+          />
+        )}
+
+        {activePage === 'product' && activeProduct && (
+          <ProductDetailPage
+            product={activeProduct}
+            allProducts={products}
+            wishlistIds={wishlistIds}
+            settings={settings}
+            onBack={() => navigate('home')}
+            onSelectCategory={(catSlug) => navigate('shop', catSlug)}
+            onSelectProduct={handleOpenProduct}
+            onAddToCart={handleAddToCart}
+            onDirectOrder={handleDirectOrder}
+            onToggleWishlist={handleToggleWishlist}
+            onAddReview={handleAddReview}
+          />
+        )}
+
+        {activePage === 'landing' && (
+          activeLanding ? (
+            <LandingPageView
+              config={activeLanding}
+              product={activeLandingProduct}
+              allProducts={products}
+              settings={settings}
+              customerToken={customerToken}
+              standalone
+              onBack={() => navigate('home')}
+              onOpenInvoice={setInvoiceOrder}
+              onSelectProduct={handleOpenProduct}
+            />
+          ) : (
+            <div className="min-h-screen flex items-center justify-center bg-[#F7F7F7] px-4">
+              <div className="text-center space-y-2">
+                <div className="text-sm font-black text-[#008000]">LOADING OFFER...</div>
+                <p className="text-xs font-semibold text-gray-500">PLEASE WAIT A MOMENT</p>
+              </div>
+            </div>
+          )
+        )}
+
+        {activePage === 'track' && (
+          <TrackingPage orders={orders} onOpenInvoice={setInvoiceOrder} />
+        )}
+
+        {activePage === 'about' && (
+          <AboutPage settings={settings} onExploreShop={() => navigate('shop', 'all')} />
+        )}
+
+        {activePage === 'contact' && <ContactPage settings={settings} />}
+      </main>
+
+      {!isStandaloneLanding && settings.announcementBottomEnabled && settings.announcementBottomText?.trim() && (
+        <div className="pb-3 pt-1">
+          <AnnouncementNoticeBar
+            badge={settings.announcementBadge}
+            text={settings.announcementBottomText}
+          />
+        </div>
+      )}
+
+      {!isStandaloneLanding && (
+        <Footer
+          settings={settings}
+          onNavigate={(p) => navigate(p)}
+          onOpenAccount={() => setAccountOpen(true)}
+        />
+      )}
+
+      {!isStandaloneLanding && (
+        <MobileBottomNav
+          activePage={activePage}
+          cartCount={cartCount}
+          wishlistCount={wishlistIds.length}
+          onNavigate={navigate}
+          onOpenCart={() => setCartOpen(true)}
+          onOpenWishlist={() => setWishlistOpen(true)}
+        />
+      )}
+
+      {!isStandaloneLanding && (
+        <AutoNoticeModal
+          open={offerModalOpen}
+          offers={offers}
+          onClose={() => setOfferModalOpen(false)}
+          onShopNow={() => navigate('shop', 'all')}
+        />
+      )}
+
+      {/* Product view renders as a full page inside <main> */}
+
+      <CartDrawer
+        open={cartOpen}
+        items={cart}
+        settings={settings}
+        coupons={coupons}
+        appliedCoupon={appliedCoupon}
+        onClose={() => setCartOpen(false)}
+        onUpdateQty={handleUpdateCartQty}
+        onRemoveItem={handleRemoveCartItem}
+        onApplyCoupon={setAppliedCoupon}
+        onProceedCheckout={() => {
+          setDirectOrderItems(null);
+          setCartOpen(false);
+          setCheckoutOpen(true);
+        }}
+      />
+
+      <CheckoutModal
+        key={customerUser?.id || 'guest'}
+        open={checkoutOpen}
+        items={directOrderItems ?? cart}
+        settings={settings}
+        user={userProfile}
+        customerToken={customerToken}
+        appliedCoupon={appliedCoupon}
+        onClose={() => {
+          setCheckoutOpen(false);
+          setDirectOrderItems(null);
+        }}
+        onOrderConfirmed={handleOrderConfirmed}
+        onOpenInvoice={(order) => {
+          setCheckoutOpen(false);
+          setDirectOrderItems(null);
+          setInvoiceOrder(order);
+        }}
+      />
+
+      <WishlistDrawer
+        open={wishlistOpen}
+        products={wishlistProducts}
+        onClose={() => setWishlistOpen(false)}
+        onRemove={handleToggleWishlist}
+        onMoveToCart={(product) => {
+          handleAddToCart(product, 1);
+          handleToggleWishlist(product.id);
+        }}
+      />
+
+      <AccountModal
+        open={accountOpen}
+        customerToken={customerToken}
+        customerUser={customerUser}
+        customerOrders={customerOrders}
+        onClose={() => setAccountOpen(false)}
+        onAuthenticated={handleCustomerAuthenticated}
+        onProfileUpdated={setCustomerUser}
+        onLogout={() => void handleCustomerLogout()}
+        onRefreshOrders={() => void fetchMyOrders()}
+        onOpenInvoice={setInvoiceOrder}
+      />
+
+      <VendorHub
+        open={adminOpen}
+        orders={orders}
+        products={products}
+        categories={categories}
+        coupons={coupons}
+        landingPages={landingPages}
+        settings={settings}
+        offers={offers}
+        onClose={() => setAdminOpen(false)}
+        onOpenInvoice={setInvoiceOrder}
+        onPreviewLandingPage={handlePreviewLandingPage}
+      />
+
+      <InvoiceReportModal
+        order={invoiceOrder}
+        settings={settings}
+        onClose={() => setInvoiceOrder(null)}
+      />
+
+      {!isStandaloneLanding && settings.showLiveSupport !== false && (
+        <AIChatBot products={products} settings={settings} />
+      )}
+    </div>
+  );
+}

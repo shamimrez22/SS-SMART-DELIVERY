@@ -1,0 +1,82 @@
+import { useMemo } from 'react';
+import type { Product, StoreGridColumns } from '../../types';
+import { PremiumCard } from './PremiumCard';
+
+interface ProductGridProps {
+  title?: string;
+  kicker?: string;
+  products: Product[];
+  wishlistIds: string[];
+  gridCols?: StoreGridColumns;
+  onQuickView: (product: Product) => void;
+  onAddToCart: (product: Product) => void;
+  onToggleWishlist: (productId: string) => void;
+  onViewAll?: () => void;
+}
+
+const GRID_COL_CLASSES: Record<StoreGridColumns, string> = {
+  4: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4',
+  5: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5',
+  6: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6',
+};
+
+export function ProductGrid({
+  title,
+  kicker,
+  products,
+  wishlistIds,
+  gridCols = 6,
+  onQuickView,
+  onAddToCart,
+  onToggleWishlist,
+  onViewAll,
+}: ProductGridProps) {
+  const wishlistSet = useMemo(() => new Set(wishlistIds), [wishlistIds]);
+
+  return (
+    <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 py-3 sm:py-4">
+      {(title || kicker) && (
+        <div className="flex items-center justify-between gap-4 mb-3">
+          <div>
+            {kicker && (
+              <div className="text-[10px] font-extrabold text-[#F26522] tracking-wider">
+                {kicker}
+              </div>
+            )}
+            {title && (
+              <h2 className="text-base sm:text-lg font-extrabold text-[#0B1E40]">{title}</h2>
+            )}
+          </div>
+          {onViewAll && (
+            <button
+              type="button"
+              onClick={onViewAll}
+              className="text-xs font-extrabold text-[#F26522] hover:underline cursor-pointer shrink-0"
+            >
+              VIEW ALL →
+            </button>
+          )}
+        </div>
+      )}
+
+      {products.length === 0 ? (
+        <div className="bg-white border border-gray-200 rounded-sm p-10 text-center text-sm text-gray-500">
+          NO PRODUCTS FOUND.
+        </div>
+      ) : (
+        <div className={`grid ${GRID_COL_CLASSES[gridCols] || GRID_COL_CLASSES[6]} gap-2.5 sm:gap-3`}>
+          {products.map((product) => (
+            <PremiumCard
+              key={product.id}
+              product={product}
+              isWishlisted={wishlistSet.has(product.id)}
+              onQuickView={onQuickView}
+              onAddToCart={onAddToCart}
+              onToggleWishlist={onToggleWishlist}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

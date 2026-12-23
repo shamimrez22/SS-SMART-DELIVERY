@@ -1,0 +1,901 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  FileText,
+  RotateCcw,
+  Share2,
+  ShieldCheck,
+  Truck,
+  X,
+} from 'lucide-react';
+import type {
+  DeliveryArea,
+  LandingPageConfig,
+  Order,
+  Product,
+  SiteSettings,
+} from '../../types';
+import { formatBDT, sanitizePhoneForLink, sanitizePhoneForWhatsApp } from '../../utils/formatters';
+import { addOrderFromCheckout } from '../../utils/ordersManager';
+import { getLandingPageUrl } from '../../utils/scaledStore';
+import { trackLandingEvent } from '../../utils/trackingManager';
+import { BrandLogo } from '../common/BrandLogo';
+import { SafeImage } from '../common/SafeImage';
+
+interface LandingPageViewProps {
+  config: LandingPageConfig;
+  product: Product | undefined;
+  allProducts?: Product[];
+  settings: SiteSettings;
+  customerToken?: string | null;
+  standalone?: boolean;
+  onBack: () => void;
+  onOpenInvoice: (order: Order) => void;
+  onSelectProduct?: (product: Product) => void;
+}
+
+function WhatsAppIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38c1.45.79 3.08 1.21 4.79 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0012.04 2zm5.82 14.07c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.38-.14-.19-1.18-1.57-1.18-3 0-1.43.75-2.13 1.02-2.42.27-.29.59-.36.79-.36.2 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.82 2 .89 2.14.07.15.12.32.02.51-.1.19-.15.32-.29.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.76 1.25 1.63 2.02 1.12 1 2.06 1.31 2.35 1.45.29.15.46.12.63-.07.17-.19.73-.85.92-1.14.19-.29.39-.24.66-.15.27.1 1.71.81 2 .95.29.15.49.22.56.34.07.12.07.7-.17 1.38z" />
+    </svg>
+  );
+}
+
+const DEFAULT_COUNTDOWN_SECONDS = 20 * 3600 + 12 * 60 + 50;
+
+function pad2(n: number): string {
+  return String(Math.max(0, Math.floor(n))).padStart(2, '0');
+}
+
+export function LandingPageView({
+  config,
+  product,
+  allProducts = [],
+  settings,
+  customerToken,
+  standalone = false,
+  onBack,
+  onOpenInvoice,
+}: LandingPageViewProps) {
+  const showcaseRef = useRef<HTMLElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const sessionIdRef = useRef(`lp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+  const visitLoggedSlugRef = useRef<string>('');
+  const orderedRef = useRef(false);
+  const exitLoggedRef = useRef(false);
+  const [activeProductOverride, setActiveProductOverride] = useState<Product | null>(null);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [area, setArea] = useState<DeliveryArea>('dhaka');
+  const [qty, setQty] = useState(1);
+  const displayProduct = activeProductOverride || product;
+  const isUsingOverride = Boolean(
+    activeProductOverride && activeProductOverride.id !== product?.id
+  );
+  const [selectedVariant, setSelectedVariant] = useState(product?.variants?.[0] || '');
+  const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [confirmed, setConfirmed] = useState<Order | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const [remainingSeconds, setRemainingSeconds] = useState(() => {
+    try {
+      const key = `bt-lp-timer-${config.slug}`;
+      const saved = sessionStorage.getItem(key);
+      const endMs = saved ? Number(saved) : Date.now() + DEFAULT_COUNTDOWN_SECONDS * 1000;
+      if (!saved) sessionStorage.setItem(key, String(endMs));
+      const diff = Math.floor((endMs - Date.now()) / 1000);
+      return diff > 0 ? diff : DEFAULT_COUNTDOWN_SECONDS;
+    } catch {
+      return DEFAULT_COUNTDOWN_SECONDS;
+    }
+  });
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setRemainingSeconds((prev) => (prev > 1 ? prev - 1 : DEFAULT_COUNTDOWN_SECONDS));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Track real landing page visits & exits (tab close / leaving without ordering)
+  useEffect(() => {
+    orderedRef.current = false;
+    exitLoggedRef.current = false;
+    if (visitLoggedSlugRef.current !== config.slug) {
+      visitLoggedSlugRef.current = config.slug;
+      trackLandingEvent({
+        slug: config.slug,
+        headline: config.headline,
+        type: 'visit',
+        sessionId: sessionIdRef.current,
+      });
+    }
+
+    const handlePageHide = () => {
+      if (!orderedRef.current && !exitLoggedRef.current) {
+        exitLoggedRef.current = true;
+        trackLandingEvent({
+          slug: config.slug,
+          headline: config.headline,
+          type: 'exit',
+          sessionId: sessionIdRef.current,
+        });
+      }
+    };
+
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [config.slug, config.headline]);
+
+  const handleExitLanding = () => {
+    if (!orderedRef.current && !exitLoggedRef.current) {
+      exitLoggedRef.current = true;
+      trackLandingEvent({
+        slug: config.slug,
+        headline: config.headline,
+        type: 'exit',
+        sessionId: sessionIdRef.current,
+      });
+    }
+    onBack();
+  };
+
+  useEffect(() => {
+    setActiveProductOverride(null);
+  }, [config.id, config.slug]);
+
+  useEffect(() => {
+    setSelectedVariant(displayProduct?.variants?.[0] || '');
+    setActiveImageIdx(0);
+  }, [displayProduct?.id, displayProduct?.variants]);
+
+  const galleryImages = useMemo(() => {
+    const imgs: string[] = [];
+    if (!isUsingOverride && config.mainImage && config.mainImage.trim()) {
+      imgs.push(config.mainImage.trim());
+    }
+    if (displayProduct) {
+      const base =
+        displayProduct.gallery && displayProduct.gallery.length > 0
+          ? displayProduct.gallery
+          : [displayProduct.image];
+      base.forEach((url) => {
+        if (url && !imgs.includes(url)) imgs.push(url);
+      });
+    }
+    return imgs;
+  }, [displayProduct, config.mainImage, isUsingOverride]);
+
+  const activeImage =
+    galleryImages[activeImageIdx] ||
+    (!isUsingOverride ? config.mainImage : '') ||
+    displayProduct?.image ||
+    '';
+
+  // Related products under the landing page: 4 + 4 = up to 8 items
+  const relatedProducts = useMemo(() => {
+    if (!allProducts.length) return [];
+    const pickedIds = (config.relatedProductIds || []).filter(Boolean);
+    if (pickedIds.length > 0) {
+      const map = new Map(allProducts.map((p) => [p.id, p]));
+      return pickedIds
+        .map((id) => map.get(id))
+        .filter((p): p is Product => Boolean(p))
+        .slice(0, 8);
+    }
+
+    const targetCategory = (config.relatedCategory || product?.category || '').trim().toLowerCase();
+    const sameCategory = targetCategory
+      ? allProducts.filter(
+          (p) => p.id !== product?.id && p.category.trim().toLowerCase() === targetCategory
+        )
+      : [];
+    const extras = allProducts.filter(
+      (p) => p.id !== product?.id && !sameCategory.some((sc) => sc.id === p.id)
+    );
+    return [...sameCategory, ...extras].slice(0, 8);
+  }, [allProducts, config.relatedProductIds, config.relatedCategory, product?.id, product?.category]);
+
+  const hours = Math.floor(remainingSeconds / 3600);
+  const minutes = Math.floor((remainingSeconds % 3600) / 60);
+  const seconds = remainingSeconds % 60;
+
+  const overrideDiscount =
+    displayProduct?.discountPercent && displayProduct.discountPercent > 0
+      ? displayProduct.discountPercent
+      : 0;
+  const effectiveRegularPrice = isUsingOverride
+    ? displayProduct?.price || 0
+    : config.regularPrice;
+  const unitPrice = isUsingOverride
+    ? overrideDiscount > 0
+      ? Math.round((displayProduct?.price || 0) * (1 - overrideDiscount / 100))
+      : displayProduct?.price || 0
+    : config.offerPrice || product?.price || 0;
+  const subtotal = unitPrice * qty;
+  const deliveryCharge =
+    subtotal >= settings.freeDeliveryThreshold
+      ? 0
+      : area === 'dhaka'
+        ? settings.dhakaDeliveryCharge
+        : settings.outsideDeliveryCharge;
+  const total = subtotal + deliveryCharge;
+  const saveAmount = Math.max(0, (effectiveRegularPrice - unitPrice) * qty);
+  const shareUrl = getLandingPageUrl(config.slug);
+
+  const handleCopyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      setCopiedLink(false);
+    }
+  };
+
+  const focusOrderForm = () => {
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    setTimeout(() => nameInputRef.current?.focus(), 250);
+  };
+
+  const handleOrderRelatedHere = (rp: Product) => {
+    setActiveProductOverride(product && rp.id === product.id ? null : rp);
+    setConfirmed(null);
+    setQty(1);
+    setActiveImageIdx(0);
+    setSelectedVariant(rp.variants?.[0] || '');
+    showcaseRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => nameInputRef.current?.focus(), 380);
+  };
+
+  const handleResetToMainOffer = () => {
+    setActiveProductOverride(null);
+    setConfirmed(null);
+    setQty(1);
+    setActiveImageIdx(0);
+    setSelectedVariant(product?.variants?.[0] || '');
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !phone.trim() || !address.trim()) return;
+    const created = addOrderFromCheckout({
+      customerName: name.trim(),
+      customerPhone: phone.trim(),
+      address: address.trim(),
+      city: area === 'dhaka' ? 'DHAKA' : 'OUTSIDE DHAKA',
+      deliveryArea: area,
+      paymentMethod: 'cod',
+      discountAmount: saveAmount,
+      subtotal,
+      deliveryCharge,
+      total,
+      note: `[LP: ${config.slug}${isUsingOverride && displayProduct ? ` · ITEM: ${displayProduct.sku}` : ''}]`,
+      items: [
+        {
+          productId: displayProduct?.id || config.productId,
+          sku: displayProduct?.sku || 'LP-OFFER',
+          name: displayProduct?.name || config.headline,
+          variant: selectedVariant || undefined,
+          price: unitPrice,
+          quantity: qty,
+          image: activeImage,
+        },
+      ],
+    }, customerToken);
+    orderedRef.current = true;
+    trackLandingEvent({
+      slug: config.slug,
+      headline: config.headline,
+      type: 'order',
+      amount: total,
+      sessionId: sessionIdRef.current,
+    });
+    setConfirmed(created);
+  };
+
+  const handleNewOrder = () => {
+    setConfirmed(null);
+    setQty(1);
+    setTimeout(() => nameInputRef.current?.focus(), 80);
+  };
+
+  return (
+    <div className="w-full min-h-screen bg-[#F7F7F7] pb-20 md:pb-8">
+      {/* Top Brand Header — Always shows website name & logo (both standalone and storefront mode) */}
+      <header className="w-full bg-white border-b border-gray-200 px-3 sm:px-6 py-2.5 shadow-2xs">
+        <div className="w-full max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={handleExitLanding}
+            className="cursor-pointer focus:outline-none text-left"
+            aria-label={settings.siteName}
+          >
+            <BrandLogo name={settings.siteName} variant="dark" size="md" />
+          </button>
+
+          {!standalone ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExitLanding}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-300 rounded-xs text-[11px] font-extrabold text-[#0B1E40] hover:border-[#008000] hover:text-[#008000] cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>BACK TO STORE</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyShareLink}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-300 rounded-xs text-[11px] font-extrabold text-[#008000] hover:bg-[#008000] hover:text-white transition-colors cursor-pointer"
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                <span>{copiedLink ? 'LINK COPIED!' : 'COPY OFFER LINK'}</span>
+              </button>
+            </div>
+          ) : (
+            <a
+              href={`tel:${sanitizePhoneForLink(settings.phone)}`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs bg-[#ECFDF5] border border-[#008000]/30 text-[11px] font-mono font-black text-[#008000] hover:bg-[#008000] hover:text-white transition-colors"
+            >
+              <span>HELPLINE: {settings.phone}</span>
+            </a>
+          )}
+        </div>
+      </header>
+
+      {/* COMPACT GREEN CAMPAIGN BAR — Keeps Product Front & Center Above the Fold */}
+      <section className="w-full bg-[#008000] text-white shadow-sm">
+        <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4">
+          {/* Headline + Price */}
+          <div className="min-w-0 text-center sm:text-left">
+            <h1 className="text-base sm:text-xl font-black leading-tight tracking-tight text-white line-clamp-1">
+              {config.headline}
+            </h1>
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2.5 gap-y-0.5 text-[11px] sm:text-xs font-bold mt-0.5">
+              {effectiveRegularPrice > unitPrice && (
+                <span className="text-white/75 line-through tabular-nums">
+                  {formatBDT(effectiveRegularPrice)}
+                </span>
+              )}
+              <span className="text-[#FFE600] font-black text-sm sm:text-base tabular-nums">
+                অফার মূল্য: {formatBDT(unitPrice)}
+              </span>
+              {config.badgeText && (
+                <span className="hidden md:inline-block px-2 py-0.5 bg-white/15 border border-white/25 rounded-xs text-[10px] font-extrabold text-[#FFF3B0]">
+                  {config.badgeText}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Compact Countdown Timer + Instant Order CTA + Close X */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div
+              className="flex items-center gap-1"
+              aria-label="Offer countdown timer"
+            >
+              {[
+                { value: pad2(hours), label: 'H' },
+                { value: pad2(minutes), label: 'M' },
+                { value: pad2(seconds), label: 'S' },
+              ].map((unit, idx) => (
+                <div key={unit.label} className="flex items-center gap-1">
+                  <div className="w-10 h-9 sm:w-11 sm:h-10 bg-[#1B8E1B] border border-white/30 rounded-xs flex flex-col items-center justify-center leading-none">
+                    <span className="text-sm sm:text-base font-black tabular-nums">
+                      {unit.value}
+                    </span>
+                    <span className="text-[8px] font-bold text-white/85 mt-0.5">
+                      {unit.label}
+                    </span>
+                  </div>
+                  {idx < 2 && <span className="text-sm font-black text-white/80">:</span>}
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={focusOrderForm}
+              className="px-4 sm:px-5 h-9 sm:h-10 bg-[#FF9800] hover:bg-[#E68900] text-white font-black text-xs sm:text-sm rounded-xs shadow-md transition-colors whitespace-nowrap cursor-pointer"
+            >
+              অর্ডার করুন
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExitLanding}
+              aria-label="EXIT LANDING PAGE"
+              title="CLOSE / BACK TO STORE"
+              className="w-9 h-9 sm:w-10 sm:h-10 bg-white/15 hover:bg-red-600 border border-white/40 text-white rounded-xs flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            >
+              <X className="w-5 h-5" strokeWidth={2.8} />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* MAIN ABOVE-THE-FOLD SHOWCASE: Big Product Photo + Instant 1-Page Fast Order Form */}
+      <section ref={showcaseRef} className="w-full px-3 sm:px-6 lg:px-8 pt-6 sm:pt-7 pb-4 scroll-mt-2">
+        <div className="w-full max-w-6xl mx-auto">
+          <div className="relative bg-white border-[3px] border-[#F59E0B] rounded-xs p-3 sm:p-5 shadow-sm">
+            {/* Compact Overlapping Green WhatsApp Support Button */}
+            <div className="flex justify-center -mt-6 sm:-mt-7 mb-3 relative z-10">
+              <a
+                href={`https://wa.me/${sanitizePhoneForWhatsApp(settings.whatsapp)}?text=${encodeURIComponent(
+                  `HELLO, I WANT TO ORDER: ${displayProduct?.name || config.headline} (${formatBDT(unitPrice)}) - ${shareUrl}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-1.5 bg-[#008A00] hover:bg-[#007000] text-white font-black text-xs rounded-xs shadow-md transition-colors"
+              >
+                <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>প্রয়োজনে হোয়াটসঅ্যাপ করুন</span>
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
+              {/* LEFT: Primary Product Showcase & Color/Design Options */}
+              <div className="lg:col-span-6 space-y-3">
+                <div className="aspect-square w-full bg-white border border-gray-200 rounded-xs overflow-hidden p-2 flex items-center justify-center">
+                  <SafeImage
+                    src={activeImage}
+                    alt={displayProduct?.name || config.headline}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+
+                {galleryImages.length > 1 && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {galleryImages.map((img, idx) => (
+                      <button
+                        key={`${idx}-${img.slice(-12)}`}
+                        type="button"
+                        onClick={() => setActiveImageIdx(idx)}
+                        className={`w-16 h-16 sm:w-20 sm:h-20 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer transition-all ${
+                          idx === activeImageIdx
+                            ? 'border-[#008000] shadow-xs'
+                            : 'border-gray-200 opacity-85 hover:opacity-100 hover:border-[#F59E0B]'
+                        }`}
+                      >
+                        <SafeImage
+                          src={img}
+                          alt={`OPTION ${idx + 1}`}
+                          className="w-full h-full object-contain"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h2 className="text-lg sm:text-xl font-black text-[#0B1E40] leading-snug">
+                      {displayProduct?.name || config.headline}
+                    </h2>
+                    {displayProduct?.sku && (
+                      <span className="text-[10.5px] font-extrabold text-[#008000] font-mono">
+                        SKU: {displayProduct.sku}
+                      </span>
+                    )}
+                  </div>
+
+                  {config.subheadline && (
+                    <p className="text-xs sm:text-sm font-medium text-gray-600 leading-relaxed">
+                      {config.subheadline}
+                    </p>
+                  )}
+
+                  {config.highlights.length > 0 && (
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs font-bold text-gray-700 pt-1">
+                      {config.highlights.map((item, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#008000] shrink-0 mt-0.5" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2 text-[11px] pt-1">
+                    <div className="p-2 rounded-xs bg-[#ECFDF5] border border-[#008000]/25 flex items-center gap-1.5 font-extrabold text-[#065F46]">
+                      <Truck className="w-3.5 h-3.5 shrink-0" />
+                      <span>দ্রুত ডেলিভারি</span>
+                    </div>
+                    <div className="p-2 rounded-xs bg-[#FFF7ED] border border-[#F59E0B]/40 flex items-center gap-1.5 font-extrabold text-[#9A3412]">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>দেখে টাকা পরিশোধ</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* RIGHT: Instant Fast-Track Cash on Delivery Order Form */}
+              <div
+                ref={formRef}
+                className="lg:col-span-6 bg-[#FAFAFA] border-2 border-[#008000] rounded-xs p-4 sm:p-5 scroll-mt-16"
+              >
+                {confirmed ? (
+                  <div className="text-center py-8 space-y-4">
+                    <CheckCircle2 className="w-14 h-14 text-[#008000] mx-auto" />
+                    <div className="space-y-1">
+                      <h2 className="text-xl sm:text-2xl font-black text-[#0B1E40]">
+                        আপনার অর্ডার কনফার্ম হয়েছে!
+                      </h2>
+                      <p className="text-xs sm:text-sm font-bold text-gray-600">
+                        ORDER ID:{' '}
+                        <strong className="font-mono text-[#008000]">{confirmed.id}</strong> · মোট:{' '}
+                        <strong className="text-[#E65100] tabular-nums">
+                          {formatBDT(confirmed.total)}
+                        </strong>
+                      </p>
+                      <p className="text-xs text-gray-500">
+                        আমাদের প্রতিনিধি শীঘ্রই{' '}
+                        <strong className="font-mono text-[#0B1E40]">
+                          {confirmed.customerPhone}
+                        </strong>{' '}
+                        নম্বরে কল করবেন।
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-2.5 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenInvoice(confirmed)}
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-[#008000] hover:bg-[#006B00] text-white rounded-xs text-xs font-black cursor-pointer"
+                      >
+                        <FileText className="w-4 h-4" />
+                        <span>PRINT INVOICE</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleNewOrder}
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-white border-2 border-gray-300 hover:border-[#008000] rounded-xs text-xs font-extrabold text-[#0B1E40] cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>আরেকটি অর্ডার করুন</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmit} className="space-y-3">
+                    <div className="pb-2.5 border-b border-gray-200 flex items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-base sm:text-lg font-black text-[#6B1D2C] leading-snug">
+                          দ্রুত অর্ডার কনফার্ম করুন
+                        </h2>
+                        <p className="text-[11px] font-bold text-gray-500">
+                          কোনো অগ্রিম নেই — হাতে পেয়ে টাকা দিন।
+                        </p>
+                      </div>
+                      <a
+                        href={`https://wa.me/${sanitizePhoneForWhatsApp(settings.whatsapp)}?text=${encodeURIComponent(
+                          `HELLO, I WANT TO ORDER: ${displayProduct?.name || config.headline} (${formatBDT(unitPrice)}) - ${shareUrl}`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#16A34A] bg-[#16A34A] hover:bg-[#15803D] text-white rounded-xs text-[11px] font-black transition-colors shadow-2xs"
+                      >
+                        <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>WHATSAPP</span>
+                      </a>
+                    </div>
+
+                    {isUsingOverride && displayProduct && (
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-2 bg-[#FFF7ED] border border-[#F59E0B] rounded-xs text-[11px]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-8 h-8 bg-white border border-[#F59E0B]/40 p-0.5 rounded-xs shrink-0 flex items-center justify-center">
+                            <SafeImage
+                              src={displayProduct.image}
+                              alt={displayProduct.name}
+                              className="w-full h-full object-contain"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-black text-[#9A3412] truncate">
+                              {displayProduct.name}
+                            </div>
+                            <div className="text-[10px] font-bold text-[#008000]">
+                              মূল্য: {formatBDT(unitPrice)}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleResetToMainOffer}
+                          className="shrink-0 px-2 py-1 bg-white border border-[#F59E0B] hover:bg-[#F59E0B] hover:text-white text-[#9A3412] text-[10px] font-extrabold rounded-xs cursor-pointer transition-colors"
+                        >
+                          মূল অফারে ফিরুন
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-1">
+                          আপনার নাম *
+                        </label>
+                        <input
+                          ref={nameInputRef}
+                          type="text"
+                          required
+                          autoComplete="name"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          placeholder="পূর্ণ নাম লিখুন"
+                          className="w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-1">
+                          মোবাইল নম্বর *
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          autoComplete="tel"
+                          inputMode="tel"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="01XXXXXXXXX"
+                          className="w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-mono font-bold focus:border-[#008000] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-1">
+                        সম্পূর্ণ ঠিকানা *
+                      </label>
+                      <textarea
+                        required
+                        rows={2}
+                        autoComplete="street-address"
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="বাসা/গ্রাম, রোড, এলাকা, থানা, জেলা..."
+                        className="w-full px-3 py-2 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none resize-none"
+                      />
+                    </div>
+
+                    {displayProduct?.variants && displayProduct.variants.length > 0 && (
+                      <div>
+                        <div className="text-[11px] font-extrabold text-[#0B1E40] mb-1.5">
+                          সাইজ / কালার:
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {displayProduct.variants.map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              onClick={() => setSelectedVariant(v)}
+                              className={`px-3 py-1.5 text-[11px] font-extrabold border-2 rounded-xs cursor-pointer transition-colors ${
+                                selectedVariant === v
+                                  ? 'bg-[#008000] text-white border-[#008000]'
+                                  : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#FF9800]'
+                              }`}
+                            >
+                              {v}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-2 items-end">
+                      <div className="sm:col-span-4">
+                        <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-1">
+                          পরিমাণ
+                        </label>
+                        <div className="flex items-center h-11 bg-white border border-gray-300 rounded-xs overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setQty((q) => Math.max(1, q - 1))}
+                            className="w-10 h-full bg-gray-100 hover:bg-gray-200 font-black text-base cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <input
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={qty}
+                            onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
+                            className="flex-1 w-0 h-full text-center font-mono font-black text-sm focus:outline-none tabular-nums"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setQty((q) => Math.min(50, q + 1))}
+                            className="w-10 h-full bg-gray-100 hover:bg-gray-200 font-black text-base cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-8 grid grid-cols-2 gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setArea('dhaka')}
+                          className={`min-h-[48px] px-2 py-1.5 border-2 rounded-xs font-extrabold cursor-pointer leading-snug flex flex-col items-center justify-center text-center whitespace-nowrap ${
+                            area === 'dhaka'
+                              ? 'border-[#008000] bg-[#ECFDF5] text-[#065F46]'
+                              : 'border-gray-200 bg-white text-gray-700'
+                          }`}
+                        >
+                          <span>ঢাকার ভিতরে</span>
+                          <span className="font-mono text-[11px] font-black mt-0.5">
+                            {subtotal >= settings.freeDeliveryThreshold
+                              ? 'ফ্রি'
+                              : formatBDT(settings.dhakaDeliveryCharge)}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setArea('outside')}
+                          className={`min-h-[48px] px-2 py-1.5 border-2 rounded-xs font-extrabold cursor-pointer leading-snug flex flex-col items-center justify-center text-center whitespace-nowrap ${
+                            area === 'outside'
+                              ? 'border-[#008000] bg-[#ECFDF5] text-[#065F46]'
+                              : 'border-gray-200 bg-white text-gray-700'
+                          }`}
+                        >
+                          <span>ঢাকার বাইরে</span>
+                          <span className="font-mono text-[11px] font-black mt-0.5">
+                            {subtotal >= settings.freeDeliveryThreshold
+                              ? 'ফ্রি'
+                              : formatBDT(settings.outsideDeliveryCharge)}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-gray-200 rounded-xs px-3.5 py-2.5 space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-gray-600 font-bold">মূল্য ({qty} পিস)</span>
+                        <span className="font-extrabold tabular-nums">{formatBDT(subtotal)}</span>
+                      </div>
+                      {saveAmount > 0 && (
+                        <div className="flex justify-between text-[#008000]">
+                          <span className="font-bold">ডিসকাউন্ট সেভ</span>
+                          <span className="font-extrabold tabular-nums">
+                            −{formatBDT(saveAmount)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between">
+                        <span className="text-gray-600 font-bold">ডেলিভারি চার্জ</span>
+                        <span className="font-extrabold tabular-nums">
+                          {deliveryCharge === 0 ? 'ফ্রি' : formatBDT(deliveryCharge)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-baseline text-sm sm:text-base font-black pt-1.5 border-t border-gray-200 text-[#E65100]">
+                        <span>মোট পরিশোধযোগ্য</span>
+                        <span className="tabular-nums">{formatBDT(total)}</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full py-3.5 bg-[#FF9800] hover:bg-[#E68900] text-white font-black text-sm sm:text-base rounded-xs shadow-md transition-colors cursor-pointer"
+                    >
+                      অর্ডার কনফার্ম করুন · {formatBDT(total)}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Related Category Products Grid — 4 per row x 2 rows = 8 products */}
+      {relatedProducts.length > 0 && (
+        <section className="w-full px-3 sm:px-6 lg:px-8 pt-2 pb-4">
+          <div className="w-full max-w-6xl mx-auto">
+            <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b-2 border-[#008000]">
+              <h2 className="text-sm sm:text-base font-black text-[#0B1E40]">
+                {config.relatedCategory || product?.category
+                  ? `${config.relatedCategory || product?.category} — আরও পণ্য`
+                  : 'আরও জনপ্রিয় পণ্য'}
+              </h2>
+              <span className="text-[11px] font-extrabold text-[#008000]">
+                {relatedProducts.length} ITEMS
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3.5">
+              {relatedProducts.map((rp) => {
+                const disc = rp.discountPercent && rp.discountPercent > 0 ? rp.discountPercent : 0;
+                const finalP = disc > 0 ? Math.round(rp.price * (1 - disc / 100)) : rp.price;
+                const isSelected = activeProductOverride?.id === rp.id;
+                return (
+                  <button
+                    key={rp.id}
+                    type="button"
+                    onClick={() => handleOrderRelatedHere(rp)}
+                    className={`group bg-white rounded-xs overflow-hidden text-left flex flex-col shadow-2xs hover:shadow-md transition-all cursor-pointer border-2 ${
+                      isSelected
+                        ? 'border-[#FF9800] ring-2 ring-[#FF9800]/25'
+                        : 'border-gray-200 hover:border-[#008000]'
+                    }`}
+                  >
+                    <div className="relative aspect-square w-full bg-white p-2 flex items-center justify-center overflow-hidden">
+                      <SafeImage
+                        src={rp.image}
+                        alt={rp.name}
+                        className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+                      />
+                      {disc > 0 && (
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 bg-[#F26522] text-white text-[10px] font-black rounded-xs leading-none">
+                          -{disc}%
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-2.5 flex-1 flex flex-col justify-between gap-1.5 border-t border-gray-100">
+                      <div className="text-[11.5px] sm:text-xs font-extrabold text-[#0B1E40] line-clamp-2 leading-snug">
+                        {rp.name}
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="flex items-baseline gap-1.5 flex-wrap">
+                          <span className="text-sm font-black text-[#E65100] tabular-nums">
+                            {formatBDT(finalP)}
+                          </span>
+                          {disc > 0 && (
+                            <span className="text-[10.5px] font-bold text-gray-400 line-through tabular-nums">
+                              {formatBDT(rp.price)}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className={`w-full py-1.5 text-white text-[11px] font-black text-center rounded-xs transition-colors ${
+                            isSelected ? 'bg-[#FF9800]' : 'bg-[#008000] group-hover:bg-[#FF9800]'
+                          }`}
+                        >
+                          {isSelected ? 'সিলেক্টেড — উপরে অর্ডার করুন' : 'অর্ডার করুন'}
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Minimal Single-Line Footer inside Standalone Landing Page */}
+      <footer className="w-full pt-5 pb-2 px-4 text-center text-[11px] font-semibold text-gray-500">
+        © {new Date().getFullYear()} {settings.siteName} · HELPLINE:{' '}
+        <a
+          href={`tel:${sanitizePhoneForLink(settings.phone)}`}
+          className="font-mono font-bold text-[#008000] hover:underline"
+        >
+          {settings.phone}
+        </a>
+      </footer>
+
+      {/* Sticky Mobile Bottom Order CTA */}
+      {!confirmed && (
+        <div className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t-2 border-[#008000] px-3 py-2 shadow-2xl flex items-center justify-between gap-3">
+          <div className="leading-tight">
+            <div className="text-[10px] font-bold text-gray-500">মোট মূল্য</div>
+            <div className="text-base font-black text-[#E65100] tabular-nums">{formatBDT(total)}</div>
+          </div>
+          <button
+            type="button"
+            onClick={focusOrderForm}
+            className="flex-1 max-w-[210px] h-10 bg-[#FF9800] hover:bg-[#E68900] text-white text-xs font-black rounded-xs shadow-md cursor-pointer"
+          >
+            অর্ডার করতে চাই (COD)
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

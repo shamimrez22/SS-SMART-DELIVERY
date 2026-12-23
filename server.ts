@@ -1,0 +1,1342 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { GoogleGenAI } from '@google/genai';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === 'production';
+
+// Persistent server-side JSON store for cross-browser orders, landing pages, products & settings.
+// Admin credentials are stored separately in admin-auth.json using salted scrypt hashes.
+const DATA_DIR = path.resolve(__dirname, 'data');
+const STORE_DB_FILE = path.join(DATA_DIR, 'store-db.json');
+const ADMIN_AUTH_FILE = path.join(DATA_DIR, 'admin-auth.json');
+
+type OrderStatus = 'Pending' | 'Processing' | 'Delivered' | 'Canceled';
+type DeliveryArea = 'dhaka' | 'outside';
+type PaymentMethod = 'cod' | 'bkash' | 'nagad' | 'card';
+
+interface StoredOrderItem {
+  productId: string;
+  sku: string;
+  name: string;
+  variant?: string;
+  price: number;
+  quantity: number;
+  image: string;
+}
+
+interface StoredOrder {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string;
+  address: string;
+  city: string;
+  deliveryArea: DeliveryArea;
+  paymentMethod: PaymentMethod;
+  transactionId?: string;
+  couponCode?: string;
+  discountAmount: number;
+  subtotal: number;
+  deliveryCharge: number;
+  total: number;
+  status: OrderStatus;
+  items: StoredOrderItem[];
+  note?: string;
+  userId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface StoredCustomerUser {
+  id: string;
+  name: string;
+  phone: string;
+  phoneKey: string;
+  email: string;
+  emailKey: string;
+  city: string;
+  address: string;
+  passwordHash: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface StoredLandingPage {
+  id: string;
+  slug: string;
+  headline: string;
+  subheadline: string;
+  productId: string;
+  mainImage?: string;
+  relatedCategory?: string;
+  relatedProductIds?: string[];
+  offerPrice: number;
+  regularPrice: number;
+  badgeText: string;
+  highlights: string[];
+  ctaText: string;
+  active: boolean;
+  createdAt: string;
+}
+
+interface StoredTrackingStat {
+  slug: string;
+  headline: string;
+  visits: number;
+  orders: number;
+  exits: number;
+  revenue: number;
+  lastActivity: string;
+}
+
+interface StoredTrackingEvent {
+  id: string;
+  slug: string;
+  headline: string;
+  type: 'visit' | 'order' | 'exit';
+  amount?: number;
+  createdAt: string;
+}
+
+interface StoredTrackingSummary {
+  perPage: Record<string, StoredTrackingStat>;
+  recentEvents: StoredTrackingEvent[];
+}
+
+interface ServerStoreDB {
+  orders: StoredOrder[];
+  landingPages: StoredLandingPage[];
+  products: Record<string, unknown>[];
+  settings?: Record<string, unknown> | null;
+  tracking?: StoredTrackingSummary;
+}
+
+const CUSTOMER_USERS_FILE = path.join(DATA_DIR, 'customer-users.json');
+
+const VALID_STATUSES = new Set<OrderStatus>(['Pending', 'Processing', 'Delivered', 'Canceled']);
+const VALID_AREAS = new Set<DeliveryArea>(['dhaka', 'outside']);
+const VALID_PAYMENTS = new Set<PaymentMethod>(['cod', 'bkash', 'nagad', 'card']);
+
+function isSafeImageSrc(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('data:image/')
+  ) {
+    return trimmed.slice(0, 2_000_000);
+  }
+  return '';
+}
+
+function sanitizeOrderItem(raw: unknown): StoredOrderItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const qty = Math.min(999, Math.max(1, Math.floor(Number(o.quantity) || 1)));
+  const price = Math.max(0, Number.isFinite(Number(o.price)) ? Number(o.price) : 0);
+  return {
+    productId: String(o.productId || 'item').slice(0, 80),
+    sku: String(o.sku || 'SKU').slice(0, 80),
+    name: String(o.name || 'PRODUCT').slice(0, 220),
+    variant: o.variant ? String(o.variant).slice(0, 80) : undefined,
+    price,
+    quantity: qty,
+    image: isSafeImageSrc(o.image),
+  };
+}
+
+function generateServerOrderId(): string {
+  const year = new Date().getFullYear();
+  const num = Math.floor(1000 + crypto.randomInt(0, 9000));
+  return `BT-${year}-${num}`;
+}
+
+function sanitizeIncomingOrder(raw: unknown, forcePending = true): StoredOrder | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const customerName = String(o.customerName || '').trim().slice(0, 140);
+  const customerPhone = String(o.customerPhone || '').trim().slice(0, 40);
+  const address = String(o.address || '').trim().slice(0, 400);
+  if (!customerName || !customerPhone || !address) return null;
+
+  const rawItems = Array.isArray(o.items) ? o.items.slice(0, 60) : [];
+  const items = rawItems.map(sanitizeOrderItem).filter((x): x is StoredOrderItem => x !== null);
+  if (items.length === 0) return null;
+
+  const computedSubtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  const subtotal = Math.max(0, Number.isFinite(Number(o.subtotal)) ? Number(o.subtotal) : computedSubtotal);
+  const discountAmount = Math.max(0, Number.isFinite(Number(o.discountAmount)) ? Number(o.discountAmount) : 0);
+  const deliveryCharge = Math.max(0, Number.isFinite(Number(o.deliveryCharge)) ? Number(o.deliveryCharge) : 0);
+  const total = Math.max(0, subtotal - discountAmount + deliveryCharge);
+
+  const area = VALID_AREAS.has(o.deliveryArea as DeliveryArea) ? (o.deliveryArea as DeliveryArea) : 'dhaka';
+  const payment = VALID_PAYMENTS.has(o.paymentMethod as PaymentMethod)
+    ? (o.paymentMethod as PaymentMethod)
+    : 'cod';
+  const status =
+    !forcePending && VALID_STATUSES.has(o.status as OrderStatus)
+      ? (o.status as OrderStatus)
+      : 'Pending';
+
+  const rawId = typeof o.id === 'string' ? o.id.trim().replace(/[^a-zA-Z0-9-_]/g, '').slice(0, 40) : '';
+  const now = new Date().toISOString();
+
+  return {
+    id: rawId || generateServerOrderId(),
+    customerName,
+    customerPhone,
+    customerEmail: o.customerEmail ? String(o.customerEmail).trim().slice(0, 160) : undefined,
+    address,
+    city: String(o.city || (area === 'dhaka' ? 'DHAKA' : 'BANGLADESH')).trim().slice(0, 80),
+    deliveryArea: area,
+    paymentMethod: payment,
+    transactionId: o.transactionId ? String(o.transactionId).trim().slice(0, 80) : undefined,
+    couponCode: o.couponCode ? String(o.couponCode).trim().slice(0, 40) : undefined,
+    discountAmount,
+    subtotal,
+    deliveryCharge,
+    total,
+    status,
+    items,
+    note: o.note ? String(o.note).trim().slice(0, 500) : undefined,
+    createdAt: typeof o.createdAt === 'string' && !Number.isNaN(Date.parse(o.createdAt)) ? o.createdAt : now,
+    updatedAt: now,
+  };
+}
+
+function sanitizeLandingPage(raw: unknown): StoredLandingPage | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const headline = String(o.headline || '').trim().slice(0, 260);
+  const slug = String(o.slug || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+  if (!headline || !slug) return null;
+  const highlights = Array.isArray(o.highlights)
+    ? o.highlights.slice(0, 16).map((h) => String(h).trim().slice(0, 200)).filter(Boolean)
+    : [];
+  const relatedProductIds = Array.isArray(o.relatedProductIds)
+    ? o.relatedProductIds.slice(0, 8).map((id) => String(id).trim().slice(0, 120)).filter(Boolean)
+    : undefined;
+  return {
+    id: String(o.id || `lp-${Date.now()}`).slice(0, 80),
+    slug,
+    headline,
+    subheadline: String(o.subheadline || '').trim().slice(0, 500),
+    productId: String(o.productId || '').slice(0, 80),
+    mainImage:
+      typeof o.mainImage === 'string' && o.mainImage.trim()
+        ? isSafeImageSrc(o.mainImage.trim()) || undefined
+        : undefined,
+    relatedCategory:
+      typeof o.relatedCategory === 'string' && o.relatedCategory.trim()
+        ? o.relatedCategory.trim().slice(0, 100)
+        : undefined,
+    relatedProductIds: relatedProductIds && relatedProductIds.length > 0 ? relatedProductIds : undefined,
+    offerPrice: Math.max(0, Number.isFinite(Number(o.offerPrice)) ? Number(o.offerPrice) : 0),
+    regularPrice: Math.max(0, Number.isFinite(Number(o.regularPrice)) ? Number(o.regularPrice) : 0),
+    badgeText: String(o.badgeText || 'SPECIAL OFFER').trim().slice(0, 120),
+    highlights,
+    ctaText: String(o.ctaText || 'ORDER NOW').trim().slice(0, 120),
+    active: o.active !== false,
+    createdAt: typeof o.createdAt === 'string' ? o.createdAt : new Date().toISOString(),
+  };
+}
+
+function loadStoreDB(): ServerStoreDB {
+  try {
+    if (!fs.existsSync(STORE_DB_FILE)) {
+      return { orders: [], landingPages: [], products: [] };
+    }
+    const raw = fs.readFileSync(STORE_DB_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<ServerStoreDB>;
+    return {
+      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+      landingPages: Array.isArray(parsed.landingPages) ? parsed.landingPages : [],
+      products: Array.isArray(parsed.products) ? parsed.products : [],
+      settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : null,
+    };
+  } catch {
+    return { orders: [], landingPages: [], products: [], settings: null };
+  }
+}
+
+let storeDB: ServerStoreDB = loadStoreDB();
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let persistInFlight = false;
+let persistPending = false;
+
+async function flushStoreDB(): Promise<void> {
+  if (persistInFlight) {
+    persistPending = true;
+    return;
+  }
+  persistInFlight = true;
+  try {
+    await fs.promises.mkdir(DATA_DIR, { recursive: true });
+    const tmpFile = `${STORE_DB_FILE}.tmp`;
+    await fs.promises.writeFile(tmpFile, JSON.stringify(storeDB), 'utf8');
+    await fs.promises.rename(tmpFile, STORE_DB_FILE);
+  } catch (err) {
+    console.error('Failed to persist store DB:', err);
+  } finally {
+    persistInFlight = false;
+    if (persistPending) {
+      persistPending = false;
+      void flushStoreDB();
+    }
+  }
+}
+
+function persistStoreDB(): void {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    void flushStoreDB();
+  }, 150);
+}
+
+// Shared server-side Gemini client (never exposed to browser)
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    throw new Error('GEMINI_API_KEY_MISSING');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+// Server-side admin username/password & session management (salted scrypt + in-memory Bearer tokens)
+interface AdminAuthRecord {
+  username: string;
+  passwordHash: string;
+  updatedAt: string;
+}
+
+const activeSessions = new Map<string, number>();
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+function hashPasscode(passcode: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(passcode, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPasscodeHash(passcode: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  const derived = crypto.scryptSync(passcode, salt, 64);
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+function safeCompareStrings(a: string, b: string): boolean {
+  const bufA = crypto.createHash('sha256').update(a).digest();
+  const bufB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function persistAdminAuth(record: AdminAuthRecord): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpFile = `${ADMIN_AUTH_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(record), 'utf8');
+    fs.renameSync(tmpFile, ADMIN_AUTH_FILE);
+  } catch (err) {
+    console.error('Failed to persist admin auth:', err);
+  }
+}
+
+function loadAdminAuth(): AdminAuthRecord {
+  try {
+    if (fs.existsSync(ADMIN_AUTH_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(ADMIN_AUTH_FILE, 'utf8')) as Partial<AdminAuthRecord>;
+      if (parsed.username && parsed.passwordHash) {
+        return {
+          username: String(parsed.username).trim(),
+          passwordHash: String(parsed.passwordHash),
+          updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+        };
+      }
+    }
+  } catch {
+    // Re-bootstrap safely below
+  }
+  const initialUsername = (process.env.ADMIN_USERNAME || 'SHAMIM').trim();
+  const initialPassword = (process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSCODE || '321').trim();
+  const record: AdminAuthRecord = {
+    username: initialUsername,
+    passwordHash: hashPasscode(initialPassword),
+    updatedAt: new Date().toISOString(),
+  };
+  persistAdminAuth(record);
+  return record;
+}
+
+let adminAuthRecord: AdminAuthRecord = loadAdminAuth();
+
+function getEnvPasscode(): string {
+  return (process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSCODE || '').trim();
+}
+
+function createSessionToken(): string {
+  const token = crypto.randomBytes(32).toString('hex');
+  activeSessions.set(token, Date.now() + SESSION_TTL_MS);
+  return token;
+}
+
+function pruneExpiredSessions(): void {
+  const now = Date.now();
+  for (const [token, expiresAt] of activeSessions.entries()) {
+    if (expiresAt <= now) {
+      activeSessions.delete(token);
+    }
+  }
+}
+
+function extractBearerToken(req: express.Request): string | null {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith('Bearer ')) return null;
+  const token = auth.slice(7).trim();
+  return token.length > 0 ? token : null;
+}
+
+function requireAdminAuth(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  pruneExpiredSessions();
+  const token = extractBearerToken(req);
+  if (!token) {
+    res.status(401).json({ error: 'ADMIN AUTHORIZATION REQUIRED. PLEASE SIGN IN AGAIN.' });
+    return;
+  }
+  const expiresAt = activeSessions.get(token);
+  if (!expiresAt || expiresAt <= Date.now()) {
+    activeSessions.delete(token);
+    res.status(401).json({ error: 'SESSION EXPIRED. PLEASE SIGN IN AGAIN.' });
+    return;
+  }
+  next();
+}
+
+// --- Customer Account Auth & Strict Per-User Isolation ---
+const customerSessions = new Map<string, { userId: string; expiresAt: number }>();
+
+function normalizePhoneKey(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits;
+}
+
+function normalizeEmailKey(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+function toPublicCustomer(u: StoredCustomerUser) {
+  return {
+    id: u.id,
+    name: u.name,
+    phone: u.phone,
+    email: u.email,
+    city: u.city,
+    address: u.address,
+    createdAt: u.createdAt,
+  };
+}
+
+function loadCustomerUsers(): StoredCustomerUser[] {
+  try {
+    if (!fs.existsSync(CUSTOMER_USERS_FILE)) return [];
+    const parsed = JSON.parse(fs.readFileSync(CUSTOMER_USERS_FILE, 'utf8'));
+    return Array.isArray(parsed) ? (parsed as StoredCustomerUser[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+let customerUsers: StoredCustomerUser[] = loadCustomerUsers();
+let customerPersistTimer: ReturnType<typeof setTimeout> | null = null;
+let customerPersistInFlight = false;
+let customerPersistPending = false;
+
+async function flushCustomerUsers(): Promise<void> {
+  if (customerPersistInFlight) {
+    customerPersistPending = true;
+    return;
+  }
+  customerPersistInFlight = true;
+  try {
+    await fs.promises.mkdir(DATA_DIR, { recursive: true });
+    const tmpFile = `${CUSTOMER_USERS_FILE}.tmp`;
+    await fs.promises.writeFile(tmpFile, JSON.stringify(customerUsers), 'utf8');
+    await fs.promises.rename(tmpFile, CUSTOMER_USERS_FILE);
+  } catch (err) {
+    console.error('Failed to persist customer users:', err);
+  } finally {
+    customerPersistInFlight = false;
+    if (customerPersistPending) {
+      customerPersistPending = false;
+      void flushCustomerUsers();
+    }
+  }
+}
+
+function persistCustomerUsers(): void {
+  if (customerPersistTimer) return;
+  customerPersistTimer = setTimeout(() => {
+    customerPersistTimer = null;
+    void flushCustomerUsers();
+  }, 100);
+}
+
+function createCustomerSession(userId: string): string {
+  const token = crypto.randomBytes(32).toString('hex');
+  customerSessions.set(token, { userId, expiresAt: Date.now() + SESSION_TTL_MS });
+  return token;
+}
+
+function getAuthenticatedCustomer(req: express.Request): StoredCustomerUser | null {
+  const now = Date.now();
+  for (const [tok, sess] of customerSessions.entries()) {
+    if (sess.expiresAt <= now) customerSessions.delete(tok);
+  }
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  const sess = customerSessions.get(token);
+  if (!sess || sess.expiresAt <= now) {
+    customerSessions.delete(token);
+    return null;
+  }
+  return customerUsers.find((u) => u.id === sess.userId) || null;
+}
+
+function requireCustomerAuth(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  const user = getAuthenticatedCustomer(req);
+  if (!user) {
+    res.status(401).json({ error: 'PLEASE SIGN IN TO ACCESS YOUR ACCOUNT.' });
+    return;
+  }
+  (req as express.Request & { customerUser?: StoredCustomerUser }).customerUser = user;
+  next();
+}
+
+function formatGeminiError(err: unknown): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw === 'GEMINI_API_KEY_MISSING' || raw.includes('API_KEY_INVALID') || raw.includes('401')) {
+    return {
+      status: 503,
+      message: 'SET GEMINI_API_KEY IN SETTINGS > SECRETS TO ENABLE SMART SEARCH AND SUPPORT.',
+    };
+  }
+  if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
+    return {
+      status: 429,
+      message: 'USAGE LIMIT TEMPORARILY REACHED. PLEASE TRY AGAIN SHORTLY.',
+    };
+  }
+  return {
+    status: 502,
+    message: 'SERVICE CONNECTION ERROR. PLEASE TRY AGAIN.',
+  };
+}
+
+interface CatalogSummaryItem {
+  id: string;
+  sku: string;
+  name: string;
+  nameEn: string;
+  category: string;
+  price: number;
+  discountPercent?: number;
+  description: string;
+  stock: number;
+}
+
+function sanitizeCatalog(raw: unknown): CatalogSummaryItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 40).map((item) => {
+    const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    return {
+      id: String(obj.id || '').slice(0, 64),
+      sku: String(obj.sku || '').slice(0, 64),
+      name: String(obj.name || '').slice(0, 140),
+      nameEn: String(obj.nameEn || '').slice(0, 140),
+      category: String(obj.category || '').slice(0, 80),
+      price: Number.isFinite(Number(obj.price)) ? Number(obj.price) : 0,
+      discountPercent: Number.isFinite(Number(obj.discountPercent)) ? Number(obj.discountPercent) : 0,
+      description: String(obj.description || '').slice(0, 260),
+      stock: Number.isFinite(Number(obj.stock)) ? Number(obj.stock) : 0,
+    };
+  });
+}
+
+async function createServer(): Promise<void> {
+  const app = express();
+  const standardJson = express.json({ limit: '2mb' });
+  const largeJson = express.json({ limit: '25mb' });
+
+  // 1. Health check
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      service: 'ss-smart-delivery',
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
+      adminEnvConfigured: getEnvPasscode().length > 0,
+      ordersCount: storeDB.orders.length,
+      landingPagesCount: storeDB.landingPages.length,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // 2. Public Storefront Sync Routes (so ANY browser / phone sees live landing pages & products)
+  app.get('/api/store/landing-pages', (_req, res) => {
+    res.json({ landingPages: storeDB.landingPages });
+  });
+
+  app.get('/api/store/landing-pages/:slug', (req, res) => {
+    const slug = String(req.params.slug || '').toLowerCase().trim();
+    const found = storeDB.landingPages.find((lp) => lp.slug.toLowerCase() === slug);
+    if (!found) {
+      res.status(404).json({ error: 'LANDING PAGE NOT FOUND.' });
+      return;
+    }
+    res.json({ landingPage: found });
+  });
+
+  app.get('/api/store/products', (_req, res) => {
+    res.json({ products: storeDB.products });
+  });
+
+  app.get('/api/store/settings', (_req, res) => {
+    res.json({ settings: storeDB.settings || null });
+  });
+
+  // 2B. Isolated Customer Account Auth (Sign Up, Sign In, Sign Out, Own Profile & Own Orders)
+  app.post('/api/auth/signup', standardJson, (req, res) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : '';
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 40) : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().slice(0, 160) : '';
+    const city = typeof req.body?.city === 'string' ? req.body.city.trim().slice(0, 80) : '';
+    const address = typeof req.body?.address === 'string' ? req.body.address.trim().slice(0, 300) : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!name) {
+      res.status(400).json({ error: 'আপনার পূর্ণ নাম লিখুন।' });
+      return;
+    }
+    const phoneKey = normalizePhoneKey(phone);
+    const emailKey = normalizeEmailKey(email);
+    if (phoneKey.length < 10 && !emailKey) {
+      res.status(400).json({ error: 'সঠিক মোবাইল নম্বর বা ইমেইল দিন।' });
+      return;
+    }
+    if (password.length < 6) {
+      res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।' });
+      return;
+    }
+
+    const dupPhone = phoneKey.length >= 10 && customerUsers.some((u) => u.phoneKey === phoneKey);
+    if (dupPhone) {
+      res.status(409).json({ error: 'এই মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট খোলা আছে। অনুগ্রহ করে লগইন করুন।' });
+      return;
+    }
+    const dupEmail = Boolean(emailKey) && customerUsers.some((u) => u.emailKey && u.emailKey === emailKey);
+    if (dupEmail) {
+      res.status(409).json({ error: 'এই ইমেইল দিয়ে আগেই অ্যাকাউন্ট খোলা আছে। অনুগ্রহ করে লগইন করুন।' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const user: StoredCustomerUser = {
+      id: `usr-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+      name,
+      phone,
+      phoneKey,
+      email,
+      emailKey,
+      city,
+      address,
+      passwordHash: hashPasscode(password),
+      createdAt: now,
+      updatedAt: now,
+    };
+    customerUsers.push(user);
+    persistCustomerUsers();
+
+    const token = createCustomerSession(user.id);
+    res.status(201).json({ ok: true, token, user: toPublicCustomer(user) });
+  });
+
+  app.post('/api/auth/login', standardJson, (req, res) => {
+    const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!identifier || !password) {
+      res.status(400).json({ error: 'মোবাইল নম্বর/ইমেইল ও পাসওয়ার্ড লিখুন।' });
+      return;
+    }
+    const phoneKey = normalizePhoneKey(identifier);
+    const emailKey = normalizeEmailKey(identifier);
+    const user = customerUsers.find(
+      (u) =>
+        (emailKey && u.emailKey && u.emailKey === emailKey) ||
+        (phoneKey.length >= 10 && u.phoneKey && u.phoneKey === phoneKey)
+    );
+    if (!user || !verifyPasscodeHash(password, user.passwordHash)) {
+      res.status(401).json({ error: 'মোবাইল/ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।' });
+      return;
+    }
+    const token = createCustomerSession(user.id);
+    res.json({ ok: true, token, user: toPublicCustomer(user) });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = extractBearerToken(req);
+    if (token) customerSessions.delete(token);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/me', requireCustomerAuth, (req, res) => {
+    const user = (req as express.Request & { customerUser: StoredCustomerUser }).customerUser;
+    res.json({ ok: true, user: toPublicCustomer(user) });
+  });
+
+  app.put('/api/auth/profile', requireCustomerAuth, standardJson, (req, res) => {
+    const user = (req as express.Request & { customerUser: StoredCustomerUser }).customerUser;
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : user.name;
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 40) : user.phone;
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().slice(0, 160) : user.email;
+    const city = typeof req.body?.city === 'string' ? req.body.city.trim().slice(0, 80) : user.city;
+    const address = typeof req.body?.address === 'string' ? req.body.address.trim().slice(0, 300) : user.address;
+
+    const phoneKey = normalizePhoneKey(phone);
+    const emailKey = normalizeEmailKey(email);
+    if (
+      phoneKey.length >= 10 &&
+      customerUsers.some((u) => u.id !== user.id && u.phoneKey === phoneKey)
+    ) {
+      res.status(409).json({ error: 'এই মোবাইল নম্বরটি অন্য অ্যাকাউন্টে ব্যবহৃত হচ্ছে।' });
+      return;
+    }
+    if (
+      emailKey &&
+      customerUsers.some((u) => u.id !== user.id && u.emailKey && u.emailKey === emailKey)
+    ) {
+      res.status(409).json({ error: 'এই ইমেইলটি অন্য অ্যাকাউন্টে ব্যবহৃত হচ্ছে।' });
+      return;
+    }
+
+    user.name = name || user.name;
+    user.phone = phone;
+    user.phoneKey = phoneKey;
+    user.email = email;
+    user.emailKey = emailKey;
+    user.city = city;
+    user.address = address;
+    user.updatedAt = new Date().toISOString();
+    persistCustomerUsers();
+    res.json({ ok: true, user: toPublicCustomer(user) });
+  });
+
+  app.get('/api/auth/my-orders', requireCustomerAuth, (req, res) => {
+    const user = (req as express.Request & { customerUser: StoredCustomerUser }).customerUser;
+    // Strict ownership filter: ONLY return orders created by this exact account
+    const ownOrders = storeDB.orders.filter((o) => o.userId === user.id);
+    res.json({ ok: true, orders: ownOrders });
+  });
+
+  // 3. Public Order Submission Route (Checkout & Landing Pages from ANY browser/phone)
+  app.post('/api/orders', standardJson, (req, res) => {
+    const sanitized = sanitizeIncomingOrder(req.body, true);
+    if (!sanitized) {
+      res.status(400).json({ error: 'PLEASE PROVIDE VALID NAME, PHONE, ADDRESS AND ITEMS.' });
+      return;
+    }
+    // Always stamp userId server-side from verified session token (never trust client body)
+    const authedUser = getAuthenticatedCustomer(req);
+    if (authedUser) {
+      sanitized.userId = authedUser.id;
+    }
+    // Avoid duplicate ID collision if client retried the same order
+    const existingIdx = storeDB.orders.findIndex((o) => o.id === sanitized.id);
+    if (existingIdx >= 0) {
+      res.status(200).json({ ok: true, order: storeDB.orders[existingIdx] });
+      return;
+    }
+    storeDB.orders.unshift(sanitized);
+    persistStoreDB();
+    res.status(201).json({ ok: true, order: sanitized });
+  });
+
+  // Customer self-tracking route (strict exact ID or full 10-digit phone match)
+  app.post('/api/orders/track', standardJson, (req, res) => {
+    const raw = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+    if (!raw || raw.length < 6) {
+      res.json({ orders: [] });
+      return;
+    }
+    const qLower = raw.toLowerCase();
+    const digits = raw.replace(/\D/g, '');
+    const matched = storeDB.orders
+      .filter((o) => {
+        if (o.id.toLowerCase() === qLower) return true;
+        if (digits.length >= 10) {
+          return o.customerPhone.replace(/\D/g, '').endsWith(digits.slice(-10));
+        }
+        return false;
+      })
+      .map((o) => ({
+        id: o.id,
+        customerName: o.customerName,
+        city: o.city,
+        status: o.status,
+        total: o.total,
+        subtotal: o.subtotal,
+        discountAmount: o.discountAmount,
+        deliveryCharge: o.deliveryCharge,
+        paymentMethod: o.paymentMethod,
+        items: o.items,
+        createdAt: o.createdAt,
+        updatedAt: o.updatedAt,
+      }));
+    res.json({ orders: matched });
+  });
+
+  // 4. Admin Auth Routes (Username + Password, editable live inside Admin Panel)
+  app.get('/api/admin/status', (_req, res) => {
+    res.json({
+      configured: true,
+      source: 'credentials',
+    });
+  });
+
+  app.post('/api/admin/login', standardJson, (req, res) => {
+    const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    const password =
+      typeof req.body?.password === 'string'
+        ? req.body.password.trim()
+        : typeof req.body?.passcode === 'string'
+          ? req.body.passcode.trim()
+          : '';
+
+    if (!password) {
+      res.status(400).json({ error: 'PLEASE ENTER YOUR USERNAME AND PASSWORD.' });
+      return;
+    }
+
+    const userMatches = username
+      ? safeCompareStrings(username.toLowerCase(), adminAuthRecord.username.toLowerCase())
+      : false;
+    const passMatches = verifyPasscodeHash(password, adminAuthRecord.passwordHash);
+
+    if (!userMatches || !passMatches) {
+      res.status(401).json({ error: 'INVALID USERNAME OR PASSWORD. PLEASE TRY AGAIN.' });
+      return;
+    }
+    const token = createSessionToken();
+    res.json({ ok: true, token, username: adminAuthRecord.username });
+  });
+
+  app.get('/api/admin/me', requireAdminAuth, (_req, res) => {
+    res.json({ ok: true, username: adminAuthRecord.username });
+  });
+
+  app.post('/api/admin/credentials', requireAdminAuth, standardJson, (req, res) => {
+    const currentPassword =
+      typeof req.body?.currentPassword === 'string' ? req.body.currentPassword.trim() : '';
+    const newUsername =
+      typeof req.body?.newUsername === 'string' ? req.body.newUsername.trim() : '';
+    const newPassword =
+      typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+
+    if (!currentPassword || !verifyPasscodeHash(currentPassword, adminAuthRecord.passwordHash)) {
+      res.status(401).json({ error: 'CURRENT PASSWORD IS INCORRECT.' });
+      return;
+    }
+    if (newUsername && (newUsername.length < 3 || newUsername.length > 48)) {
+      res.status(400).json({ error: 'USERNAME MUST BE 3 TO 48 CHARACTERS.' });
+      return;
+    }
+    if (newPassword && (newPassword.length < 3 || newPassword.length > 128)) {
+      res.status(400).json({ error: 'NEW PASSWORD MUST BE AT LEAST 3 CHARACTERS.' });
+      return;
+    }
+    if (!newUsername && !newPassword) {
+      res.status(400).json({ error: 'ENTER A NEW USERNAME OR PASSWORD TO UPDATE.' });
+      return;
+    }
+
+    adminAuthRecord = {
+      username: newUsername || adminAuthRecord.username,
+      passwordHash: newPassword ? hashPasscode(newPassword) : adminAuthRecord.passwordHash,
+      updatedAt: new Date().toISOString(),
+    };
+    persistAdminAuth(adminAuthRecord);
+    res.json({ ok: true, username: adminAuthRecord.username });
+  });
+
+  app.post('/api/admin/settings', requireAdminAuth, standardJson, (req, res) => {
+    const raw = req.body?.settings;
+    if (!raw || typeof raw !== 'object') {
+      res.status(400).json({ error: 'INVALID SETTINGS PAYLOAD.' });
+      return;
+    }
+    storeDB.settings = raw as Record<string, unknown>;
+    persistStoreDB();
+    res.json({ ok: true, settings: storeDB.settings });
+  });
+
+  // Landing page visitor / order / exit tracking (supports sendBeacon text/plain)
+  app.post(
+    '/api/tracking/event',
+    express.text({ type: 'text/plain', limit: '4kb' }),
+    standardJson,
+    (req, res) => {
+      let body: Record<string, unknown> = {};
+      if (typeof req.body === 'string') {
+        try {
+          body = JSON.parse(req.body) as Record<string, unknown>;
+        } catch {
+          body = {};
+        }
+      } else if (req.body && typeof req.body === 'object') {
+        body = req.body as Record<string, unknown>;
+      }
+
+      const slug = typeof body.slug === 'string' ? body.slug.trim().slice(0, 120) : '';
+      const headline = typeof body.headline === 'string' ? body.headline.trim().slice(0, 200) : slug;
+      const type = body.type;
+      if (!slug || (type !== 'visit' && type !== 'order' && type !== 'exit')) {
+        res.status(400).json({ error: 'INVALID TRACKING EVENT.' });
+        return;
+      }
+
+      if (!storeDB.tracking) {
+        storeDB.tracking = { perPage: {}, recentEvents: [] };
+      }
+
+      const now = new Date().toISOString();
+      const existing: StoredTrackingStat = storeDB.tracking.perPage[slug] || {
+        slug,
+        headline,
+        visits: 0,
+        orders: 0,
+        exits: 0,
+        revenue: 0,
+        lastActivity: now,
+      };
+      if (headline) existing.headline = headline;
+      const amount = type === 'order' ? Math.max(0, Number(body.amount) || 0) : 0;
+
+      if (type === 'visit') existing.visits += 1;
+      if (type === 'order') {
+        existing.orders += 1;
+        existing.revenue += amount;
+      }
+      if (type === 'exit') existing.exits += 1;
+      existing.lastActivity = now;
+
+      storeDB.tracking.perPage[slug] = existing;
+      storeDB.tracking.recentEvents.unshift({
+        id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        slug,
+        headline: existing.headline,
+        type,
+        amount: type === 'order' ? amount : undefined,
+        createdAt: now,
+      });
+      storeDB.tracking.recentEvents = storeDB.tracking.recentEvents.slice(0, 100);
+      persistStoreDB();
+      res.json({ ok: true });
+    }
+  );
+
+  app.get('/api/admin/tracking', requireAdminAuth, (_req, res) => {
+    res.json({ tracking: storeDB.tracking || { perPage: {}, recentEvents: [] } });
+  });
+
+  app.post('/api/admin/tracking/reset', requireAdminAuth, (_req, res) => {
+    storeDB.tracking = { perPage: {}, recentEvents: [] };
+    persistStoreDB();
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/verify', requireAdminAuth, (_req, res) => {
+    res.json({ ok: true, username: adminAuthRecord.username });
+  });
+
+  app.post('/api/admin/logout', (req, res) => {
+    const token = extractBearerToken(req);
+    if (token) {
+      activeSessions.delete(token);
+    }
+    res.json({ ok: true });
+  });
+
+  // 5. Admin Protected Orders / Landing Pages / Products Sync Routes
+  app.get('/api/admin/orders', requireAdminAuth, (_req, res) => {
+    res.json({ orders: storeDB.orders });
+  });
+
+  app.put('/api/admin/orders/:id', requireAdminAuth, standardJson, (req, res) => {
+    const orderId = String(req.params.id || '').trim();
+    const idx = storeDB.orders.findIndex((o) => o.id === orderId);
+    if (idx < 0) {
+      res.status(404).json({ error: 'ORDER NOT FOUND.' });
+      return;
+    }
+    const current = storeDB.orders[idx];
+    const patch = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const nextStatus = VALID_STATUSES.has(patch.status as OrderStatus)
+      ? (patch.status as OrderStatus)
+      : current.status;
+    const deliveryCharge = Number.isFinite(Number(patch.deliveryCharge))
+      ? Math.max(0, Number(patch.deliveryCharge))
+      : current.deliveryCharge;
+    const discountAmount = Number.isFinite(Number(patch.discountAmount))
+      ? Math.max(0, Number(patch.discountAmount))
+      : current.discountAmount;
+    const total = Number.isFinite(Number(patch.total))
+      ? Math.max(0, Number(patch.total))
+      : Math.max(0, current.subtotal - discountAmount + deliveryCharge);
+
+    const updated: StoredOrder = {
+      ...current,
+      customerName: typeof patch.customerName === 'string' && patch.customerName.trim()
+        ? patch.customerName.trim().slice(0, 140)
+        : current.customerName,
+      customerPhone: typeof patch.customerPhone === 'string' && patch.customerPhone.trim()
+        ? patch.customerPhone.trim().slice(0, 40)
+        : current.customerPhone,
+      city: typeof patch.city === 'string' ? patch.city.trim().slice(0, 80) : current.city,
+      address: typeof patch.address === 'string' ? patch.address.trim().slice(0, 400) : current.address,
+      note: typeof patch.note === 'string' ? patch.note.trim().slice(0, 500) : current.note,
+      deliveryCharge,
+      discountAmount,
+      total,
+      status: nextStatus,
+      updatedAt: new Date().toISOString(),
+    };
+    storeDB.orders[idx] = updated;
+    persistStoreDB();
+    res.json({ ok: true, order: updated });
+  });
+
+  app.delete('/api/admin/orders/:id', requireAdminAuth, (req, res) => {
+    const orderId = String(req.params.id || '').trim();
+    storeDB.orders = storeDB.orders.filter((o) => o.id !== orderId);
+    persistStoreDB();
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/orders/bulk', requireAdminAuth, standardJson, (req, res) => {
+    const ids = Array.isArray(req.body?.ids)
+      ? req.body.ids.map((x: unknown) => String(x)).slice(0, 500)
+      : [];
+    const action = typeof req.body?.action === 'string' ? req.body.action : '';
+    const idSet = new Set(ids);
+    if (idSet.size === 0) {
+      res.status(400).json({ error: 'NO ORDERS SELECTED.' });
+      return;
+    }
+    if (action === 'delete') {
+      storeDB.orders = storeDB.orders.filter((o) => !idSet.has(o.id));
+    } else if (action === 'status' && VALID_STATUSES.has(req.body?.status as OrderStatus)) {
+      const nextStatus = req.body.status as OrderStatus;
+      const now = new Date().toISOString();
+      storeDB.orders = storeDB.orders.map((o) =>
+        idSet.has(o.id) ? { ...o, status: nextStatus, updatedAt: now } : o
+      );
+    } else {
+      res.status(400).json({ error: 'INVALID BULK ACTION.' });
+      return;
+    }
+    persistStoreDB();
+    res.json({ ok: true, orders: storeDB.orders });
+  });
+
+  app.post('/api/admin/landing-pages', requireAdminAuth, largeJson, (req, res) => {
+    const rawList: unknown[] | null = Array.isArray(req.body?.landingPages)
+      ? (req.body.landingPages as unknown[])
+      : null;
+    if (!rawList) {
+      res.status(400).json({ error: 'INVALID LANDING PAGES PAYLOAD.' });
+      return;
+    }
+    storeDB.landingPages = rawList
+      .map(sanitizeLandingPage)
+      .filter((x: StoredLandingPage | null): x is StoredLandingPage => x !== null);
+    persistStoreDB();
+    res.json({ ok: true, count: storeDB.landingPages.length });
+  });
+
+  app.post('/api/admin/products', requireAdminAuth, largeJson, (req, res) => {
+    const rawList: unknown[] | null = Array.isArray(req.body?.products)
+      ? (req.body.products as unknown[])
+      : null;
+    if (!rawList) {
+      res.status(400).json({ error: 'INVALID PRODUCTS PAYLOAD.' });
+      return;
+    }
+    storeDB.products = rawList
+      .filter(
+        (item: unknown): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === 'object'
+      )
+      .map((item: Record<string, unknown>) => ({
+        ...item,
+        image: isSafeImageSrc(item.image),
+      }));
+    persistStoreDB();
+    res.json({ ok: true, count: storeDB.products.length });
+  });
+
+  // Fast O(1)-payload single product upsert/delete for massive catalogs
+  app.post('/api/admin/products/upsert', requireAdminAuth, standardJson, (req, res) => {
+    const raw = req.body?.product as Record<string, unknown> | undefined;
+    if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id.trim()) {
+      res.status(400).json({ error: 'INVALID PRODUCT PAYLOAD.' });
+      return;
+    }
+    const clean: Record<string, unknown> = {
+      ...raw,
+      id: raw.id.trim(),
+      image: isSafeImageSrc(raw.image),
+    };
+    const idx = storeDB.products.findIndex((p) => String(p.id) === String(clean.id));
+    if (idx >= 0) {
+      storeDB.products[idx] = clean;
+    } else {
+      storeDB.products.unshift(clean);
+    }
+    persistStoreDB();
+    res.json({ ok: true, count: storeDB.products.length });
+  });
+
+  app.delete('/api/admin/products/:id', requireAdminAuth, (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ error: 'MISSING PRODUCT ID.' });
+      return;
+    }
+    storeDB.products = storeDB.products.filter((p) => String(p.id) !== id);
+    persistStoreDB();
+    res.json({ ok: true, count: storeDB.products.length });
+  });
+
+  // 6. AI Smart Search
+  app.post('/api/ai-search', standardJson, async (req, res) => {
+    const query = typeof req.body?.query === 'string' ? req.body.query.trim().slice(0, 300) : '';
+    if (!query) {
+      res.status(400).json({ error: 'PLEASE ENTER A SEARCH QUERY.' });
+      return;
+    }
+    const catalog = sanitizeCatalog(req.body?.catalog);
+    if (catalog.length === 0) {
+      res.json({ productIds: [], summary: 'NO PRODUCTS FOUND IN CATALOG.' });
+      return;
+    }
+
+    try {
+      const ai = getGeminiClient();
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction:
+          'You are the smart search engine for "BANGLAR TAAT", a Bangladeshi artisan e-commerce store. Given a customer query and the product catalog JSON, pick the most relevant product IDs ordered by best match. Always write a short, helpful 1-sentence summary in English.',
+        input: JSON.stringify({ query, catalog }),
+        generation_config: { thinking_level: 'low' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              productIds: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Matching product IDs ordered by relevance.',
+              },
+              summary: {
+                type: 'string',
+                description: 'Brief 1-sentence summary in English.',
+              },
+            },
+            required: ['productIds', 'summary'],
+          },
+        },
+      });
+
+      const rawText = interaction.output_text?.trim() || '{}';
+      const parsed = JSON.parse(rawText) as { productIds?: string[]; summary?: string };
+      const validIds = new Set(catalog.map((c) => c.id));
+      const matchedIds = Array.isArray(parsed.productIds)
+        ? parsed.productIds.filter((id) => typeof id === 'string' && validIds.has(id))
+        : [];
+      res.json({
+        productIds: matchedIds,
+        summary:
+          typeof parsed.summary === 'string'
+            ? parsed.summary
+            : 'SHOWING BEST MATCHING PRODUCTS FOR YOUR SEARCH.',
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 7. AI Shopping Assistant Chat (Understands Bangla, English & Banglish; always replies in Bengali)
+  app.post('/api/ai-chat', standardJson, async (req, res) => {
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 800) : '';
+    if (!message) {
+      res.status(400).json({ error: 'অনুগ্রহ করে আপনার প্রশ্নটি লিখুন।' });
+      return;
+    }
+
+    const catalog = sanitizeCatalog(req.body?.catalog);
+    const storeInfo = req.body?.storeInfo && typeof req.body.storeInfo === 'object' ? (req.body.storeInfo as Record<string, unknown>) : {};
+    const storeName = typeof storeInfo.siteName === 'string' && storeInfo.siteName.trim() ? storeInfo.siteName.trim() : 'SS SMART DELIVERY';
+    const historyRaw = Array.isArray(req.body?.history) ? req.body.history.slice(-8) : [];
+    const safeHistory: Array<{ role: 'user' | 'assistant'; content: string }> = historyRaw
+      .filter(
+        (m: unknown): m is { role: 'user' | 'assistant'; content: string } =>
+          Boolean(m) &&
+          typeof m === 'object' &&
+          (((m as Record<string, unknown>).role === 'user') ||
+            (m as Record<string, unknown>).role === 'assistant') &&
+          typeof (m as Record<string, unknown>).content === 'string'
+      )
+      .map((m: { role: 'user' | 'assistant'; content: string }) => ({
+        role: m.role,
+        content: m.content.slice(0, 600),
+      }));
+
+    try {
+      const ai = getGeminiClient();
+      const contextSummary = JSON.stringify({ storeInfo, products: catalog });
+      const transcript = safeHistory
+        .map((m: { role: 'user' | 'assistant'; content: string }) => `${m.role === 'user' ? 'CUSTOMER' : 'SUPPORT'}: ${m.content}`)
+        .join('\n');
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        store: false,
+        system_instruction: `আপনি "${storeName}"-এর দ্রুত ও বিনয়ী কাস্টমার সাপোর্ট। বাংলা, English ও Banglish সব বুঝবেন, কিন্তু সবসময় সংক্ষেপে (১–৩ বাক্যে) স্পষ্ট বাংলায় উত্তর দেবেন। শুধু প্রদত্ত তথ্য ব্যবহার করবেন—দাম বা পণ্য বানাবেন না।\n${JSON.stringify({ storeInfo, products: catalog.slice(0, 35) })}`,
+        input: transcript ? `${transcript}\nCUSTOMER: ${message}` : message,
+        generation_config: {
+          thinking_level: 'minimal',
+          max_output_tokens: 220,
+        },
+      });
+
+      const reply = interaction.output_text?.trim();
+      if (!reply) {
+        res.status(502).json({ error: 'এই মুহূর্তে উত্তর তৈরি করা যায়নি। আবার চেষ্টা করুন।' });
+        return;
+      }
+      res.json({ reply });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 8. AI Vendor Product Description Writer (Admin protected)
+  app.post('/api/ai-vendor-describe', requireAdminAuth, standardJson, async (req, res) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 140) : '';
+    const category = typeof req.body?.category === 'string' ? req.body.category.trim().slice(0, 80) : '';
+    const material = typeof req.body?.material === 'string' ? req.body.material.trim().slice(0, 140) : '';
+    const price = Number(req.body?.price) || 0;
+
+    if (!name) {
+      res.status(400).json({ error: 'PLEASE ENTER A PRODUCT NAME.' });
+      return;
+    }
+
+    try {
+      const ai = getGeminiClient();
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction:
+          'You are a senior e-commerce copywriter for a heritage Bangladeshi handloom and craft boutique called "BANGLAR TAAT". Generate refined, authentic, conversion-ready product copy in English in JSON format. Write a compelling English product description (2–3 sentences) in descriptionBn, a short English subtitle/description (1–2 sentences) in descriptionEn, concise English care instructions, and 4 concise search tags.',
+        input: JSON.stringify({ name, category, material, priceBDT: price }),
+        generation_config: { thinking_level: 'low' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              descriptionBn: { type: 'string' },
+              descriptionEn: { type: 'string' },
+              careInstructions: { type: 'string' },
+              tags: { type: 'array', items: { type: 'string' } },
+            },
+            required: ['descriptionBn', 'descriptionEn', 'careInstructions', 'tags'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
+      res.json(parsed);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Mount Vite middleware in dev or serve built assets in production
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      const indexFile = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('Build output not found. Run npm run build first.');
+      }
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`SS SMART DELIVERY server running at http://localhost:${PORT}`);
+  });
+}
+
+createServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

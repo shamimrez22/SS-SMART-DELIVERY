@@ -1,0 +1,205 @@
+import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, ShieldCheck, Truck } from 'lucide-react';
+import type { HeroSlide } from '../../types';
+import { resolveBannerGradientCss } from '../../utils/bannerPresets';
+import { SafeImage } from '../common/SafeImage';
+
+interface HeroSectionProps {
+  slides: HeroSlide[];
+  onExplore: (category?: string) => void;
+}
+
+export function HeroSection({ slides, onExplore }: HeroSectionProps) {
+  const [current, setCurrent] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const safeSlides = slides.length > 0 ? slides : [];
+
+  useEffect(() => {
+    if (safeSlides.length <= 1 || paused) return;
+    const timer = setInterval(() => {
+      setCurrent((prev) => (prev + 1) % safeSlides.length);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [safeSlides.length, paused]);
+
+  useEffect(() => {
+    if (current >= safeSlides.length && safeSlides.length > 0) {
+      setCurrent(0);
+    }
+  }, [safeSlides.length, current]);
+
+  if (safeSlides.length === 0) return null;
+
+  const goPrev = () => {
+    setCurrent((prev) => (prev - 1 + safeSlides.length) % safeSlides.length);
+  };
+
+  const goNext = () => {
+    setCurrent((prev) => (prev + 1) % safeSlides.length);
+  };
+
+  return (
+    <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-2.5 sm:pt-3.5 pb-1.5 sm:pb-2.5">
+      <div
+        className="group relative w-full rounded-sm overflow-hidden shadow-sm border border-orange-300/60"
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+      >
+        {/* Horizontal sliding carousel track — sleek compact height, full edge-to-edge width */}
+        <div
+          className="flex transition-transform duration-700 ease-in-out will-change-transform w-full h-[155px] sm:h-[240px] md:h-[300px] lg:h-[375px] xl:h-[405px]"
+          style={{
+            transform: `translateX(-${current * 100}%)`,
+          }}
+        >
+          {safeSlides.map((slide, idx) => {
+            if (slide.fullBanner) {
+              return (
+                <button
+                  key={slide.id}
+                  type="button"
+                  onClick={() => onExplore(slide.ctaCategory)}
+                  aria-label={slide.title || `Banner slide ${idx + 1}`}
+                  className="relative w-full h-full shrink-0 bg-[#0B1E40] overflow-hidden cursor-pointer block focus:outline-none"
+                >
+                  <SafeImage
+                    src={slide.image}
+                    alt={slide.title || `Banner slide ${idx + 1}`}
+                    className="w-full h-full block object-fill"
+                  />
+                </button>
+              );
+            }
+
+            const partnerSlide = safeSlides[(idx + 1) % safeSlides.length];
+            const bannerBg = resolveBannerGradientCss(slide.gradient, idx);
+            return (
+              <div
+                key={slide.id}
+                style={{ background: bannerBg }}
+                className="relative w-full h-full shrink-0 flex items-center overflow-hidden"
+              >
+                {/* Decorative warm sunburst glow */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-[radial-gradient(circle_at_72%_48%,rgba(255,244,180,0.52),transparent_56%)] pointer-events-none"
+                />
+
+                <div className="relative z-10 w-full grid grid-cols-12 items-center gap-2 sm:gap-5 lg:gap-6 px-3 sm:px-8 md:px-10 lg:px-14 py-2 sm:py-4 md:py-5 lg:py-7">
+                  {/* Left Promotional Copy */}
+                  <div className="col-span-7 flex flex-col items-start text-left space-y-1 sm:space-y-1.5 lg:space-y-2.5 min-w-0">
+                    {slide.kicker && (
+                      <span className="inline-block px-1.5 sm:px-2.5 lg:px-3 py-[2px] sm:py-1 rounded-xs sm:rounded-sm bg-black/25 text-[#FFF8DC] max-sm:text-[6px] sm:text-[10px] lg:text-xs font-extrabold tracking-wider leading-tight">
+                        {slide.kicker}
+                      </span>
+                    )}
+
+                    <h1 className="max-sm:text-[11px] sm:text-xl md:text-2xl lg:text-[2.15rem] font-black text-[#FFFDF5] leading-[1.08] lg:leading-[1.12] drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)] max-w-2xl line-clamp-2">
+                      {slide.title}
+                    </h1>
+
+                    {slide.subtitle && (
+                      <p className="max-sm:text-[7px] sm:text-[11px] lg:text-sm font-bold text-white/90 max-w-xl leading-snug lg:leading-relaxed drop-shadow-xs line-clamp-1 sm:line-clamp-2">
+                        {slide.subtitle}
+                      </p>
+                    )}
+
+                    {/* Highlight Chips */}
+                    <div className="flex flex-wrap items-center gap-1 sm:gap-2 lg:gap-2.5 pt-0.5">
+                      <div className="inline-flex items-center gap-0.5 sm:gap-1.5 lg:gap-2 bg-[#FFF8EB] text-[#9E1418] px-1.5 sm:px-2.5 lg:px-3 py-[2px] sm:py-1 lg:py-1 rounded sm:rounded-lg shadow-sm lg:shadow-md border border-yellow-300 font-extrabold max-sm:text-[6px] sm:text-[9.5px] lg:text-xs whitespace-nowrap leading-tight">
+                        <ShieldCheck className="w-2 h-2 sm:w-3 sm:h-3 lg:w-3.5 lg:h-3.5 shrink-0 text-[#D90429]" />
+                        <span>CASH ON DELIVERY</span>
+                      </div>
+                      <div className="inline-flex items-center gap-0.5 sm:gap-1.5 lg:gap-2 bg-[#FFF8EB] text-[#9E1418] px-1.5 sm:px-2.5 lg:px-3 py-[2px] sm:py-1 lg:py-1 rounded sm:rounded-lg shadow-sm lg:shadow-md border border-yellow-300 font-extrabold max-sm:text-[6px] sm:text-[9.5px] lg:text-xs whitespace-nowrap leading-tight">
+                        <Truck className="w-2 h-2 sm:w-3 sm:h-3 lg:w-3.5 lg:h-3.5 shrink-0 text-[#D90429]" />
+                        <span>FREE NATIONWIDE DELIVERY</span>
+                      </div>
+                    </div>
+
+                    <div className="pt-0.5 sm:pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onExplore(slide.ctaCategory)}
+                        className="inline-flex items-center gap-1 sm:gap-2 px-2.5 sm:px-5 lg:px-6 py-1 sm:py-1.5 lg:py-2 rounded-full bg-gradient-to-b from-[#FF5500] to-[#C81D25] text-white font-extrabold max-sm:text-[7.5px] sm:text-xs lg:text-sm border sm:border-2 border-[#FFD700] shadow-md lg:shadow-lg hover:scale-[1.03] active:scale-[0.99] transition-transform cursor-pointer leading-none"
+                      >
+                        <span>{slide.ctaLabel || 'ORDER NOW'}</span>
+                        <span className="w-2.5 h-2.5 sm:w-4 sm:h-4 lg:w-5 lg:h-5 rounded-full bg-[#FFD700] text-[#9E1418] flex items-center justify-center shrink-0">
+                          <ChevronRight className="w-2 h-2 sm:w-3 sm:h-3 lg:w-3.5 lg:h-3.5" strokeWidth={3} />
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Right Product Showcase Collage (Visible on Mobile, Tablet & PC) */}
+                  <div className="col-span-5 flex items-center sm:items-end justify-end relative h-[112px] sm:h-[185px] md:h-[235px] lg:h-[290px] xl:h-[310px]">
+                    {partnerSlide && safeSlides.length > 1 && (
+                      <div className="w-[54px] h-[54px] sm:w-28 sm:h-28 md:w-36 md:h-36 lg:w-44 lg:h-44 xl:w-48 xl:h-48 rounded sm:rounded-lg overflow-hidden border sm:border-2 border-yellow-200/80 shadow-md lg:shadow-xl bg-white p-1 rotate-[-6deg] translate-x-2.5 translate-y-1 sm:translate-x-4 md:translate-x-5 lg:translate-x-6 lg:translate-y-2 shrink-0 flex items-center justify-center">
+                        <SafeImage
+                          src={partnerSlide.image}
+                          alt={partnerSlide.title}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                    )}
+                    <div className="w-[80px] h-[80px] sm:w-36 sm:h-36 md:w-48 md:h-48 lg:w-56 lg:h-56 xl:w-64 xl:h-64 rounded-md sm:rounded-xl overflow-hidden border-2 sm:border-[3px] lg:border-4 border-[#FFE8A3] shadow-lg lg:shadow-2xl bg-white p-1 sm:p-1.5 z-10 shrink-0 flex items-center justify-center">
+                      <SafeImage
+                        src={slide.image}
+                        alt={slide.title}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Left / Right Slide Controls */}
+        {safeSlides.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={goPrev}
+              aria-label="Previous slide"
+              className="absolute left-1 sm:left-2.5 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-9 sm:h-9 rounded-full bg-black/35 hover:bg-black/60 text-white border border-white/40 flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={goNext}
+              aria-label="Next slide"
+              className="absolute right-1 sm:right-2.5 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-9 sm:h-9 rounded-full bg-black/35 hover:bg-black/60 text-white border border-white/40 flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+            >
+              <ChevronRight className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+            </button>
+
+            {/* Bottom Center Pagination Dots */}
+            <div
+              className="absolute bottom-1.5 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 sm:gap-2"
+              role="tablist"
+              aria-label="Banner slides"
+            >
+              {safeSlides.map((slide, idx) => (
+                <button
+                  key={slide.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={idx === current}
+                  aria-label={`Slide ${idx + 1}`}
+                  onClick={() => setCurrent(idx)}
+                  className={`h-1.5 sm:h-2.5 rounded-full transition-all border border-white/80 cursor-pointer ${
+                    idx === current
+                      ? 'w-4 sm:w-7 bg-[#F26522] shadow'
+                      : 'w-1.5 sm:w-2.5 bg-white/85 hover:bg-white'
+                  }`}
+                />
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

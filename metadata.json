@@ -1,0 +1,6 @@
+{
+  "name": "বাংলার তাঁত — Banglar Taat",
+  "description": "বাংলাদেশের ঐতিহ্যবাহী তাঁত, জামদানি, নকশী কাঁথা, পিতল ও মৃৎশিল্পের আধুনিক অনলাইন স্টোর ও অ্যাডমিন ম্যানেজমেন্ট প্যানেল।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

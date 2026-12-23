@@ -1,0 +1,2849 @@
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  Activity,
+  Camera,
+  Check,
+  Copy,
+  DollarSign,
+  Download,
+  ExternalLink,
+  FolderKanban,
+  Gauge,
+  Image as ImageIcon,
+  Layers,
+  Link2,
+  Lock,
+  LogOut,
+  Megaphone,
+  Menu,
+  Package,
+  Palette,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  ShoppingBag,
+  Sliders,
+  Tag,
+  Trash2,
+  Upload,
+  Wand2,
+  X,
+} from 'lucide-react';
+import { STORE_IMAGES } from '../../data/mockData';
+import type {
+  Category,
+  CouponDefinition,
+  LandingPageConfig,
+  Order,
+  Product,
+  SiteSettings,
+  SpecialOfferSettings,
+  StoreGridColumns,
+} from '../../types';
+import { exportFullStoreBackup, restoreFullStoreBackup } from '../../utils/backupManager';
+import { getCategories, saveCategories } from '../../utils/categoryManager';
+import { saveCoupons } from '../../utils/couponsManager';
+import { formatBDT } from '../../utils/formatters';
+import { optimizeImageFile } from '../../utils/imageOptimizer';
+import {
+  ensureUniqueLandingSlug,
+  pushLandingPagesToServer,
+  saveLandingPages,
+} from '../../utils/landingPagesManager';
+import { syncAdminOrdersFromServer } from '../../utils/ordersManager';
+import {
+  deleteProductOnServer,
+  pushProductsToServer,
+  saveProducts,
+  upsertProductOnServer,
+} from '../../utils/productsManager';
+import { getLandingPageUrl, slugifyText } from '../../utils/scaledStore';
+import { getSiteSettings, resetSiteSettings, saveSiteSettings } from '../../utils/siteSettings';
+import { getSpecialOffers, saveSpecialOffers } from '../../utils/specialOfferManager';
+import { AnnouncementNoticeBar } from '../common/AnnouncementNoticeBar';
+import { BrandLogo } from '../common/BrandLogo';
+import { PaginationBar } from '../common/PaginationBar';
+import { SafeImage } from '../common/SafeImage';
+import { AdminOverviewPanel } from './AdminOverviewPanel';
+import { OrdersManagementView } from './OrdersManagementView';
+import { SliderGalleryManager } from './SliderGalleryManager';
+import { TrackingDashboardView } from './TrackingDashboardView';
+import { WpMetaBox } from './WpMetaBox';
+
+interface VendorDashboardModalProps {
+  authToken: string;
+  adminUsername: string;
+  onAdminUsernameChange: (username: string) => void;
+  orders: Order[];
+  products: Product[];
+  categories: Category[];
+  coupons: CouponDefinition[];
+  landingPages: LandingPageConfig[];
+  settings: SiteSettings;
+  offers: SpecialOfferSettings;
+  onClose: () => void;
+  onLogout: () => void;
+  onOpenInvoice: (order: Order) => void;
+  onPreviewLandingPage: (pageId: string) => void;
+}
+
+type AdminSection =
+  | 'overview'
+  | 'monetize'
+  | 'categories'
+  | 'sliders'
+  | 'theme'
+  | 'verify'
+  | 'products'
+  | 'orders'
+  | 'landing'
+  | 'tracking';
+
+const THEME_SWATCHES = [
+  { name: 'Marketplace Orange', hex: '#F26522' },
+  { name: 'Bengal Maroon', hex: '#8B1E2D' },
+  { name: 'Emerald Teal', hex: '#007562' },
+  { name: 'Midnight Navy', hex: '#0B1E40' },
+];
+
+export function VendorDashboardModal({
+  authToken,
+  adminUsername,
+  onAdminUsernameChange,
+  orders,
+  products,
+  categories,
+  coupons,
+  landingPages,
+  settings,
+  offers,
+  onClose,
+  onLogout,
+  onOpenInvoice,
+  onPreviewLandingPage,
+}: VendorDashboardModalProps) {
+  const [section, setSection] = useState<AdminSection>('orders');
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [toast, setToast] = useState('');
+  const [prodSearch, setProdSearch] = useState('');
+  const [prodPage, setProdPage] = useState(1);
+  const [lpSearch, setLpSearch] = useState('');
+  const [lpPage, setLpPage] = useState(1);
+  const [copiedLpId, setCopiedLpId] = useState<string | null>(null);
+
+  const [settingsDraft, setSettingsDraft] = useState<SiteSettings>(settings);
+  const [categoriesDraft, setCategoriesDraft] = useState<Category[]>(categories);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [offersDraft, setOffersDraft] = useState<SpecialOfferSettings>(offers);
+
+  // Admin Login Credentials update form state
+  const [credCurrentPassword, setCredCurrentPassword] = useState('');
+  const [credNewUsername, setCredNewUsername] = useState(adminUsername);
+  const [credNewPassword, setCredNewPassword] = useState('');
+  const [credSaving, setCredSaving] = useState(false);
+  const [credMessage, setCredMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const handleUpdateCredentials = async (e: FormEvent) => {
+    e.preventDefault();
+    setCredMessage(null);
+    if (!credCurrentPassword.trim()) {
+      setCredMessage({ type: 'err', text: 'বর্তমান পাসওয়ার্ড লিখুন।' });
+      return;
+    }
+    setCredSaving(true);
+    try {
+      const res = await fetch('/api/admin/credentials', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          currentPassword: credCurrentPassword.trim(),
+          newUsername: credNewUsername.trim(),
+          newPassword: credNewPassword.trim(),
+        }),
+      });
+      const data = (await res.json()) as { username?: string; error?: string };
+      if (!res.ok) throw new Error(data.error || 'Could not update credentials.');
+      if (data.username) {
+        onAdminUsernameChange(data.username);
+        setCredNewUsername(data.username);
+      }
+      setCredCurrentPassword('');
+      setCredNewPassword('');
+      setCredMessage({ type: 'ok', text: 'ইউজারনেম ও পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!' });
+      showToast('Admin login credentials updated!');
+    } catch (err) {
+      setCredMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Update failed.',
+      });
+    } finally {
+      setCredSaving(false);
+    }
+  };
+
+  // Auto-refresh Admin Panel every 2 minutes (120s) without logging out or clearing forms
+  const AUTO_REFRESH_INTERVAL_SEC = 120;
+  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true);
+  const [autoRefreshLeft, setAutoRefreshLeft] = useState(AUTO_REFRESH_INTERVAL_SEC);
+  const [isRefreshingAdmin, setIsRefreshingAdmin] = useState(false);
+
+  const runAdminLiveRefresh = async (silent = true) => {
+    if (!authToken) return;
+    setIsRefreshingAdmin(true);
+    try {
+      await syncAdminOrdersFromServer(authToken);
+      window.dispatchEvent(new CustomEvent('bt-admin-auto-refresh'));
+      if (!silent) showToast('Admin data refreshed live!');
+    } finally {
+      setIsRefreshingAdmin(false);
+      setAutoRefreshLeft(AUTO_REFRESH_INTERVAL_SEC);
+    }
+  };
+
+  // Publish local funnels/products to server & pull latest customer orders when admin logs in
+  useEffect(() => {
+    if (!authToken) return;
+    void syncAdminOrdersFromServer(authToken);
+    if (landingPages.length > 0) void pushLandingPagesToServer(landingPages, authToken);
+    if (products.length > 0) void pushProductsToServer(products, authToken);
+    // Run once per admin login token
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken]);
+
+  useEffect(() => {
+    if (!authToken || !autoRefreshEnabled) return;
+    const interval = window.setInterval(() => {
+      setAutoRefreshLeft((prev) => {
+        if (prev <= 1) {
+          void runAdminLiveRefresh(true);
+          return AUTO_REFRESH_INTERVAL_SEC;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken, autoRefreshEnabled]);
+
+  // Coupon creator draft
+  const [couponDraft, setCouponDraft] = useState<CouponDefinition>({
+    code: '',
+    label: '',
+    type: 'percent',
+    value: 10,
+    minOrder: 500,
+    active: true,
+  });
+
+  // Landing Page creator / editor draft
+  const [editingLpId, setEditingLpId] = useState<string | null>(null);
+  const [lpRelatedSearch, setLpRelatedSearch] = useState('');
+  const [lpDraft, setLpDraft] = useState({
+    headline: '',
+    subheadline: '',
+    slug: '',
+    productId: products[0]?.id || '',
+    mainImage: '',
+    relatedCategory: '',
+    relatedProductIds: [] as string[],
+    offerPrice: products[0]?.price || 1500,
+    regularPrice: (products[0]?.price || 1500) + 500,
+    badgeText: 'LIMITED TIME SPECIAL OFFER',
+    highlightsText: '100% AUTHENTIC PREMIUM QUALITY\nINSPECT BEFORE PAYMENT ON DELIVERY\nFAST NATIONWIDE DELIVERY',
+    ctaText: 'ORDER NOW — CASH ON DELIVERY',
+  });
+
+  const filteredLpRelatedProducts = useMemo(() => {
+    const q = lpRelatedSearch.trim().toLowerCase();
+    const base = products.filter((p) => p.id !== lpDraft.productId);
+    const matches = !q
+      ? base
+      : base.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            p.sku.toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q)
+        );
+    // Keep already-selected items visible near the top when not searching
+    if (!q && lpDraft.relatedProductIds.length > 0) {
+      const selectedSet = new Set(lpDraft.relatedProductIds);
+      return [
+        ...matches.filter((p) => selectedSet.has(p.id)),
+        ...matches.filter((p) => !selectedSet.has(p.id)),
+      ].slice(0, 80);
+    }
+    return matches.slice(0, 80);
+  }, [products, lpRelatedSearch, lpDraft.productId, lpDraft.relatedProductIds]);
+
+  const ADMIN_LIST_PAGE_SIZE = 25;
+
+  const filteredAdminProducts = useMemo(() => {
+    const q = prodSearch.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+    );
+  }, [products, prodSearch]);
+
+  const safeProdPage = Math.min(
+    prodPage,
+    Math.max(1, Math.ceil(filteredAdminProducts.length / ADMIN_LIST_PAGE_SIZE))
+  );
+  const visibleAdminProducts = useMemo(() => {
+    const start = (safeProdPage - 1) * ADMIN_LIST_PAGE_SIZE;
+    return filteredAdminProducts.slice(start, start + ADMIN_LIST_PAGE_SIZE);
+  }, [filteredAdminProducts, safeProdPage]);
+
+  const filteredLandingPages = useMemo(() => {
+    const q = lpSearch.trim().toLowerCase();
+    if (!q) return landingPages;
+    return landingPages.filter(
+      (lp) =>
+        lp.headline.toLowerCase().includes(q) ||
+        lp.slug.toLowerCase().includes(q) ||
+        lp.productId.toLowerCase().includes(q)
+    );
+  }, [landingPages, lpSearch]);
+
+  const safeLpPage = Math.min(
+    lpPage,
+    Math.max(1, Math.ceil(filteredLandingPages.length / ADMIN_LIST_PAGE_SIZE))
+  );
+  const visibleLandingPages = useMemo(() => {
+    const start = (safeLpPage - 1) * ADMIN_LIST_PAGE_SIZE;
+    return filteredLandingPages.slice(start, start + ADMIN_LIST_PAGE_SIZE);
+  }, [filteredLandingPages, safeLpPage]);
+
+  const handleCopyLpLink = async (lp: LandingPageConfig) => {
+    const url = getLandingPageUrl(lp.slug);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLpId(lp.id);
+      showToast('Landing page link copied!');
+      setTimeout(() => setCopiedLpId(null), 1600);
+    } catch {
+      showToast(url);
+    }
+  };
+
+  const handleDuplicateLandingPage = (lp: LandingPageConfig) => {
+    const uniqueSlug = ensureUniqueLandingSlug(`${lp.slug}-copy`, landingPages);
+    const cloned: LandingPageConfig = {
+      ...lp,
+      id: `lp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      slug: uniqueSlug,
+      headline: `${lp.headline} (COPY)`,
+      createdAt: new Date().toISOString(),
+    };
+    saveLandingPages([cloned, ...landingPages], authToken);
+    showToast('Landing page duplicated with new link!');
+  };
+
+  // Product editor draft (matches user's exact Define New Product Record layout)
+  const [editingProdId, setEditingProdId] = useState<string | null>(null);
+  const [prodDraft, setProdDraft] = useState({
+    sku: '',
+    name: '',
+    nameEn: '',
+    category: categories[0]?.slug || 'JAMDANI & SAREES',
+    unit: '1 PCS',
+    sellingPrice: '',
+    beforeDiscountPrice: '',
+    stock: '50',
+    material: '',
+    origin: '',
+    variantsText: '',
+    description: '',
+    descriptionEn: '',
+    careInstructions: '',
+    image: '',
+  });
+  const [aiDescLoading, setAiDescLoading] = useState(false);
+  const [aiDescError, setAiDescError] = useState('');
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 2600);
+  };
+
+  // --- Product Handlers ---
+  const resetProdForm = () => {
+    setEditingProdId(null);
+    setProdDraft({
+      sku: `SS-${Math.floor(1000 + Math.random() * 9000)}`,
+      name: '',
+      nameEn: '',
+      category: categories[0]?.slug || 'JAMDANI & SAREES',
+      unit: '1 PCS',
+      sellingPrice: '',
+      beforeDiscountPrice: '',
+      stock: '50',
+      material: '',
+      origin: '',
+      variantsText: '',
+      description: '',
+      descriptionEn: '',
+      careInstructions: '',
+      image: '',
+    });
+    setAiDescError('');
+  };
+
+  const handleEditProduct = (p: Product) => {
+    setEditingProdId(p.id);
+    const hasDiscount = Boolean(p.discountPercent && p.discountPercent > 0);
+    const finalSell = hasDiscount
+      ? Math.round(p.price * (1 - (p.discountPercent || 0) / 100))
+      : p.price;
+    setProdDraft({
+      sku: p.sku,
+      name: p.name,
+      nameEn: p.nameEn,
+      category: p.category,
+      unit: p.unit || '1 PCS',
+      sellingPrice: String(finalSell),
+      beforeDiscountPrice: hasDiscount ? String(p.price) : '',
+      stock: String(p.stock),
+      material: p.material || '',
+      origin: p.origin || '',
+      variantsText: (p.variants || []).join(', '),
+      description: p.description,
+      descriptionEn: p.descriptionEn || '',
+      careInstructions: p.careInstructions || '',
+      image: p.image,
+    });
+    setAiDescError('');
+  };
+
+  const handleProductImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const optimized = await optimizeImageFile(file, {
+        maxWidth: 720,
+        maxHeight: 720,
+        quality: 0.74,
+        fitSquare: true,
+      });
+      setProdDraft((prev) => ({ ...prev, image: optimized }));
+      setAiDescError('');
+      showToast('Image auto-fitted & compressed!');
+    } catch (err) {
+      setAiDescError(err instanceof Error ? err.message : 'Image upload failed.');
+    }
+    e.target.value = '';
+  };
+
+  const handleGenerateAiDescription = async () => {
+    if (!prodDraft.name.trim()) {
+      setAiDescError('Enter product name first.');
+      return;
+    }
+    setAiDescLoading(true);
+    setAiDescError('');
+    try {
+      const res = await fetch('/api/ai-vendor-describe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          name: prodDraft.name,
+          category: prodDraft.category,
+          material: prodDraft.material,
+          price: Number(prodDraft.sellingPrice) || 0,
+        }),
+      });
+      const data = (await res.json()) as {
+        descriptionBn?: string;
+        descriptionEn?: string;
+        careInstructions?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || 'Could not generate AI copy.');
+      setProdDraft((prev) => ({
+        ...prev,
+        description: data.descriptionBn || prev.description,
+        descriptionEn: data.descriptionEn || prev.descriptionEn,
+        careInstructions: data.careInstructions || prev.careInstructions,
+      }));
+      showToast('AI description generated.');
+    } catch (err) {
+      setAiDescError(err instanceof Error ? err.message : 'AI service error.');
+    } finally {
+      setAiDescLoading(false);
+    }
+  };
+
+  const handleSaveProduct = (e: FormEvent) => {
+    e.preventDefault();
+    if (!prodDraft.name.trim()) {
+      setAiDescError('PRODUCT NAME (পণ্যের নাম) লিখুন।');
+      return;
+    }
+    const sellingNum = Math.max(0, Number(prodDraft.sellingPrice) || 0);
+    const beforeNum = Math.max(0, Number(prodDraft.beforeDiscountPrice) || 0);
+    const hasBeforeDiscount = beforeNum > sellingNum && sellingNum > 0;
+    const computedPrice = hasBeforeDiscount ? Math.round(beforeNum) : Math.round(sellingNum);
+    const computedDiscount = hasBeforeDiscount
+      ? Math.max(1, Math.min(90, Math.round(((beforeNum - sellingNum) / beforeNum) * 100)))
+      : 0;
+    const stockNum = Math.max(0, Math.round(Number(prodDraft.stock) || 0));
+    const finalImage = prodDraft.image.trim() || STORE_IMAGES.jamdaniSaree;
+
+    const variants = prodDraft.variantsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (editingProdId) {
+      let updatedProduct: Product | null = null;
+      const nextList = products.map((p) => {
+        if (p.id !== editingProdId) return p;
+        updatedProduct = {
+          ...p,
+          sku: prodDraft.sku.trim() || p.sku,
+          name: prodDraft.name.trim(),
+          nameEn: prodDraft.nameEn.trim() || prodDraft.name.trim(),
+          category: prodDraft.category,
+          unit: prodDraft.unit.trim() || undefined,
+          price: computedPrice,
+          discountPercent: computedDiscount,
+          stock: stockNum,
+          material: prodDraft.material.trim() || undefined,
+          origin: prodDraft.origin.trim() || undefined,
+          variants: variants.length > 0 ? variants : undefined,
+          description: prodDraft.description.trim() || p.description,
+          descriptionEn: prodDraft.descriptionEn.trim() || undefined,
+          careInstructions: prodDraft.careInstructions.trim() || undefined,
+          image: finalImage,
+          gallery: [finalImage],
+        };
+        return updatedProduct;
+      });
+      saveProducts(nextList, authToken, { skipServerPush: true });
+      if (updatedProduct) void upsertProductOnServer(updatedProduct, authToken);
+      showToast('Product updated live.');
+    } else {
+      const created: Product = {
+        id: `ss-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        sku: prodDraft.sku.trim() || `SS-${Math.floor(1000 + Math.random() * 9000)}`,
+        name: prodDraft.name.trim(),
+        nameEn: prodDraft.nameEn.trim() || prodDraft.name.trim(),
+        category: prodDraft.category,
+        unit: prodDraft.unit.trim() || undefined,
+        price: computedPrice,
+        discountPercent: computedDiscount,
+        stock: stockNum,
+        material: prodDraft.material.trim() || undefined,
+        origin: prodDraft.origin.trim() || undefined,
+        variants: variants.length > 0 ? variants : undefined,
+        description: prodDraft.description.trim() || prodDraft.name.trim(),
+        descriptionEn: prodDraft.descriptionEn.trim() || undefined,
+        careInstructions: prodDraft.careInstructions.trim() || undefined,
+        image: finalImage,
+        gallery: [finalImage],
+        featured: true,
+        rating: 5,
+        reviews: [],
+        vendorId: 'v-rupgonj',
+        createdAt: new Date().toISOString(),
+      };
+      saveProducts([created, ...products], authToken, { skipServerPush: true });
+      void upsertProductOnServer(created, authToken);
+      showToast('New product published to storefront!');
+    }
+    resetProdForm();
+  };
+
+  const handleAdjustStock = (id: string, delta: number) => {
+    let updatedProduct: Product | null = null;
+    const nextList = products.map((p) => {
+      if (p.id !== id) return p;
+      updatedProduct = { ...p, stock: Math.max(0, p.stock + delta) };
+      return updatedProduct;
+    });
+    saveProducts(nextList, authToken, { skipServerPush: true });
+    if (updatedProduct) void upsertProductOnServer(updatedProduct, authToken);
+  };
+
+  // --- Categories CRUD (Name Only) ---
+  const handleAddCategory = (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    const cleanName = newCategoryName.trim().toUpperCase();
+    if (!cleanName) {
+      showToast('PLEASE ENTER A CATEGORY NAME.');
+      return;
+    }
+    const newCat: Category = {
+      id: `cat-${Date.now()}`,
+      slug: cleanName,
+      name: cleanName,
+      nameEn: cleanName,
+      subtitle: '',
+      image: STORE_IMAGES.jamdaniSaree,
+      promoBanner: '',
+      subcategories: [],
+    };
+    const next = [...categoriesDraft, newCat];
+    setCategoriesDraft(next);
+    saveCategories(next);
+    setNewCategoryName('');
+    showToast(`Category "${cleanName}" added live.`);
+  };
+
+  // --- Coupons CRUD ---
+  const handleAddCoupon = (e: FormEvent) => {
+    e.preventDefault();
+    const code = couponDraft.code.trim().toUpperCase();
+    if (!code) return;
+    const next: CouponDefinition[] = [
+      {
+        code,
+        label:
+          couponDraft.label.trim() ||
+          (couponDraft.type === 'free_shipping'
+            ? 'Free Shipping'
+            : `${couponDraft.value}% Off`),
+        type: couponDraft.type,
+        value: Math.max(0, Number(couponDraft.value) || 0),
+        minOrder: Math.max(0, Number(couponDraft.minOrder) || 0),
+        active: true,
+      },
+      ...coupons.filter((c) => c.code !== code),
+    ];
+    saveCoupons(next);
+    setCouponDraft({ code: '', label: '', type: 'percent', value: 10, minOrder: 500, active: true });
+    showToast(`Coupon ${code} created & synced live!`);
+  };
+
+  const handleToggleCoupon = (code: string) => {
+    saveCoupons(
+      coupons.map((c) => (c.code === code ? { ...c, active: c.active === false ? true : false } : c))
+    );
+  };
+
+  const handleDeleteCoupon = (code: string) => {
+    saveCoupons(coupons.filter((c) => c.code !== code));
+    showToast(`Coupon ${code} deleted.`);
+  };
+
+  // --- Landing Pages CRUD (Unlimited with Guaranteed Unique Auto Links) ---
+  const handleLpMainImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await optimizeImageFile(file, {
+        maxWidth: 900,
+        maxHeight: 900,
+        quality: 0.78,
+      });
+      setLpDraft((l) => ({ ...l, mainImage: dataUrl }));
+      showToast('Landing page main image ready — click Save/Publish!');
+    } catch {
+      showToast('Could not process image file.');
+    }
+    e.target.value = '';
+  };
+
+  const handleToggleLpRelatedProduct = (productId: string) => {
+    setLpDraft((prev) => {
+      const exists = prev.relatedProductIds.includes(productId);
+      if (exists) {
+        return {
+          ...prev,
+          relatedProductIds: prev.relatedProductIds.filter((id) => id !== productId),
+        };
+      }
+      if (prev.relatedProductIds.length >= 8) {
+        showToast('Maximum 8 related products allowed (4 + 4 grid).');
+        return prev;
+      }
+      return {
+        ...prev,
+        relatedProductIds: [...prev.relatedProductIds, productId],
+      };
+    });
+  };
+
+  const resetLpDraft = () => {
+    setEditingLpId(null);
+    setLpRelatedSearch('');
+    setLpDraft({
+      headline: '',
+      subheadline: '',
+      slug: '',
+      productId: products[0]?.id || '',
+      mainImage: '',
+      relatedCategory: '',
+      relatedProductIds: [],
+      offerPrice: products[0]?.price || 1500,
+      regularPrice: (products[0]?.price || 1500) + 500,
+      badgeText: 'LIMITED TIME SPECIAL OFFER',
+      highlightsText:
+        '100% AUTHENTIC PREMIUM QUALITY\nINSPECT BEFORE PAYMENT ON DELIVERY\nFAST NATIONWIDE DELIVERY',
+      ctaText: 'ORDER NOW — CASH ON DELIVERY',
+    });
+  };
+
+  const handleEditLandingPage = (lp: LandingPageConfig) => {
+    setEditingLpId(lp.id);
+    setLpRelatedSearch('');
+    setLpDraft({
+      headline: lp.headline,
+      subheadline: lp.subheadline,
+      slug: lp.slug,
+      productId: lp.productId,
+      mainImage: lp.mainImage || '',
+      relatedCategory: lp.relatedCategory || '',
+      relatedProductIds: Array.isArray(lp.relatedProductIds) ? lp.relatedProductIds.slice(0, 8) : [],
+      offerPrice: lp.offerPrice,
+      regularPrice: lp.regularPrice,
+      badgeText: lp.badgeText,
+      highlightsText: (lp.highlights || []).join('\n'),
+      ctaText: lp.ctaText,
+    });
+    showToast(`Editing: ${lp.headline}`);
+  };
+
+  const handleCreateLandingPage = (e: FormEvent) => {
+    e.preventDefault();
+    if (!lpDraft.headline.trim()) return;
+    const otherPages = editingLpId
+      ? landingPages.filter((x) => x.id !== editingLpId)
+      : landingPages;
+    const uniqueSlug = ensureUniqueLandingSlug(
+      lpDraft.slug.trim() || lpDraft.headline.trim(),
+      otherPages
+    );
+    const cleanRelatedIds = lpDraft.relatedProductIds
+      .filter((id) => id && id !== lpDraft.productId)
+      .slice(0, 8);
+    const highlights = lpDraft.highlightsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (editingLpId) {
+      const updatedList = landingPages.map((existing) =>
+        existing.id === editingLpId
+          ? {
+              ...existing,
+              slug: uniqueSlug,
+              headline: lpDraft.headline.trim(),
+              subheadline:
+                lpDraft.subheadline.trim() ||
+                'ORDER WITH ZERO ADVANCE PAYMENT — CASH ON DELIVERY.',
+              productId: lpDraft.productId || products[0]?.id || '',
+              mainImage: lpDraft.mainImage.trim() || undefined,
+              relatedCategory: lpDraft.relatedCategory.trim() || undefined,
+              relatedProductIds: cleanRelatedIds.length > 0 ? cleanRelatedIds : undefined,
+              offerPrice: Math.max(0, Number(lpDraft.offerPrice) || 0),
+              regularPrice: Math.max(0, Number(lpDraft.regularPrice) || 0),
+              badgeText: lpDraft.badgeText.trim() || 'SPECIAL OFFER',
+              highlights,
+              ctaText: lpDraft.ctaText.trim() || 'ORDER NOW',
+            }
+          : existing
+      );
+      saveLandingPages(updatedList, authToken);
+      resetLpDraft();
+      showToast(`Updated! Link: /?lp=${uniqueSlug}`);
+      return;
+    }
+
+    const created: LandingPageConfig = {
+      id: `lp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      slug: uniqueSlug,
+      headline: lpDraft.headline.trim(),
+      subheadline: lpDraft.subheadline.trim() || 'ORDER WITH ZERO ADVANCE PAYMENT — CASH ON DELIVERY.',
+      productId: lpDraft.productId || products[0]?.id || '',
+      mainImage: lpDraft.mainImage.trim() || undefined,
+      relatedCategory: lpDraft.relatedCategory.trim() || undefined,
+      relatedProductIds: cleanRelatedIds.length > 0 ? cleanRelatedIds : undefined,
+      offerPrice: Math.max(0, Number(lpDraft.offerPrice) || 0),
+      regularPrice: Math.max(0, Number(lpDraft.regularPrice) || 0),
+      badgeText: lpDraft.badgeText.trim() || 'SPECIAL OFFER',
+      highlights,
+      ctaText: lpDraft.ctaText.trim() || 'ORDER NOW',
+      active: true,
+      createdAt: new Date().toISOString(),
+    };
+    saveLandingPages([created, ...landingPages], authToken);
+    resetLpDraft();
+    setLpPage(1);
+    showToast(`Published! Link: /?lp=${uniqueSlug}`);
+  };
+
+  // --- Full Backup Restore ---
+  const handleRestoreBackup = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      await restoreFullStoreBackup(file);
+      setSettingsDraft(getSiteSettings());
+      setCategoriesDraft(getCategories());
+      setOffersDraft(getSpecialOffers());
+      showToast('Full store backup restored live!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Invalid backup file.');
+    }
+    e.target.value = '';
+  };
+
+  const selectSection = (s: AdminSection) => {
+    setSection(s);
+    setMobileSidebarOpen(false);
+  };
+
+  const SIDEBAR_ITEMS: { label: string; target: AdminSection; icon: typeof Gauge; isPrimary?: boolean }[] = [
+    { label: 'MAIN DASHBOARD', target: 'overview', icon: Gauge },
+    { label: 'PRODUCTS', target: 'products', icon: Package },
+    { label: 'MONETIZE SETUP', target: 'monetize', icon: DollarSign },
+    { label: 'CATEGORY SETUP', target: 'categories', icon: FolderKanban },
+    { label: 'SLIDER GALLERY', target: 'sliders', icon: Layers },
+    { label: 'THEME & LAYOUT', target: 'theme', icon: Palette },
+    { label: 'SETTING & VERIFY', target: 'verify', icon: Sliders },
+    { label: 'TRACKING', target: 'tracking', icon: Activity },
+    { label: 'E-COMMERCE', target: 'orders', icon: ShoppingBag, isPrimary: true },
+  ];
+
+  const NUMBERED_TABS: { id: AdminSection; label: string }[] = [
+    { id: 'products', label: '1. PRODUCTS' },
+    { id: 'orders', label: '2. ORDERS' },
+    { id: 'categories', label: '3. CATEGORIES' },
+    { id: 'verify', label: '4. SETTINGS' },
+    { id: 'landing', label: '5. LANDING PAGES' },
+  ];
+
+  const pendingOrdersCount = orders.filter((o) => o.status === 'Pending').length;
+  const hasNewOrders = pendingOrdersCount > 0;
+
+  const totalRevenue = orders
+    .filter((o) => o.status !== 'Canceled')
+    .reduce((sum, o) => sum + o.total, 0);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-[#F8FAFC] flex overflow-hidden no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label="E-Commerce Management Admin Panel"
+    >
+      {/* Left Emerald-Teal Sidebar matching screenshot */}
+      <aside
+        className={`${
+          mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        } lg:translate-x-0 fixed lg:static inset-y-0 left-0 z-40 w-60 bg-[#007562] text-white flex flex-col transition-transform duration-200 shrink-0 shadow-lg lg:shadow-none`}
+      >
+        <div className="h-16 px-3.5 flex items-center justify-between gap-2 border-b border-white/10 shrink-0">
+          <BrandLogo name={settings.siteName} variant="light" size="sm" />
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(false)}
+            className="lg:hidden p-1 text-white/80 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto no-scrollbar px-3 py-2.5 space-y-1">
+          {SIDEBAR_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isEcommerceGroup =
+              item.isPrimary && (section === 'orders' || section === 'landing');
+            const active = isEcommerceGroup || (!item.isPrimary && section === item.target);
+            const shouldGlow = Boolean(item.isPrimary && hasNewOrders);
+            return (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => selectSection(item.target)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xs text-[13px] font-extrabold tracking-wide uppercase transition-colors cursor-pointer ${
+                  shouldGlow
+                    ? active
+                      ? 'bg-[#FEF3C7] text-[#92400E] border-2 border-[#F59E0B] font-black new-order-glow'
+                      : 'bg-[#F59E0B] text-[#0F172A] border-2 border-[#FDE68A] font-black new-order-glow'
+                    : active
+                      ? 'bg-white text-[#007562] font-black shadow-sm'
+                      : 'text-white/95 hover:bg-white/15 hover:text-white'
+                } ${item.isPrimary ? 'mt-1.5' : ''}`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="w-[17px] h-[17px] shrink-0" strokeWidth={2.4} />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {shouldGlow && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-[#DC2626] text-white text-[10px] font-black shrink-0 tabular-nums">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+                    {pendingOrdersCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          <div className="pt-3 pb-1 px-3 text-[11.5px] font-black tracking-wider uppercase text-white/80">
+            STORE OVERVIEW
+          </div>
+          <div className="px-3 py-2 text-[12.5px] font-extrabold uppercase tracking-wide text-white/95 space-y-1.5 border-t border-white/15">
+            <button
+              type="button"
+              onClick={() => selectSection('orders')}
+              className={`w-full flex justify-between items-center rounded-xs transition-colors cursor-pointer ${
+                hasNewOrders
+                  ? 'px-2 py-1.5 -mx-2 bg-[#F59E0B]/25 border border-[#FCD34D] text-[#FEF3C7] new-order-glow'
+                  : 'hover:text-white'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {hasNewOrders && (
+                  <span className="w-2 h-2 rounded-full bg-[#FDE047] animate-ping shrink-0" />
+                )}
+                <span>ORDERS</span>
+              </span>
+              <span className={`font-mono font-black ${hasNewOrders ? 'text-[#FEF08A]' : 'text-white'}`}>
+                {orders.length}
+                {hasNewOrders ? ` (${pendingOrdersCount} NEW)` : ''}
+              </span>
+            </button>
+            <div className="flex justify-between">
+              <span>PRODUCTS</span>
+              <span className="font-mono font-black text-white">{products.length}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>COUPONS</span>
+              <span className="font-mono font-black text-white">
+                {coupons.filter((c) => c.active !== false).length}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span>REVENUE</span>
+              <span className="font-mono font-black text-[#FFE08A]">
+                {formatBDT(totalRevenue)}
+              </span>
+            </div>
+          </div>
+        </nav>
+
+        <div className="p-3 border-t border-white/15 space-y-2 shrink-0">
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xs text-[13px] font-extrabold uppercase tracking-wide text-white/95 hover:bg-white/15 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" strokeWidth={2.3} />
+            <span>SIGN OUT</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xs bg-[#005C4D] hover:bg-[#0B3D2E] text-[13px] font-black uppercase tracking-wide text-white cursor-pointer"
+          >
+            <span>BACK TO STOREFRONT</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Right Main White Workspace — Ultra-Compact Top Header so Orders Fit Clearly */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-white">
+        <header className="px-3 sm:px-5 py-2 border-b border-[#CBD5E1] bg-white shrink-0">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(true)}
+                aria-label="Open menu"
+                className="lg:hidden p-1.5 border border-[#94A3B8] rounded-xs text-[#0F172A] cursor-pointer"
+              >
+                <Menu className="w-4 h-4" strokeWidth={2.4} />
+              </button>
+              <div className="min-w-0">
+                <h1 className="text-sm sm:text-base font-black text-[#0F172A] leading-none truncate uppercase">
+                  E-COMMERCE MANAGEMENT
+                </h1>
+                <p className="hidden sm:block text-[10px] font-bold text-[#64748B] mt-0.5 truncate uppercase">
+                  PRODUCTS · ORDERS · CATEGORIES · SETTINGS · UNLIMITED FUNNELS
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 overflow-x-auto order-3 lg:order-2 w-full lg:w-auto pt-1.5 lg:pt-0">
+              {NUMBERED_TABS.map((tab) => {
+                const active = section === tab.id;
+                const glowOrdersTab = tab.id === 'orders' && hasNewOrders;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSection(tab.id)}
+                    className={`px-2.5 py-1.5 text-[11px] font-extrabold uppercase rounded-xs border transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
+                      glowOrdersTab
+                        ? active
+                          ? 'border-[#D97706] bg-[#F59E0B] text-[#0F172A] new-order-glow'
+                          : 'border-[#F59E0B] bg-[#FEF3C7] text-[#92400E] new-order-glow'
+                        : active
+                          ? 'border-[#007562] bg-[#007562] text-white'
+                          : 'border-[#CBD5E1] bg-[#F8FAFC] text-[#334155] hover:text-[#0F172A] hover:border-[#007562]'
+                    }`}
+                  >
+                    {glowOrdersTab && (
+                      <span className="w-2 h-2 rounded-full bg-[#DC2626] animate-ping shrink-0" />
+                    )}
+                    <span>{tab.label}</span>
+                    {glowOrdersTab && (
+                      <span className="px-1 bg-[#DC2626] text-white rounded-xs text-[10px] font-black tabular-nums">
+                        {pendingOrdersCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5 order-2 lg:order-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => void runAdminLiveRefresh(false)}
+                title="Refresh orders & tracking now (auto-refreshes every 2 minutes)"
+                className="inline-flex items-center gap-1.5 h-8 px-2 border border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#007562] hover:text-[#007562] text-[#0F172A] rounded-xs text-[10.5px] font-extrabold cursor-pointer tabular-nums"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isRefreshingAdmin ? 'animate-spin text-[#007562]' : ''}`}
+                />
+                <span className="hidden sm:inline">
+                  {autoRefreshEnabled
+                    ? `${Math.floor(autoRefreshLeft / 60)}:${String(autoRefreshLeft % 60).padStart(2, '0')}`
+                    : 'REFRESH'}
+                </span>
+              </button>
+              <label
+                title="Auto refresh every 2 minutes"
+                className="hidden sm:inline-flex items-center gap-1 h-8 px-2 border border-[#CBD5E1] bg-white rounded-xs text-[10px] font-extrabold text-[#334155] cursor-pointer select-none"
+              >
+                <input
+                  type="checkbox"
+                  checked={autoRefreshEnabled}
+                  onChange={(e) => {
+                    setAutoRefreshEnabled(e.target.checked);
+                    if (e.target.checked) setAutoRefreshLeft(AUTO_REFRESH_INTERVAL_SEC);
+                  }}
+                  className="w-3.5 h-3.5 accent-[#007562]"
+                />
+                <span>2M AUTO</span>
+              </label>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close dashboard"
+                className="p-1.5 border border-[#94A3B8] rounded-xs bg-white text-[#0F172A] hover:bg-[#0F172A] hover:text-white cursor-pointer transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" strokeWidth={2.5} />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {toast && (
+          <div className="bg-[#007562] text-white px-4 py-1.5 text-xs font-extrabold flex items-center justify-center gap-2 shrink-0">
+            <Check className="w-3.5 h-3.5" strokeWidth={3} />
+            <span>{toast}</span>
+          </div>
+        )}
+
+        <main className="admin-crisp flex-1 overflow-y-auto bg-[#E2E8F0] p-2.5 sm:p-4">
+          <div className="w-full">
+            {/* Main Dashboard Analytics */}
+            {section === 'overview' && (
+              <AdminOverviewPanel
+                orders={orders}
+                products={products}
+                onGoToSection={(s) => setSection(s as AdminSection)}
+              />
+            )}
+
+            {/* Orders Management Table wrapped in WordPress Meta-Box */}
+            {section === 'orders' && (
+              <WpMetaBox title="ALL ORDERS & FULFILLMENT" noPadding>
+                <div className="p-3 sm:p-4">
+                  <OrdersManagementView
+                    authToken={authToken}
+                    orders={orders}
+                    products={products}
+                    settings={settings}
+                    onOpenInvoice={onOpenInvoice}
+                  />
+                </div>
+              </WpMetaBox>
+            )}
+
+            {/* Landing Page Visitor / Order / Exit Tracking */}
+            {section === 'tracking' && (
+              <TrackingDashboardView
+                authToken={authToken}
+                landingPages={landingPages}
+                onToast={showToast}
+              />
+            )}
+
+            {/* 1. Products — Clean Bilingual Product Record Form matching user screenshot */}
+            {section === 'products' && (
+              <div className="space-y-5">
+                <form
+                  onSubmit={handleSaveProduct}
+                  className="bg-[#FAF8F3] border-2 border-[#0F172A] shadow-sm overflow-hidden"
+                >
+                  {/* Deep Maroon Header Strip */}
+                  <div className="bg-[#8B1E2D] text-white px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+                    <div className="text-xs sm:text-sm font-black tracking-wide flex items-center gap-2">
+                      <Plus className="w-4 h-4 shrink-0" strokeWidth={3} />
+                      <span>
+                        {editingProdId
+                          ? 'EDIT PRODUCT RECORD (পণ্য সম্পাদনা)'
+                          : 'DEFINE NEW PRODUCT RECORD (নতুন পণ্য বিবরণ)'}
+                      </span>
+                    </div>
+                    {editingProdId && (
+                      <button
+                        type="button"
+                        onClick={resetProdForm}
+                        className="text-[11px] font-black bg-white/15 hover:bg-white/25 px-2.5 py-1 rounded-xs cursor-pointer"
+                      >
+                        + NEW PRODUCT
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-4 sm:p-6 space-y-4">
+                    {aiDescError && (
+                      <div className="bg-[#FCF0F1] border-l-4 border-[#8B1E2D] text-[#1D2327] text-xs font-bold p-2.5">
+                        {aiDescError}
+                      </div>
+                    )}
+
+                    {/* Row 1: Product Name + Category */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                          PRODUCT NAME (পণ্যের নাম) *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={prodDraft.name}
+                          onChange={(e) => setProdDraft((p) => ({ ...p, name: e.target.value }))}
+                          placeholder="E.G. RAJSHAHI FAZLI MANGO"
+                          className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                          CATEGORY (ক্যাটাগরি)
+                        </label>
+                        <select
+                          value={prodDraft.category}
+                          onChange={(e) => setProdDraft((p) => ({ ...p, category: e.target.value }))}
+                          className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                        >
+                          {categories.map((c) => (
+                            <option key={c.id} value={c.slug}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Row 2: Unit */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                          UNIT (একক)
+                        </label>
+                        <input
+                          type="text"
+                          value={prodDraft.unit}
+                          onChange={(e) => setProdDraft((p) => ({ ...p, unit: e.target.value }))}
+                          placeholder="E.G. 1 KG, 1 PCS, 500 GM"
+                          className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Main Split: Left Inputs (8 cols) + Right Dashed Live Stamp Preview (4 cols) */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch pt-1">
+                      <div className="lg:col-span-8 space-y-4">
+                        {/* Price / Before Discount / Stock Density */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                          <div>
+                            <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                              SELLING PRICE - ৳ (বিক্রয় মূল্য) *
+                            </label>
+                            <input
+                              type="number"
+                              required
+                              min={0}
+                              value={prodDraft.sellingPrice}
+                              onChange={(e) =>
+                                setProdDraft((p) => ({ ...p, sellingPrice: e.target.value }))
+                              }
+                              placeholder="E.G. 699"
+                              className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-black text-[#0F172A] tabular-nums focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                              BEFORE DISCOUNT - ৳ (পূর্বমূল্য)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={prodDraft.beforeDiscountPrice}
+                              onChange={(e) =>
+                                setProdDraft((p) => ({
+                                  ...p,
+                                  beforeDiscountPrice: e.target.value,
+                                }))
+                              }
+                              placeholder="E.G. 1000"
+                              className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] tabular-nums focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                              STOCK DENSITY (স্টক পরিমাণ)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={prodDraft.stock}
+                              onChange={(e) =>
+                                setProdDraft((p) => ({ ...p, stock: e.target.value }))
+                              }
+                              className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-black text-[#0F172A] tabular-nums focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Product Photo URL + Browse */}
+                        <div>
+                          <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                            PRODUCT PHOTO (পণ্যের ছবি)
+                          </label>
+                          <div className="flex items-stretch gap-2">
+                            <input
+                              type="text"
+                              value={prodDraft.image}
+                              onChange={(e) =>
+                                setProdDraft((p) => ({ ...p, image: e.target.value }))
+                              }
+                              placeholder="PASTE IMAGE URL HERE..."
+                              className="flex-1 min-w-0 h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                            />
+                            <label className="h-10 px-5 bg-[#E5E7EB] hover:bg-[#0F172A] hover:text-white border-2 border-[#0F172A] text-[#0F172A] text-xs font-black inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors">
+                              <span>BROWSE</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={handleProductImageUpload}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                        </div>
+
+                        {/* Description */}
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <label className="block text-[11px] sm:text-xs font-black text-[#0F172A]">
+                              DESCRIPTION (সংক্ষিপ্ত বিবরণ)
+                            </label>
+                            <button
+                              type="button"
+                              disabled={aiDescLoading}
+                              onClick={handleGenerateAiDescription}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#007562] hover:bg-[#005C4D] text-white text-[10px] font-bold disabled:opacity-50 cursor-pointer"
+                            >
+                              <Wand2 className="w-3 h-3" />
+                              <span>{aiDescLoading ? 'WRITING...' : 'AI WRITE'}</span>
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={prodDraft.description}
+                            onChange={(e) =>
+                              setProdDraft((p) => ({ ...p, description: e.target.value }))
+                            }
+                            placeholder="ADD BRIEF DETAILS OR PRODUCT BENEFITS..."
+                            className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                          />
+                        </div>
+
+                        {/* Product Sizes */}
+                        <div>
+                          <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                            PRODUCT SIZES (কমা দিয়ে সাইজ লিখুন, ঐচ্ছিক)
+                          </label>
+                          <input
+                            type="text"
+                            value={prodDraft.variantsText}
+                            onChange={(e) =>
+                              setProdDraft((p) => ({ ...p, variantsText: e.target.value }))
+                            }
+                            placeholder="E.G. S, M, L, XL OR 38, 40, 42"
+                            className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                          />
+                          <p className="text-[11px] font-bold text-[#8B1E2D] mt-1">
+                            আলাদা সাইজের পণ্য হলে কমা (,) দিয়ে সাইজগুলো লিখুন (যেমন: S, M, L)
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Right Column: Live Stamp Preview Dashed Box */}
+                      <div className="lg:col-span-4 border-2 border-dashed border-[#0F172A] bg-[#F3EFE6] p-3.5 flex flex-col">
+                        <div className="flex items-center justify-between gap-2 mb-2.5">
+                          <div className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#0F172A] tracking-wide">
+                            <Camera className="w-3.5 h-3.5 shrink-0" />
+                            <span>LIVE STAMP PREVIEW</span>
+                          </div>
+                          {prodDraft.image.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => setProdDraft((p) => ({ ...p, image: '' }))}
+                              className="text-[10px] font-black text-[#8B1E2D] hover:underline cursor-pointer"
+                            >
+                              CLEAR
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex-1 min-h-[210px] border-2 border-[#0F172A] bg-white p-2 overflow-hidden flex items-center justify-center">
+                          {prodDraft.image.trim() ? (
+                            <SafeImage
+                              src={prodDraft.image}
+                              alt="LIVE PRODUCT PREVIEW"
+                              className="w-full h-full object-contain max-h-[260px]"
+                            />
+                          ) : (
+                            <div className="text-center px-4 py-6 text-[#374151] space-y-1.5">
+                              <ImageIcon className="w-9 h-9 mx-auto opacity-65" strokeWidth={1.7} />
+                              <div className="text-[11px] font-black tracking-wide">
+                                AWAITING PRODUCT LINK
+                              </div>
+                              <div className="text-[10.5px] font-semibold text-[#4B5563]">
+                                (ছবির প্রিভিউ এখানে লাইভ দেখা যাবে)
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                        <p className="text-[10px] font-semibold text-[#57534E] text-center mt-2">
+                          যেকোনো সাইজের ছবি অটো স্কয়ার ফিট ও হালকা হবে
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Action Bar */}
+                    <div className="pt-3 border-t border-[#D6D3CD] flex flex-wrap items-center justify-between gap-3">
+                      <span className="text-[11px] font-bold text-[#57534E]">
+                        সর্বশেষ আপডেট সরাসরি ওয়েবসাইটে লাইভ সেভ হবে।
+                      </span>
+                      <div className="flex items-center gap-2.5">
+                        {editingProdId && (
+                          <button
+                            type="button"
+                            onClick={resetProdForm}
+                            className="h-10 px-4 border-2 border-[#0F172A] bg-white hover:bg-gray-100 text-[#0F172A] text-xs font-black cursor-pointer"
+                          >
+                            CANCEL
+                          </button>
+                        )}
+                        <button
+                          type="submit"
+                          className="h-10 px-6 bg-[#8B1E2D] hover:bg-[#6E1622] text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Plus className="w-4 h-4" strokeWidth={3} />
+                          <span>
+                            {editingProdId
+                              ? 'UPDATE PRODUCT (আপডেট করুন)'
+                              : 'ADD PRODUCT (পণ্য যোগ করুন)'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </form>
+
+                {/* All Products Paginated Table Meta-Box (Zero-Hang for Huge Catalogs) */}
+                <WpMetaBox
+                  title={`ALL PRODUCTS (${filteredAdminProducts.length})`}
+                  noPadding
+                  headerRight={
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={prodSearch}
+                        onChange={(e) => {
+                          setProdSearch(e.target.value);
+                          setProdPage(1);
+                        }}
+                        placeholder="SEARCH SKU / NAME..."
+                        className="h-7 w-40 sm:w-52 pl-7 pr-2 border border-[#94A3B8] rounded-xs bg-white text-[11px] font-bold"
+                      />
+                    </div>
+                  }
+                >
+                  <div className="divide-y divide-[#DCDCDE]">
+                    {visibleAdminProducts.map((p) => (
+                      <div key={p.id} className="p-2.5 sm:p-3 flex flex-wrap sm:flex-nowrap items-center gap-3 hover:bg-[#F6F7F7]">
+                        <div className="w-12 h-12 border border-[#C3C4C7] bg-white p-0.5 overflow-hidden shrink-0 flex items-center justify-center">
+                          <SafeImage src={p.image} alt={p.name} className="w-full h-full object-contain" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[13px] font-extrabold text-[#0F172A] truncate">{p.name}</div>
+                          <div className="text-[10.5px] font-bold text-[#475569] font-mono">
+                            {p.sku} · {p.category}
+                          </div>
+                          <div className="text-[12px] font-black text-[#EA580C] tabular-nums">
+                            {formatBDT(p.price)}
+                            {p.discountPercent ? ` (-${p.discountPercent}%)` : ''}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 border border-[#8C8F94] px-1 py-0.5 bg-white text-xs">
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustStock(p.id, -1)}
+                            className="w-5 h-5 font-bold hover:bg-[#F0F0F1] cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <span className="font-mono w-7 text-center tabular-nums">{p.stock}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustStock(p.id, 1)}
+                            className="w-5 h-5 font-bold hover:bg-[#F0F0F1] cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleEditProduct(p)}
+                            className="px-2.5 py-1 border border-[#2271B1] text-[#2271B1] bg-white hover:bg-[#2271B1] hover:text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            EDIT
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              saveProducts(
+                                products.filter((item) => item.id !== p.id),
+                                authToken,
+                                { skipServerPush: true }
+                              );
+                              void deleteProductOnServer(p.id, authToken);
+                              showToast('Product removed.');
+                            }}
+                            className="w-7 h-7 border border-[#C3C4C7] bg-white text-[#50575E] hover:text-[#D63638] hover:border-[#D63638] flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="px-3 border-t border-[#CBD5E1] bg-[#F8FAFC]">
+                    <PaginationBar
+                      currentPage={safeProdPage}
+                      totalItems={filteredAdminProducts.length}
+                      pageSize={ADMIN_LIST_PAGE_SIZE}
+                      onPageChange={setProdPage}
+                    />
+                  </div>
+                </WpMetaBox>
+              </div>
+            )}
+
+            {/* Monetize Setup — WordPress Meta-Boxes */}
+            {section === 'monetize' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <form onSubmit={handleAddCoupon} className="lg:col-span-5">
+                  <WpMetaBox
+                    title="CREATE DISCOUNT COUPON"
+                    headerRight={<Tag className="w-4 h-4 text-[#007562]" />}
+                  >
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="col-span-2">
+                        <label className="block font-bold text-[#1D2327] mb-1">COUPON CODE *</label>
+                        <input
+                          type="text"
+                          required
+                          value={couponDraft.code}
+                          onChange={(e) => setCouponDraft((c) => ({ ...c, code: e.target.value.toUpperCase() }))}
+                          placeholder="WINTER20"
+                          className="w-full h-9 px-2.5 border border-[#8C8F94] font-mono uppercase bg-white"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block font-bold text-[#1D2327] mb-1">LABEL / NOTE</label>
+                        <input
+                          type="text"
+                          value={couponDraft.label}
+                          onChange={(e) => setCouponDraft((c) => ({ ...c, label: e.target.value }))}
+                          placeholder="20% WINTER DISCOUNT"
+                          className="w-full h-9 px-2.5 border border-[#8C8F94] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-[#1D2327] mb-1">TYPE</label>
+                        <select
+                          value={couponDraft.type}
+                          onChange={(e) =>
+                            setCouponDraft((c) => ({
+                              ...c,
+                              type: e.target.value as 'percent' | 'free_shipping',
+                            }))
+                          }
+                          className="w-full h-9 px-2 border border-[#8C8F94] bg-white"
+                        >
+                          <option value="percent">PERCENT (%)</option>
+                          <option value="free_shipping">FREE SHIPPING</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-[#1D2327] mb-1">VALUE (%)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={90}
+                          value={couponDraft.value}
+                          onChange={(e) =>
+                            setCouponDraft((c) => ({ ...c, value: Number(e.target.value) }))
+                          }
+                          className="w-full h-9 px-2.5 border border-[#8C8F94] bg-white tabular-nums"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block font-bold text-[#1D2327] mb-1">MIN ORDER (৳)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={couponDraft.minOrder}
+                          onChange={(e) =>
+                            setCouponDraft((c) => ({ ...c, minOrder: Number(e.target.value) }))
+                          }
+                          className="w-full h-9 px-2.5 border border-[#8C8F94] bg-white tabular-nums"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full mt-4 py-2.5 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-bold cursor-pointer"
+                    >
+                      PUBLISH COUPON
+                    </button>
+                  </WpMetaBox>
+                </form>
+
+                <div className="lg:col-span-7">
+                  <WpMetaBox title={`ACTIVE & SAVED COUPONS (${coupons.length})`} noPadding>
+                    <div className="divide-y divide-[#DCDCDE]">
+                      {coupons.map((c) => {
+                        const active = c.active !== false;
+                        return (
+                          <div
+                            key={c.code}
+                            className="p-4 flex items-center justify-between gap-4 hover:bg-[#F6F7F7]"
+                          >
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-base font-extrabold text-[#007562]">
+                                  {c.code}
+                                </span>
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 ${
+                                    active
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-gray-100 text-gray-500 border border-gray-200'
+                                  }`}
+                                >
+                                  {active ? 'ACTIVE' : 'PAUSED'}
+                                </span>
+                              </div>
+                              <div className="text-[13px] font-bold text-[#334155] mt-1">
+                                {c.label} · MIN ORDER: {formatBDT(c.minOrder)}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleCoupon(c.code)}
+                                className="px-3 py-1.5 border border-[#C3C4C7] bg-white text-xs font-bold hover:bg-[#F0F0F1] cursor-pointer"
+                              >
+                                {active ? 'PAUSE' : 'ENABLE'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCoupon(c.code)}
+                                className="w-8 h-8 border border-[#C3C4C7] bg-white text-[#50575E] hover:text-[#D63638] flex items-center justify-center cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </WpMetaBox>
+                </div>
+              </div>
+            )}
+
+            {/* 3. Category Setup — Simple Name-Only Manager */}
+            {section === 'categories' && (
+              <div className="space-y-4">
+                <WpMetaBox title="CATEGORIES MANAGER (শুধু নাম)">
+                  <form
+                    onSubmit={handleAddCategory}
+                    className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+                  >
+                    <input
+                      type="text"
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      placeholder="NEW CATEGORY NAME (যেমন: SHIRT, HOODIE, SAREE)..."
+                      className="flex-1 h-10 px-3 border-2 border-[#0F172A] bg-white text-xs sm:text-sm font-bold focus:border-[#007562] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="h-10 px-5 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-4 h-4" strokeWidth={3} />
+                      <span>ADD CATEGORY</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        saveCategories(categoriesDraft);
+                        showToast('Categories saved live.');
+                      }}
+                      className="h-10 px-5 border-2 border-[#0F172A] bg-white hover:bg-[#F1F5F9] text-[#0F172A] text-xs font-black cursor-pointer shrink-0"
+                    >
+                      SAVE ALL
+                    </button>
+                  </form>
+                </WpMetaBox>
+
+                <WpMetaBox title={`ALL CATEGORIES (${categoriesDraft.length})`}>
+                  {categoriesDraft.length === 0 ? (
+                    <div className="py-8 text-center text-xs font-bold text-[#64748B]">
+                      NO CATEGORIES YET. ADD A CATEGORY NAME ABOVE.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {categoriesDraft.map((cat, idx) => (
+                        <div
+                          key={cat.id}
+                          className="flex items-center gap-2 p-2 border border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#007562] transition-colors"
+                        >
+                          <span className="w-7 h-7 bg-[#0F172A] text-white text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums">
+                            {idx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            value={cat.name}
+                            onChange={(e) =>
+                              setCategoriesDraft((prev) =>
+                                prev.map((c) =>
+                                  c.id === cat.id
+                                    ? {
+                                        ...c,
+                                        name: e.target.value,
+                                        nameEn: e.target.value,
+                                        slug: e.target.value,
+                                      }
+                                    : c
+                                )
+                              )
+                            }
+                            placeholder="CATEGORY NAME"
+                            className="flex-1 min-w-0 h-9 px-2.5 border border-[#94A3B8] bg-white text-xs font-extrabold focus:border-[#007562] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = categoriesDraft.filter((c) => c.id !== cat.id);
+                              setCategoriesDraft(next);
+                              saveCategories(next);
+                              showToast('Category deleted.');
+                            }}
+                            aria-label={`Delete ${cat.name}`}
+                            className="w-9 h-9 flex items-center justify-center text-[#DC2626] hover:bg-[#FEE2E2] border border-transparent hover:border-[#FCA5A5] cursor-pointer shrink-0 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </WpMetaBox>
+              </div>
+            )}
+
+            {/* Slider Gallery — Maroon Bilingual Banner Manager */}
+            {section === 'sliders' && (
+              <SliderGalleryManager
+                offersDraft={offersDraft}
+                categories={categories}
+                onChangeOffers={setOffersDraft}
+                onToast={showToast}
+              />
+            )}
+
+            {/* Theme & Layout — WordPress Meta-Boxes */}
+            {section === 'theme' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 max-w-5xl items-start">
+                <div className="lg:col-span-7 space-y-4">
+                  <WpMetaBox title="PRIMARY BRAND ACCENT COLOR">
+                    <div className="flex flex-wrap gap-3">
+                      {THEME_SWATCHES.map((sw) => {
+                        const active = (settingsDraft.primaryColor || '#F26522') === sw.hex;
+                        return (
+                          <button
+                            key={sw.hex}
+                            type="button"
+                            onClick={() =>
+                              setSettingsDraft((s) => ({ ...s, primaryColor: sw.hex }))
+                            }
+                            className={`flex items-center gap-2 px-3 py-2 border-2 text-xs font-bold cursor-pointer ${
+                              active ? 'border-[#1D2327] bg-[#F6F7F7]' : 'border-[#DCDCDE] bg-white'
+                            }`}
+                          >
+                            <span
+                              className="w-4 h-4 border border-black/15"
+                              style={{ backgroundColor: sw.hex }}
+                            />
+                            <span>{sw.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </WpMetaBox>
+
+                  <WpMetaBox title="DESKTOP PRODUCT GRID COLUMNS">
+                    <div className="flex flex-wrap gap-2">
+                      {([4, 5, 6] as StoreGridColumns[]).map((cols) => (
+                        <button
+                          key={cols}
+                          type="button"
+                          onClick={() => setSettingsDraft((s) => ({ ...s, gridCols: cols }))}
+                          className={`px-4 py-2 border-2 text-xs font-bold cursor-pointer ${
+                            (settingsDraft.gridCols || 6) === cols
+                              ? 'border-[#007562] bg-emerald-50 text-[#007562]'
+                              : 'border-[#DCDCDE] bg-white text-[#50575E]'
+                          }`}
+                        >
+                          {cols} COLUMNS
+                        </button>
+                      ))}
+                    </div>
+                  </WpMetaBox>
+                </div>
+
+                <div className="lg:col-span-5 space-y-4">
+                  <WpMetaBox title="DISPLAY TOGGLES & PUBLISH">
+                    <div className="space-y-3 text-xs font-bold text-[#1D2327]">
+                      <label className="flex items-center gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.showNoticeBar}
+                          onChange={(e) =>
+                            setSettingsDraft((s) => ({ ...s, showNoticeBar: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-[#007562]"
+                        />
+                        <span>SHOW TOP HELPLINE BAR</span>
+                      </label>
+                      <label className="flex items-center gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.showLiveSupport !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((s) => ({ ...s, showLiveSupport: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-[#007562]"
+                        />
+                        <span>SHOW FLOATING LIVE SUPPORT</span>
+                      </label>
+                      <label className="flex items-center gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={offersDraft.popupEnabled}
+                          onChange={(e) =>
+                            setOffersDraft((o) => ({ ...o, popupEnabled: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-[#007562]"
+                        />
+                        <span>ENABLE COUPON POPUP</span>
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        saveSiteSettings(settingsDraft, authToken);
+                        saveSpecialOffers(offersDraft);
+                        showToast('Theme & layout applied live!');
+                      }}
+                      className="w-full mt-4 py-2.5 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-bold cursor-pointer"
+                    >
+                      APPLY THEME LIVE
+                    </button>
+                  </WpMetaBox>
+                </div>
+
+                {/* Announcement Notice Bars — Top / Middle / Bottom with Tickmarks */}
+                <div className="lg:col-span-12">
+                  <WpMetaBox
+                    title="ANNOUNCEMENT NOTICE BARS (উপর / মাঝে / নিচে নোটিশ)"
+                    headerRight={<Megaphone className="w-4 h-4 text-[#D97706]" />}
+                  >
+                    <div className="space-y-4 text-xs">
+                      <p className="text-[11px] font-semibold text-[#475569]">
+                        যে নোটিশের পাশে <strong>টিকমার্ক (✓)</strong> দেওয়া থাকবে, শুধু সেটিই সাইটে দেখাবে। টিকমার্ক তুলে দিলে সাথে সাথে হাইড হয়ে যাবে।
+                      </p>
+
+                      {/* Live Mini Preview */}
+                      <div className="border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-2.5 rounded-xs">
+                        <div className="text-[10px] font-extrabold text-[#64748B] mb-1.5">
+                          LIVE PREVIEW:
+                        </div>
+                        <div className="-mx-3 sm:-mx-5">
+                          <AnnouncementNoticeBar
+                            badge={settingsDraft.announcementBadge || 'ANNOUNCEMENT'}
+                            text={
+                              settingsDraft.announcementTopText ||
+                              settingsDraft.announcementMiddleText ||
+                              settingsDraft.announcementBottomText ||
+                              'ঢাকা সিটির ভিতরে ডেলিভারি চার্জ মাত্র ৫০ টাকা! ৮০০ টাকার উপরে অর্ডারে পাচ্ছেন সম্পূর্ণ ফ্রি'
+                            }
+                          />
+                        </div>
+                      </div>
+
+                      <div className="max-w-xs">
+                        <label className="block font-bold text-[#1D2327] mb-1">
+                          BADGE LABEL (বাম পাশের অরেঞ্জ লেখা)
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsDraft.announcementBadge ?? 'ANNOUNCEMENT'}
+                          onChange={(e) =>
+                            setSettingsDraft((s) => ({ ...s, announcementBadge: e.target.value }))
+                          }
+                          placeholder="ANNOUNCEMENT"
+                          className="w-full h-9 px-2.5 border border-[#8C8F94] bg-white"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        {/* TOP NOTICE */}
+                        <div
+                          className={`p-3 border-2 rounded-xs space-y-2 transition-colors ${
+                            settingsDraft.announcementTopEnabled
+                              ? 'border-[#007562] bg-emerald-50/40'
+                              : 'border-[#DCDCDE] bg-white'
+                          }`}
+                        >
+                          <label className="flex items-center gap-2 cursor-pointer font-extrabold text-[#0B1E40]">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(settingsDraft.announcementTopEnabled)}
+                              onChange={(e) =>
+                                setSettingsDraft((s) => ({
+                                  ...s,
+                                  announcementTopEnabled: e.target.checked,
+                                }))
+                              }
+                              className="w-4 h-4 accent-[#007562] shrink-0"
+                            />
+                            <span>উপরের নোটিশ (TOP)</span>
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={settingsDraft.announcementTopText ?? ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({
+                                ...s,
+                                announcementTopText: e.target.value,
+                              }))
+                            }
+                            placeholder="উপরের নোটিশের লেখা লিখুন..."
+                            className="w-full px-2.5 py-1.5 border border-[#8C8F94] bg-white normal-case resize-none"
+                          />
+                          <div className="text-[10px] font-bold text-[#64748B]">
+                            মেনুবারের ঠিক নিচে দেখাবে
+                          </div>
+                        </div>
+
+                        {/* MIDDLE NOTICE */}
+                        <div
+                          className={`p-3 border-2 rounded-xs space-y-2 transition-colors ${
+                            settingsDraft.announcementMiddleEnabled
+                              ? 'border-[#007562] bg-emerald-50/40'
+                              : 'border-[#DCDCDE] bg-white'
+                          }`}
+                        >
+                          <label className="flex items-center gap-2 cursor-pointer font-extrabold text-[#0B1E40]">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(settingsDraft.announcementMiddleEnabled)}
+                              onChange={(e) =>
+                                setSettingsDraft((s) => ({
+                                  ...s,
+                                  announcementMiddleEnabled: e.target.checked,
+                                }))
+                              }
+                              className="w-4 h-4 accent-[#007562] shrink-0"
+                            />
+                            <span>মাঝখানের নোটিশ (MIDDLE)</span>
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={settingsDraft.announcementMiddleText ?? ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({
+                                ...s,
+                                announcementMiddleText: e.target.value,
+                              }))
+                            }
+                            placeholder="মাঝখানের নোটিশের লেখা লিখুন..."
+                            className="w-full px-2.5 py-1.5 border border-[#8C8F94] bg-white normal-case resize-none"
+                          />
+                          <div className="text-[10px] font-bold text-[#64748B]">
+                            হোম পেজে প্রোডাক্টের ঠিক উপরে দেখাবে
+                          </div>
+                        </div>
+
+                        {/* BOTTOM NOTICE */}
+                        <div
+                          className={`p-3 border-2 rounded-xs space-y-2 transition-colors ${
+                            settingsDraft.announcementBottomEnabled
+                              ? 'border-[#007562] bg-emerald-50/40'
+                              : 'border-[#DCDCDE] bg-white'
+                          }`}
+                        >
+                          <label className="flex items-center gap-2 cursor-pointer font-extrabold text-[#0B1E40]">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(settingsDraft.announcementBottomEnabled)}
+                              onChange={(e) =>
+                                setSettingsDraft((s) => ({
+                                  ...s,
+                                  announcementBottomEnabled: e.target.checked,
+                                }))
+                              }
+                              className="w-4 h-4 accent-[#007562] shrink-0"
+                            />
+                            <span>নিচের নোটিশ (BOTTOM)</span>
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={settingsDraft.announcementBottomText ?? ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({
+                                ...s,
+                                announcementBottomText: e.target.value,
+                              }))
+                            }
+                            placeholder="নিচের নোটিশের লেখা লিখুন..."
+                            className="w-full px-2.5 py-1.5 border border-[#8C8F94] bg-white normal-case resize-none"
+                          />
+                          <div className="text-[10px] font-bold text-[#64748B]">
+                            ফুটারের ঠিক উপরে দেখাবে
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          saveSiteSettings(settingsDraft, authToken);
+                          showToast('Notice bars saved & applied live!');
+                        }}
+                        className="px-6 py-2.5 bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-extrabold cursor-pointer rounded-xs"
+                      >
+                        SAVE NOTICE BARS LIVE
+                      </button>
+                    </div>
+                  </WpMetaBox>
+                </div>
+              </div>
+            )}
+
+            {/* 4. Setting & Verify — WordPress Meta-Boxes */}
+            {section === 'verify' && (
+              <div className="space-y-4 max-w-5xl">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveSiteSettings(settingsDraft, authToken);
+                    showToast('Store settings & all links synced live!');
+                  }}
+                  className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start"
+                >
+                  <div className="lg:col-span-8 space-y-4">
+                    <WpMetaBox
+                      title="STORE IDENTITY & CONTACT"
+                      headerRight={<Settings className="w-4 h-4 text-[#007562]" />}
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">STORE NAME</label>
+                          <input
+                            type="text"
+                            required
+                            value={settingsDraft.siteName}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, siteName: e.target.value }))}
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">OWNER NAME</label>
+                          <input
+                            type="text"
+                            value={settingsDraft.ownerName}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, ownerName: e.target.value }))}
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">PHONE / HELPLINE</label>
+                          <input
+                            type="text"
+                            value={settingsDraft.phone}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, phone: e.target.value }))}
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white text-sm font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">WHATSAPP</label>
+                          <input
+                            type="text"
+                            value={settingsDraft.whatsapp}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, whatsapp: e.target.value }))}
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white text-sm font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">EMAIL</label>
+                          <input
+                            type="email"
+                            value={settingsDraft.email}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, email: e.target.value }))}
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">ADDRESS</label>
+                          <input
+                            type="text"
+                            value={settingsDraft.address}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, address: e.target.value }))}
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white text-sm"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block font-bold text-[#1D2327] mb-1">STORE DESCRIPTION</label>
+                          <textarea
+                            rows={3}
+                            value={settingsDraft.description}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, description: e.target.value }))}
+                            className="w-full px-3 py-2 border border-[#8C8F94] bg-white text-sm resize-none"
+                          />
+                        </div>
+                      </div>
+                    </WpMetaBox>
+
+                    <WpMetaBox
+                      title="ALL LINKS & SOCIAL CHANNELS (সব লিংক এখান থেকে আপডেট করুন)"
+                      headerRight={<Link2 className="w-4 h-4 text-[#007562]" />}
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">FACEBOOK PAGE URL</label>
+                          <input
+                            type="url"
+                            value={settingsDraft.facebookUrl}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, facebookUrl: e.target.value }))
+                            }
+                            placeholder="https://facebook.com/yourpage"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">INSTAGRAM URL</label>
+                          <input
+                            type="url"
+                            value={settingsDraft.instagramUrl}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, instagramUrl: e.target.value }))
+                            }
+                            placeholder="https://instagram.com/yourpage"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">YOUTUBE URL</label>
+                          <input
+                            type="url"
+                            value={settingsDraft.youtubeUrl || ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, youtubeUrl: e.target.value }))
+                            }
+                            placeholder="https://youtube.com/@yourchannel"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">TIKTOK URL</label>
+                          <input
+                            type="url"
+                            value={settingsDraft.tiktokUrl || ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, tiktokUrl: e.target.value }))
+                            }
+                            placeholder="https://tiktok.com/@yourpage"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">MESSENGER URL</label>
+                          <input
+                            type="url"
+                            value={settingsDraft.messengerUrl || ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, messengerUrl: e.target.value }))
+                            }
+                            placeholder="https://m.me/yourpage"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">WEBSITE / DOMAIN URL</label>
+                          <input
+                            type="url"
+                            value={settingsDraft.websiteUrl || ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, websiteUrl: e.target.value }))
+                            }
+                            placeholder="https://yourstore.com"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">PRIVACY POLICY URL</label>
+                          <input
+                            type="url"
+                            value={settingsDraft.privacyUrl || ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, privacyUrl: e.target.value }))
+                            }
+                            placeholder="https://yourstore.com/privacy"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">TERMS &amp; CONDITIONS URL</label>
+                          <input
+                            type="url"
+                            value={settingsDraft.termsUrl || ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, termsUrl: e.target.value }))
+                            }
+                            placeholder="https://yourstore.com/terms"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">REFUND POLICY URL</label>
+                          <input
+                            type="url"
+                            value={settingsDraft.refundPolicyUrl || ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, refundPolicyUrl: e.target.value }))
+                            }
+                            placeholder="https://yourstore.com/refund"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">SHIPPING POLICY URL</label>
+                          <input
+                            type="url"
+                            value={settingsDraft.shippingPolicyUrl || ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, shippingPolicyUrl: e.target.value }))
+                            }
+                            placeholder="https://yourstore.com/shipping"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          />
+                        </div>
+                      </div>
+                    </WpMetaBox>
+
+                    <WpMetaBox title="PAYMENTS, COURIER & TRACKING">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">BKASH MERCHANT NO.</label>
+                          <input
+                            type="text"
+                            value={settingsDraft.bkashNumber || ''}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, bkashNumber: e.target.value }))}
+                            placeholder="01XXXXXXXXX"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">NAGAD MERCHANT NO.</label>
+                          <input
+                            type="text"
+                            value={settingsDraft.nagadNumber || ''}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, nagadNumber: e.target.value }))}
+                            placeholder="01XXXXXXXXX"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">COURIER PARTNER</label>
+                          <input
+                            type="text"
+                            value={settingsDraft.courierName || ''}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, courierName: e.target.value }))}
+                            placeholder="STEADFAST / PATHAO / REDX"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">META PIXEL ID</label>
+                          <input
+                            type="text"
+                            value={settingsDraft.metaPixelId || ''}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, metaPixelId: e.target.value }))}
+                            placeholder="123456789012345"
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white font-mono"
+                          />
+                        </div>
+                      </div>
+                    </WpMetaBox>
+                  </div>
+
+                  <div className="lg:col-span-4 space-y-4">
+                    <WpMetaBox title="PUBLISH SETTINGS">
+                      <div className="space-y-3 text-xs">
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">DHAKA DELIVERY (৳)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={settingsDraft.dhakaDeliveryCharge}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({
+                                ...s,
+                                dhakaDeliveryCharge: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">OUTSIDE DHAKA (৳)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={settingsDraft.outsideDeliveryCharge}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({
+                                ...s,
+                                outsideDeliveryCharge: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white tabular-nums"
+                          />
+                        </div>
+                        <div className="pt-2 border-t border-[#DCDCDE] flex flex-col gap-2">
+                          <button
+                            type="submit"
+                            className="w-full py-2.5 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-bold cursor-pointer"
+                          >
+                            SAVE SETTINGS LIVE
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const restored = resetSiteSettings(authToken);
+                              setSettingsDraft(restored);
+                              showToast('Reset to defaults.');
+                            }}
+                            className="w-full py-2 border border-[#C3C4C7] bg-[#F6F7F7] text-xs font-bold text-[#50575E] hover:bg-[#F0F0F1] cursor-pointer"
+                          >
+                            RESET DEFAULTS
+                          </button>
+                        </div>
+                      </div>
+                    </WpMetaBox>
+
+                    <WpMetaBox title="BACKUP & RESTORE (JSON)">
+                      <p className="text-[11px] text-[#50575E] mb-3">
+                        EXPORT OR RESTORE ALL ORDERS, PRODUCTS, CATEGORIES, COUPONS &amp; SETTINGS.
+                      </p>
+                      <div className="flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={exportFullStoreBackup}
+                          className="w-full py-2 border border-[#2271B1] text-[#2271B1] bg-white hover:bg-[#F6F7F7] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>EXPORT JSON</span>
+                        </button>
+                        <label className="w-full py-2 bg-[#0B1E40] hover:bg-[#132C5C] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>RESTORE JSON</span>
+                          <input
+                            type="file"
+                            accept="application/json"
+                            onChange={handleRestoreBackup}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </WpMetaBox>
+                  </div>
+                </form>
+
+                {/* Standalone Admin Login Credentials Form (never nested inside settings form) */}
+                <WpMetaBox
+                  title="ADMIN LOGIN CREDENTIALS (ইউজারনেম ও পাসওয়ার্ড পরিবর্তন করুন)"
+                  headerRight={<Lock className="w-4 h-4 text-[#007562]" />}
+                >
+                  <form onSubmit={handleUpdateCredentials} className="space-y-3 text-xs">
+                    {credMessage && (
+                      <div
+                        className={`p-2.5 rounded-xs font-bold ${
+                          credMessage.type === 'ok'
+                            ? 'bg-[#E8FAF0] text-[#065F46] border border-[#A7F3D0]'
+                            : 'bg-red-50 text-red-700 border border-red-200'
+                        }`}
+                      >
+                        {credMessage.text}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-bold text-[#1D2327] mb-1">
+                          Current Password *
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          value={credCurrentPassword}
+                          onChange={(e) => setCredCurrentPassword(e.target.value)}
+                          placeholder="Current password"
+                          className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-[#1D2327] mb-1">
+                          New Username
+                        </label>
+                        <input
+                          type="text"
+                          value={credNewUsername}
+                          onChange={(e) => setCredNewUsername(e.target.value)}
+                          placeholder="e.g. SHAMIM"
+                          className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-[#1D2327] mb-1">
+                          New Password
+                        </label>
+                        <input
+                          type="password"
+                          value={credNewPassword}
+                          onChange={(e) => setCredNewPassword(e.target.value)}
+                          placeholder="Leave empty to keep current"
+                          className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
+                      <span className="text-[11px] font-semibold text-[#475569]">
+                        Active username: <strong className="text-[#0B1E40]">{adminUsername}</strong>
+                      </span>
+                      <button
+                        type="submit"
+                        disabled={credSaving}
+                        className="px-5 py-2 bg-[#0B1E40] hover:bg-[#007562] text-white text-xs font-bold disabled:opacity-50 cursor-pointer transition-colors"
+                      >
+                        {credSaving ? 'Updating...' : 'Update Username & Password'}
+                      </button>
+                    </div>
+                  </form>
+                </WpMetaBox>
+              </div>
+            )}
+
+            {/* 5. Unlimited Landing Pages Builder with Auto Shareable Links */}
+            {section === 'landing' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+                <form onSubmit={handleCreateLandingPage} className="lg:col-span-5">
+                  <WpMetaBox
+                    title={
+                      editingLpId
+                        ? 'EDIT LANDING PAGE & SAVE CHANGES'
+                        : 'CREATE UNLIMITED LANDING PAGE + AUTO LINK'
+                    }
+                    headerRight={
+                      editingLpId ? (
+                        <button
+                          type="button"
+                          onClick={resetLpDraft}
+                          className="text-[10px] font-extrabold text-[#DC2626] hover:underline cursor-pointer"
+                        >
+                          CANCEL EDIT
+                        </button>
+                      ) : undefined
+                    }
+                  >
+                    <div className="space-y-2.5 text-xs">
+                      <div>
+                        <label className="block font-bold text-[#1D2327] mb-1">CAMPAIGN HEADLINE *</label>
+                        <input
+                          type="text"
+                          required
+                          value={lpDraft.headline}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setLpDraft((l) => ({
+                              ...l,
+                              headline: val,
+                              slug: l.slug ? l.slug : slugifyText(val),
+                            }));
+                          }}
+                          placeholder="EID SPECIAL JAMDANI OFFER!"
+                          className="w-full h-9 px-2.5 border border-[#8C8F94] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-[#1D2327] mb-1">
+                          AUTO URL SLUG (UNIQUE SHARE LINK)
+                        </label>
+                        <div className="flex items-center border border-[#8C8F94] bg-white overflow-hidden">
+                          <span className="px-2 h-9 flex items-center bg-[#F1F5F9] text-[10px] font-mono font-bold text-[#475569] border-r border-[#CBD5E1] shrink-0">
+                            /?LP=
+                          </span>
+                          <input
+                            type="text"
+                            value={lpDraft.slug}
+                            onChange={(e) =>
+                              setLpDraft((l) => ({ ...l, slug: slugifyText(e.target.value) }))
+                            }
+                            placeholder="eid-jamdani-offer"
+                            className="flex-1 h-9 px-2 bg-white font-mono text-[11px] focus:outline-none min-w-0"
+                          />
+                        </div>
+                        <div className="mt-1 text-[10px] font-mono text-[#007562] truncate flex items-center gap-1">
+                          <Link2 className="w-3 h-3 shrink-0" />
+                          <span className="truncate">
+                            {getLandingPageUrl(
+                              lpDraft.slug || slugifyText(lpDraft.headline) || 'your-offer'
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-[#1D2327] mb-1">LINKED PRODUCT</label>
+                        <select
+                          value={lpDraft.productId}
+                          onChange={(e) => {
+                            const p = products.find((x) => x.id === e.target.value);
+                            setLpDraft((l) => ({
+                              ...l,
+                              productId: e.target.value,
+                              offerPrice: p ? Math.round(p.price * (1 - (p.discountPercent || 0) / 100)) : l.offerPrice,
+                              regularPrice: p ? p.price : l.regularPrice,
+                            }));
+                          }}
+                          className="w-full h-9 px-2 border border-[#8C8F94] bg-white"
+                        >
+                          {products.slice(0, 200).map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.sku})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Custom Main Image Save Control */}
+                      <div className="p-2.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-xs space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="font-extrabold text-[#0B1E40] flex items-center gap-1">
+                            <ImageIcon className="w-3.5 h-3.5 text-[#007562]" />
+                            <span>MAIN IMAGE (মূল ছবি সেভ করুন)</span>
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <label className="inline-flex items-center gap-1 px-2 py-1 bg-[#007562] hover:bg-[#005C4D] text-white text-[10px] font-extrabold rounded-xs cursor-pointer">
+                              <Upload className="w-3 h-3" />
+                              <span>UPLOAD</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={handleLpMainImageUpload}
+                                className="hidden"
+                              />
+                            </label>
+                            {lpDraft.mainImage && (
+                              <button
+                                type="button"
+                                onClick={() => setLpDraft((l) => ({ ...l, mainImage: '' }))}
+                                className="p-1 bg-[#FEE2E2] text-[#B91C1C] hover:bg-[#DC2626] hover:text-white rounded-xs cursor-pointer"
+                                title="Clear custom main image"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          value={lpDraft.mainImage}
+                          onChange={(e) => setLpDraft((l) => ({ ...l, mainImage: e.target.value }))}
+                          placeholder="Paste image URL or upload above (optional)"
+                          className="w-full h-8 px-2 border border-[#94A3B8] bg-white text-[11px]"
+                        />
+                        {(lpDraft.mainImage ||
+                          products.find((x) => x.id === lpDraft.productId)?.image) && (
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-16 h-16 bg-white border border-[#CBD5E1] rounded-xs p-1 flex items-center justify-center shrink-0">
+                              <SafeImage
+                                src={
+                                  lpDraft.mainImage ||
+                                  products.find((x) => x.id === lpDraft.productId)?.image ||
+                                  STORE_IMAGES.jamdaniSaree
+                                }
+                                alt="Main preview"
+                                className="w-full h-full object-contain"
+                              />
+                            </div>
+                            <div className="text-[10.5px] font-semibold text-[#475569] leading-snug">
+                              {lpDraft.mainImage
+                                ? 'Custom main image selected — saves with landing page.'
+                                : 'Using linked product photo. Upload or paste URL to override.'}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">OFFER PRICE (৳)</label>
+                          <input
+                            type="number"
+                            value={lpDraft.offerPrice}
+                            onChange={(e) => setLpDraft((l) => ({ ...l, offerPrice: Number(e.target.value) }))}
+                            className="w-full h-9 px-2.5 border border-[#8C8F94] bg-white tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">REGULAR PRICE (৳)</label>
+                          <input
+                            type="number"
+                            value={lpDraft.regularPrice}
+                            onChange={(e) => setLpDraft((l) => ({ ...l, regularPrice: Number(e.target.value) }))}
+                            className="w-full h-9 px-2.5 border border-[#8C8F94] bg-white tabular-nums"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-[#1D2327] mb-1">BADGE TEXT</label>
+                        <input
+                          type="text"
+                          value={lpDraft.badgeText}
+                          onChange={(e) => setLpDraft((l) => ({ ...l, badgeText: e.target.value }))}
+                          className="w-full h-9 px-2.5 border border-[#8C8F94] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-[#1D2327] mb-1">SUBHEADLINE</label>
+                        <textarea
+                          rows={2}
+                          value={lpDraft.subheadline}
+                          onChange={(e) => setLpDraft((l) => ({ ...l, subheadline: e.target.value }))}
+                          className="w-full px-2.5 py-1.5 border border-[#8C8F94] bg-white resize-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-[#1D2327] mb-1">BULLET HIGHLIGHTS (1 PER LINE)</label>
+                        <textarea
+                          rows={3}
+                          value={lpDraft.highlightsText}
+                          onChange={(e) => setLpDraft((l) => ({ ...l, highlightsText: e.target.value }))}
+                          className="w-full px-2.5 py-1.5 border border-[#8C8F94] bg-white resize-none"
+                        />
+                      </div>
+
+                      {/* Related Category + 4+4 = 8 Products Config */}
+                      <div className="p-2.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-xs space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="font-extrabold text-[#0B1E40]">
+                            BOTTOM 8 PRODUCTS (4 + 4 GRID)
+                          </label>
+                          <span className="text-[10px] font-extrabold text-[#007562] bg-[#ECFDF5] border border-[#007562]/25 px-1.5 py-0.5 rounded-xs">
+                            {lpDraft.relatedProductIds.length}/8 SELECTED
+                          </span>
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-[#334155] mb-1">
+                            CATEGORY (AUTO-FILL 8 PRODUCTS)
+                          </label>
+                          <select
+                            value={lpDraft.relatedCategory}
+                            onChange={(e) =>
+                              setLpDraft((l) => ({ ...l, relatedCategory: e.target.value }))
+                            }
+                            className="w-full h-8 px-2 border border-[#94A3B8] bg-white text-[11px]"
+                          >
+                            <option value="">AUTO (LINKED PRODUCT CATEGORY)</option>
+                            {categories.map((cat) => (
+                              <option key={cat.slug} value={cat.slug}>
+                                {cat.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-bold text-[#334155]">
+                              OR HAND-PICK UP TO 8 PRODUCTS
+                            </span>
+                            {lpDraft.relatedProductIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLpDraft((l) => ({ ...l, relatedProductIds: [] }))
+                                }
+                                className="text-[10px] font-bold text-[#DC2626] hover:underline cursor-pointer"
+                              >
+                                CLEAR
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            value={lpRelatedSearch}
+                            onChange={(e) => setLpRelatedSearch(e.target.value)}
+                            placeholder="Search products to pick..."
+                            className="w-full h-7 px-2 border border-[#94A3B8] bg-white text-[11px]"
+                          />
+                          <div className="max-h-36 overflow-y-auto divide-y divide-[#E2E8F0] border border-[#CBD5E1] bg-white">
+                            {filteredLpRelatedProducts.length === 0 ? (
+                              <div className="p-2 text-[10.5px] text-center text-[#64748B]">
+                                No matching products.
+                              </div>
+                            ) : (
+                              filteredLpRelatedProducts.map((rp) => {
+                                const checked = lpDraft.relatedProductIds.includes(rp.id);
+                                const disabled = !checked && lpDraft.relatedProductIds.length >= 8;
+                                return (
+                                  <label
+                                    key={rp.id}
+                                    className={`flex items-center gap-2 px-2 py-1.5 text-[11px] cursor-pointer ${
+                                      checked
+                                        ? 'bg-[#ECFDF5] font-bold text-[#065F46]'
+                                        : disabled
+                                          ? 'opacity-50 cursor-not-allowed text-[#64748B]'
+                                          : 'hover:bg-[#F8FAFC] text-[#1E293B]'
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      disabled={disabled}
+                                      onChange={() => handleToggleLpRelatedProduct(rp.id)}
+                                      className="accent-[#007562] shrink-0"
+                                    />
+                                    <div className="w-7 h-7 bg-white border border-[#E2E8F0] p-0.5 shrink-0 flex items-center justify-center">
+                                      <SafeImage
+                                        src={rp.image}
+                                        alt={rp.name}
+                                        className="w-full h-full object-contain"
+                                      />
+                                    </div>
+                                    <span className="truncate flex-1">{rp.name}</span>
+                                    <span className="text-[10px] font-bold text-[#EA580C] tabular-nums shrink-0">
+                                      {formatBDT(rp.price)}
+                                    </span>
+                                  </label>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex gap-2">
+                      <button
+                        type="submit"
+                        className="flex-1 py-2.5 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        {editingLpId ? 'SAVE & UPDATE LANDING PAGE' : 'PUBLISH & GENERATE LINK'}
+                      </button>
+                      {editingLpId && (
+                        <button
+                          type="button"
+                          onClick={resetLpDraft}
+                          className="px-3 py-2.5 border border-[#94A3B8] bg-white hover:bg-[#F1F5F9] text-[#334155] text-xs font-extrabold cursor-pointer"
+                        >
+                          CANCEL
+                        </button>
+                      )}
+                    </div>
+                  </WpMetaBox>
+                </form>
+
+                <div className="lg:col-span-7">
+                  <WpMetaBox
+                    title={`PUBLISHED LANDING PAGES (${filteredLandingPages.length})`}
+                    noPadding
+                    headerRight={
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={lpSearch}
+                          onChange={(e) => {
+                            setLpSearch(e.target.value);
+                            setLpPage(1);
+                          }}
+                          placeholder="SEARCH SLUG / TITLE..."
+                          className="h-7 w-40 sm:w-48 pl-7 pr-2 border border-[#94A3B8] rounded-xs bg-white text-[11px] font-bold"
+                        />
+                      </div>
+                    }
+                  >
+                    <div className="divide-y divide-[#DCDCDE]">
+                      {visibleLandingPages.length === 0 ? (
+                        <div className="p-8 text-center text-xs font-bold text-[#64748B]">
+                          NO LANDING PAGES MATCH YOUR SEARCH.
+                        </div>
+                      ) : (
+                        visibleLandingPages.map((lp) => {
+                          const prod = products.find((p) => p.id === lp.productId);
+                          const liveUrl = getLandingPageUrl(lp.slug);
+                          return (
+                            <div
+                              key={lp.id}
+                              className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F6F7F7]"
+                            >
+                              <div className="space-y-0.5 min-w-0 flex-1">
+                                <div className="text-[13px] font-extrabold text-[#0F172A] truncate">
+                                  {lp.headline}
+                                </div>
+                                <div className="text-[11px] font-bold text-[#334155] truncate">
+                                  {prod?.name || lp.productId} · OFFER:{' '}
+                                  <strong className="text-[#EA580C] font-black tabular-nums">
+                                    {formatBDT(lp.offerPrice)}
+                                  </strong>
+                                </div>
+                                <div className="text-[10.5px] font-mono font-bold text-[#007562] truncate">
+                                  {liveUrl}
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditLandingPage(lp)}
+                                  title="EDIT IMAGE, TEXT & 8 PRODUCTS"
+                                  className="inline-flex items-center gap-1 px-2 py-1.5 border border-[#0B1E40] bg-white text-[#0B1E40] hover:bg-[#0B1E40] hover:text-white text-[11px] font-extrabold rounded-xs cursor-pointer"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>EDIT</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyLpLink(lp)}
+                                  title="COPY LIVE LINK"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#007562] hover:bg-[#005C4D] text-white text-[11px] font-extrabold rounded-xs cursor-pointer"
+                                >
+                                  {copiedLpId === lp.id ? (
+                                    <Check className="w-3 h-3" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                  <span>{copiedLpId === lp.id ? 'COPIED' : 'COPY LINK'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onPreviewLandingPage(lp.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#F26522] hover:bg-[#D95316] text-white text-[11px] font-extrabold rounded-xs cursor-pointer"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  <span>OPEN</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDuplicateLandingPage(lp)}
+                                  title="DUPLICATE WITH NEW LINK"
+                                  className="px-2 py-1.5 border border-[#2271B1] bg-white text-[#2271B1] hover:bg-[#2271B1] hover:text-white text-[11px] font-extrabold rounded-xs cursor-pointer"
+                                >
+                                  CLONE
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    saveLandingPages(
+                                      landingPages.filter((x) => x.id !== lp.id),
+                                      authToken
+                                    );
+                                    if (editingLpId === lp.id) resetLpDraft();
+                                    showToast('Landing page deleted.');
+                                  }}
+                                  className="w-7 h-7 border border-[#EF4444] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#DC2626] hover:text-white flex items-center justify-center rounded-xs cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                    <div className="px-3 border-t border-[#CBD5E1] bg-[#F8FAFC]">
+                      <PaginationBar
+                        currentPage={safeLpPage}
+                        totalItems={filteredLandingPages.length}
+                        pageSize={ADMIN_LIST_PAGE_SIZE}
+                        onPageChange={setLpPage}
+                      />
+                    </div>
+                  </WpMetaBox>
+                </div>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,68 @@
+export function toBnNum(value: number | string): string {
+  return String(value);
+}
+
+export function formatBDT(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
+  return `৳${safe.toLocaleString('en-US')}`;
+}
+
+export function getDiscountedPrice(price: number, discountPercent?: number): number {
+  if (!discountPercent || discountPercent <= 0) return Math.round(price);
+  return Math.round(price * (1 - Math.min(discountPercent, 90) / 100));
+}
+
+export function formatDateBn(isoString: string): string {
+  try {
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return isoString;
+    const months = [
+      'JAN',
+      'FEB',
+      'MAR',
+      'APR',
+      'MAY',
+      'JUN',
+      'JUL',
+      'AUG',
+      'SEP',
+      'OCT',
+      'NOV',
+      'DEC',
+    ];
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${day} ${months[d.getMonth()]} ${d.getFullYear()}`;
+  } catch {
+    return isoString;
+  }
+}
+
+export function isSafeUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/')) return true;
+  if (trimmed.startsWith('data:image/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizePhoneForLink(phone: string): string {
+  return phone.replace(/[^\d+]/g, '');
+}
+
+export function sanitizePhoneForWhatsApp(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.startsWith('880')) return digits;
+  if (digits.startsWith('01')) return `88${digits}`;
+  return digits;
+}
+
+export function generateOrderId(): string {
+  const year = new Date().getFullYear();
+  const suffix = Math.floor(1000 + Math.random() * 9000);
+  return `BT-${year}-${suffix}`;
+}
