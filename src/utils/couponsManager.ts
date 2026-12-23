@@ -7,6 +7,8 @@ import {
   subscribeLiveCouponsFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
+import { LOCAL_ADMIN_TOKEN } from './localAuth';
+import { subscribeRealtimeEvent } from './realtimeSync';
 
 export const COUPONS_STORAGE_KEY = 'bt-coupons-v2';
 export const COUPONS_UPDATED_EVENT = 'bt-coupons-updated';
@@ -17,6 +19,7 @@ const DEFAULT_COUPONS_WITH_STATUS: CouponDefinition[] = COUPONS.map((c) => ({
 }));
 
 let realtimeAttached = false;
+let hydratedFromServer = false;
 let cloudCouponsSyncedFlag = false;
 let lastCloudCoupons: CouponDefinition[] | null = null;
 
@@ -29,9 +32,29 @@ function persistAndEmit(next: CouponDefinition[]): void {
   window.dispatchEvent(new CustomEvent(COUPONS_UPDATED_EVENT, { detail: next }));
 }
 
-function hydrateCouponsFromCloud(): void {
-  if (realtimeAttached || typeof window === 'undefined') return;
+function hydrateCoupons(): void {
+  if (typeof window === 'undefined') return;
+  if (!hydratedFromServer) {
+    hydratedFromServer = true;
+    void fetch('/api/store/coupons', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { coupons?: CouponDefinition[] } | null) => {
+        if (data && Array.isArray(data.coupons) && data.coupons.length > 0) {
+          persistAndEmit(data.coupons);
+        }
+      })
+      .catch(() => {});
+  }
+
+  if (realtimeAttached) return;
   realtimeAttached = true;
+
+  subscribeRealtimeEvent('coupons', (payload) => {
+    const data = payload as { coupons?: CouponDefinition[] } | null;
+    if (data && Array.isArray(data.coupons)) {
+      persistAndEmit(data.coupons);
+    }
+  });
 
   subscribeLiveStoreMetaFromFirestore((meta) => {
     if (meta.couponsSynced === true) {
@@ -48,6 +71,40 @@ function hydrateCouponsFromCloud(): void {
       persistAndEmit(remote);
     }
   });
+
+  const syncLatest = () => {
+    void fetch('/api/store/coupons', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { coupons?: CouponDefinition[] } | null) => {
+        if (data && Array.isArray(data.coupons) && data.coupons.length > 0) {
+          persistAndEmit(data.coupons);
+        }
+      })
+      .catch(() => {});
+  };
+  window.addEventListener('focus', syncLatest);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncLatest();
+  });
+}
+
+async function pushCouponsToServer(
+  coupons: CouponDefinition[],
+  authToken?: string | null
+): Promise<void> {
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+  try {
+    await fetch('/api/admin/coupons', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ coupons }),
+    });
+  } catch {
+    // Keep local save
+  }
 }
 
 export function getCoupons(): CouponDefinition[] {
@@ -64,10 +121,14 @@ export function getCoupons(): CouponDefinition[] {
   }
 }
 
-export function saveCoupons(coupons: CouponDefinition[]): CouponDefinition[] {
+export function saveCoupons(
+  coupons: CouponDefinition[],
+  authToken?: string | null
+): CouponDefinition[] {
   const prev = getCoupons();
   const nextCodes = new Set(coupons.map((c) => c.code.toUpperCase()));
   persistAndEmit(coupons);
+  void pushCouponsToServer(coupons, authToken);
 
   coupons.forEach((cp) => {
     void saveCouponToFirestore(cp).catch(() => {});
@@ -82,7 +143,7 @@ export function saveCoupons(coupons: CouponDefinition[]): CouponDefinition[] {
 }
 
 export function subscribeCoupons(callback: (coupons: CouponDefinition[]) => void): () => void {
-  hydrateCouponsFromCloud();
+  hydrateCoupons();
   const handleCustom = () => callback(getCoupons());
   const handleStorage = (e: StorageEvent) => {
     if (e.key === COUPONS_STORAGE_KEY) {

@@ -300,6 +300,8 @@ export function VendorDashboardModal({
   }, []);
 
   const firebaseAdminConnected = isVerifiedFirebaseAdmin(firebaseUser);
+  const hasServerSession = Boolean(authToken && authToken !== LOCAL_ADMIN_TOKEN);
+  const liveSyncReady = hasServerSession || firebaseAdminConnected;
 
   // Live Firestore orders subscription when verified Google Admin is connected
   useEffect(() => {
@@ -784,11 +786,9 @@ export function VendorDashboardModal({
       if (updatedProduct) {
         void upsertProductOnServer(updatedProduct, authToken).then((res) => {
           showToast(
-            res.cloudSynced
+            res.ok || res.cloudSynced
               ? 'Product updated LIVE on ALL devices & browsers!'
-              : res.ok
-                ? 'Saved on server (connect Live Cloud for all browsers).'
-                : 'Saved on THIS browser only! Click CONNECT & SYNC above.'
+              : 'Saved on THIS browser only! Click CONNECT & SYNC above.'
           );
         });
         return { saved: updatedProduct, nextList };
@@ -827,11 +827,9 @@ export function VendorDashboardModal({
     saveProducts(nextList, authToken, { skipServerPush: true });
     void upsertProductOnServer(created, authToken).then((res) => {
       showToast(
-        res.cloudSynced
+        res.ok || res.cloudSynced
           ? 'Published LIVE to ALL devices & browsers!'
-          : res.ok
-            ? 'Saved on server (connect Live Cloud for all browsers).'
-            : 'Saved on THIS browser only! Click CONNECT & SYNC above.'
+          : 'Saved on THIS browser only! Click CONNECT & SYNC above.'
       );
     });
     return { saved: created, nextList };
@@ -882,10 +880,10 @@ export function VendorDashboardModal({
     };
     const next = [...categoriesDraft, newCat];
     setCategoriesDraft(next);
-    saveCategories(next);
+    saveCategories(next, authToken);
     setNewCategoryName('');
     showToast(
-      firebaseAdminConnected
+      liveSyncReady
         ? `Category "${cleanName}" synced LIVE to all browsers!`
         : `Category "${cleanName}" saved on THIS browser only — connect Live Cloud!`
     );
@@ -911,10 +909,10 @@ export function VendorDashboardModal({
       },
       ...coupons.filter((c) => c.code !== code),
     ];
-    saveCoupons(next);
+    saveCoupons(next, authToken);
     setCouponDraft({ code: '', label: '', type: 'percent', value: 10, minOrder: 500, active: true });
     showToast(
-      firebaseAdminConnected
+      liveSyncReady
         ? `Coupon ${code} synced LIVE to all browsers!`
         : `Coupon ${code} saved on THIS browser only — connect Live Cloud!`
     );
@@ -922,12 +920,16 @@ export function VendorDashboardModal({
 
   const handleToggleCoupon = (code: string) => {
     saveCoupons(
-      coupons.map((c) => (c.code === code ? { ...c, active: c.active === false ? true : false } : c))
+      coupons.map((c) => (c.code === code ? { ...c, active: c.active === false ? true : false } : c)),
+      authToken
     );
   };
 
   const handleDeleteCoupon = (code: string) => {
-    saveCoupons(coupons.filter((c) => c.code !== code));
+    saveCoupons(
+      coupons.filter((c) => c.code !== code),
+      authToken
+    );
     showToast(`Coupon ${code} deleted.`);
   };
 
@@ -1341,11 +1343,13 @@ export function VendorDashboardModal({
                 disabled={syncingFirebase}
                 title={
                   firebaseAdminConnected
-                    ? `Firebase connected (${firebaseUser?.email}). Click to sync all products now.`
-                    : 'Connect Firebase Google Cloud for permanent product storage & live sync'
+                    ? `Firebase connected (${firebaseUser?.email}). Click to sync all data now.`
+                    : hasServerSession
+                      ? 'Live Server Sync active across all browsers (no Google needed). Optional: click to also link Firebase Google backup.'
+                      : 'Connect Firebase Google Cloud for permanent cross-browser live sync'
                 }
                 className={`inline-flex items-center gap-1 h-8 px-2 border rounded-xs text-[10px] font-extrabold cursor-pointer shrink-0 ${
-                  firebaseAdminConnected
+                  liveSyncReady
                     ? 'border-[#007562] bg-[#E8FAF0] text-[#005C4D]'
                     : 'border-[#F59E0B] bg-[#FEF3C7] text-[#92400E]'
                 }`}
@@ -1356,7 +1360,9 @@ export function VendorDashboardModal({
                     ? 'SYNCING...'
                     : firebaseAdminConnected
                       ? 'FIREBASE LIVE'
-                      : 'CONNECT DB'}
+                      : hasServerSession
+                        ? 'LIVE SYNC'
+                        : 'CONNECT DB'}
                 </span>
               </button>
               <button
@@ -1371,10 +1377,10 @@ export function VendorDashboardModal({
           </div>
         </header>
 
-        {!firebaseAdminConnected && (
+        {!liveSyncReady && (
           <div className="bg-[#FEF3C7] border-b border-[#F59E0B] text-[#78350F] px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs font-extrabold shrink-0">
             <span className="leading-snug">
-              ⚠️ লাইভ ক্লাউড সিঙ্ক বন্ধ আছে — এখন পরিবর্তনগুলো শুধু এই ব্রাউজারেই সেভ হচ্ছে। সব ডিভাইস ও ব্রাউজারে সাথে সাথে আপডেট দেখাতে নিচের বাটনে ক্লিক করে Google কানেক্ট করুন।
+              ⚠️ এই হোস্টিংয়ে ব্যাকএন্ড সার্ভার চালু নেই — এখন পরিবর্তনগুলো শুধু এই ব্রাউজারে সেভ হচ্ছে। সব ডিভাইস ও ব্রাউজারে সাথে সাথে আপডেট দেখাতে কানেক্ট করুন।
             </span>
             <button
               type="button"
@@ -2068,9 +2074,9 @@ export function VendorDashboardModal({
                     <button
                       type="button"
                       onClick={() => {
-                        saveCategories(categoriesDraft);
+                        saveCategories(categoriesDraft, authToken);
                         showToast(
-                          firebaseAdminConnected
+                          liveSyncReady
                             ? 'Categories synced LIVE to all browsers!'
                             : 'Categories saved on THIS browser only — connect Live Cloud!'
                         );
@@ -2122,7 +2128,7 @@ export function VendorDashboardModal({
                             onClick={() => {
                               const next = categoriesDraft.filter((c) => c.id !== cat.id);
                               setCategoriesDraft(next);
-                              saveCategories(next);
+                              saveCategories(next, authToken);
                               showToast('Category deleted.');
                             }}
                             aria-label={`Delete ${cat.name}`}
@@ -2141,6 +2147,7 @@ export function VendorDashboardModal({
             {/* Slider Gallery — Maroon Bilingual Banner Manager */}
             {section === 'sliders' && (
               <SliderGalleryManager
+                authToken={authToken}
                 offersDraft={offersDraft}
                 categories={categories}
                 onChangeOffers={setOffersDraft}
@@ -2239,9 +2246,9 @@ export function VendorDashboardModal({
                       type="button"
                       onClick={() => {
                         saveSiteSettings(settingsDraft, authToken);
-                        saveSpecialOffers(offersDraft);
+                        saveSpecialOffers(offersDraft, authToken);
                         showToast(
-                          firebaseAdminConnected
+                          liveSyncReady
                             ? 'Theme & layout synced LIVE to all browsers!'
                             : 'Saved on THIS browser only — connect Live Cloud!'
                         );
@@ -2421,7 +2428,7 @@ export function VendorDashboardModal({
                         onClick={() => {
                           saveSiteSettings(settingsDraft, authToken);
                           showToast(
-                            firebaseAdminConnected
+                            liveSyncReady
                               ? 'Notice bars synced LIVE to all browsers!'
                               : 'Notice bars saved on THIS browser only — connect Live Cloud!'
                           );
@@ -2444,7 +2451,7 @@ export function VendorDashboardModal({
                     e.preventDefault();
                     saveSiteSettings(settingsDraft, authToken);
                     showToast(
-                      firebaseAdminConnected
+                      liveSyncReady
                         ? 'Store settings synced LIVE to all browsers!'
                         : 'Settings saved on THIS browser only — connect Live Cloud!'
                     );

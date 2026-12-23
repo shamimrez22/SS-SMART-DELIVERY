@@ -115,6 +115,9 @@ interface ServerStoreDB {
   orders: StoredOrder[];
   landingPages: StoredLandingPage[];
   products: Record<string, unknown>[];
+  categories?: Record<string, unknown>[];
+  coupons?: Record<string, unknown>[];
+  offers?: Record<string, unknown> | null;
   settings?: Record<string, unknown> | null;
   tracking?: StoredTrackingSummary;
 }
@@ -260,7 +263,15 @@ function sanitizeLandingPage(raw: unknown): StoredLandingPage | null {
 function loadStoreDB(): ServerStoreDB {
   try {
     if (!fs.existsSync(STORE_DB_FILE)) {
-      return { orders: [], landingPages: [], products: [] };
+      return {
+        orders: [],
+        landingPages: [],
+        products: [],
+        categories: [],
+        coupons: [],
+        offers: null,
+        settings: null,
+      };
     }
     const raw = fs.readFileSync(STORE_DB_FILE, 'utf8');
     const parsed = JSON.parse(raw) as Partial<ServerStoreDB>;
@@ -268,10 +279,22 @@ function loadStoreDB(): ServerStoreDB {
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       landingPages: Array.isArray(parsed.landingPages) ? parsed.landingPages : [],
       products: Array.isArray(parsed.products) ? parsed.products : [],
+      categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+      coupons: Array.isArray(parsed.coupons) ? parsed.coupons : [],
+      offers: parsed.offers && typeof parsed.offers === 'object' ? parsed.offers : null,
       settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : null,
+      tracking: parsed.tracking,
     };
   } catch {
-    return { orders: [], landingPages: [], products: [], settings: null };
+    return {
+      orders: [],
+      landingPages: [],
+      products: [],
+      categories: [],
+      coupons: [],
+      offers: null,
+      settings: null,
+    };
   }
 }
 
@@ -627,9 +650,12 @@ async function createServer(): Promise<void> {
     res.json({ landingPage: found });
   });
 
-  // Real-time SSE client pool for instant cross-device notice bar, products & landing page updates
+  // Real-time SSE client pool for instant cross-device updates across all storefront data
   const sseClients = new Set<express.Response>();
-  const broadcastStoreEvent = (event: 'settings' | 'products' | 'landingPages', payload: unknown) => {
+  const broadcastStoreEvent = (
+    event: 'settings' | 'products' | 'landingPages' | 'categories' | 'coupons' | 'offers',
+    payload: unknown
+  ) => {
     if (sseClients.size === 0) return;
     const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
     for (const client of sseClients) {
@@ -669,6 +695,18 @@ async function createServer(): Promise<void> {
 
   app.get('/api/store/settings', (_req, res) => {
     res.json({ settings: storeDB.settings || null });
+  });
+
+  app.get('/api/store/categories', (_req, res) => {
+    res.json({ categories: Array.isArray(storeDB.categories) ? storeDB.categories : [] });
+  });
+
+  app.get('/api/store/coupons', (_req, res) => {
+    res.json({ coupons: Array.isArray(storeDB.coupons) ? storeDB.coupons : [] });
+  });
+
+  app.get('/api/store/offers', (_req, res) => {
+    res.json({ offers: storeDB.offers || null });
   });
 
   // 2B. Isolated Customer Account Auth (Sign Up, Sign In, Sign Out, Own Profile & Own Orders)
@@ -944,6 +982,56 @@ async function createServer(): Promise<void> {
     persistStoreDB();
     broadcastStoreEvent('settings', { settings: storeDB.settings });
     res.json({ ok: true, settings: storeDB.settings });
+  });
+
+  app.post('/api/admin/categories', requireAdminAuth, largeJson, (req, res) => {
+    const rawList = req.body?.categories;
+    if (!Array.isArray(rawList)) {
+      res.status(400).json({ error: 'INVALID CATEGORIES PAYLOAD.' });
+      return;
+    }
+    storeDB.categories = rawList
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      .map((item) => ({
+        ...item,
+        image: isSafeImageSrc(item.image),
+        ...(item.promoBanner ? { promoBanner: isSafeImageSrc(item.promoBanner) } : {}),
+      }));
+    persistStoreDB();
+    broadcastStoreEvent('categories', { categories: storeDB.categories });
+    res.json({ ok: true, count: storeDB.categories.length });
+  });
+
+  app.post('/api/admin/coupons', requireAdminAuth, standardJson, (req, res) => {
+    const rawList = req.body?.coupons;
+    if (!Array.isArray(rawList)) {
+      res.status(400).json({ error: 'INVALID COUPONS PAYLOAD.' });
+      return;
+    }
+    storeDB.coupons = rawList.filter(
+      (item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object'
+    );
+    persistStoreDB();
+    broadcastStoreEvent('coupons', { coupons: storeDB.coupons });
+    res.json({ ok: true, count: storeDB.coupons.length });
+  });
+
+  app.post('/api/admin/offers', requireAdminAuth, largeJson, (req, res) => {
+    const raw = req.body?.offers;
+    if (!raw || typeof raw !== 'object') {
+      res.status(400).json({ error: 'INVALID OFFERS PAYLOAD.' });
+      return;
+    }
+    const obj = raw as Record<string, unknown>;
+    const heroSlides = Array.isArray(obj.heroSlides)
+      ? obj.heroSlides
+          .filter((s): s is Record<string, unknown> => Boolean(s) && typeof s === 'object')
+          .map((s) => ({ ...s, image: isSafeImageSrc(s.image) }))
+      : [];
+    storeDB.offers = { ...obj, heroSlides };
+    persistStoreDB();
+    broadcastStoreEvent('offers', { offers: storeDB.offers });
+    res.json({ ok: true, offers: storeDB.offers });
   });
 
   // Landing page visitor / order / exit tracking (supports sendBeacon text/plain)

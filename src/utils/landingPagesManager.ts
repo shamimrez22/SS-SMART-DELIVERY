@@ -100,7 +100,6 @@ export function hydrateLandingPagesFromDB(): void {
   if (!realtimeAttached && typeof window !== 'undefined') {
     realtimeAttached = true;
     subscribeRealtimeEvent('landingPages', (payload) => {
-      if (cloudLpAuthoritative) return;
       const data = payload as { landingPages?: LandingPageConfig[] } | null;
       if (data && Array.isArray(data.landingPages)) {
         persistAndEmit(data.landingPages);
@@ -126,6 +125,21 @@ export function hydrateLandingPagesFromDB(): void {
         cloudLpAuthoritative = true;
         persistAndEmit(sorted);
       }
+    });
+
+    const syncLatestLp = () => {
+      void fetch('/api/store/landing-pages', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { landingPages?: LandingPageConfig[] } | null) => {
+          if (data && Array.isArray(data.landingPages) && data.landingPages.length > 0) {
+            persistAndEmit(data.landingPages);
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('focus', syncLatestLp);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') syncLatestLp();
     });
   }
 }

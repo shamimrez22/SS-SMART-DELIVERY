@@ -70,16 +70,29 @@ export function hydrateSiteSettingsFromServer(): void {
   if (!realtimeAttached) {
     realtimeAttached = true;
     subscribeRealtimeEvent('settings', (payload) => {
-      if (cloudSettingsAuthoritative) return;
       const data = payload as { settings?: Partial<SiteSettings> } | null;
       if (data?.settings && typeof data.settings === 'object') {
         applyIncomingSettings(data.settings);
       }
     });
-    // Authoritative real-time push from Firestore cloud
+    // Real-time push from Firestore cloud
     subscribeLiveSiteSettingsFromFirestore((remoteSettings) => {
       cloudSettingsAuthoritative = true;
       applyIncomingSettings(remoteSettings);
+    });
+    const syncLatestSettings = () => {
+      void fetch('/api/store/settings', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { settings?: Partial<SiteSettings> | null } | null) => {
+          if (data?.settings && typeof data.settings === 'object') {
+            applyIncomingSettings(data.settings);
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('focus', syncLatestSettings);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') syncLatestSettings();
     });
   }
 }

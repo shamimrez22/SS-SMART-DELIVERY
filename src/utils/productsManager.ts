@@ -89,7 +89,6 @@ export function hydrateProductsFromDB(): void {
   if (!realtimeAttached && typeof window !== 'undefined') {
     realtimeAttached = true;
     subscribeRealtimeEvent('products', (payload) => {
-      if (cloudProductsAuthoritative) return;
       const evt = payload as { action?: string; product?: Product; id?: string } | null;
       if (!evt) return;
       const current = readInitialSync();
@@ -106,7 +105,6 @@ export function hydrateProductsFromDB(): void {
         void fetch('/api/store/products', { cache: 'no-store' })
           .then((res) => (res.ok ? res.json() : null))
           .then((data: { products?: Product[] } | null) => {
-            if (cloudProductsAuthoritative) return;
             if (data && Array.isArray(data.products)) {
               persistAndEmit(data.products);
             }
@@ -126,7 +124,7 @@ export function hydrateProductsFromDB(): void {
       }
     });
 
-    // Authoritative real-time catalog sync from Firestore across ALL browsers & devices
+    // Real-time catalog sync from Firestore across ALL browsers & devices
     subscribeLiveProductsFromFirestore((remoteProducts, hasDocs) => {
       const sorted = [...remoteProducts].sort(
         (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
@@ -138,13 +136,11 @@ export function hydrateProductsFromDB(): void {
       }
     });
 
-    // Wake-up fallback only when Firestore cloud is not yet authoritative
+    // Wake-up sync: whenever any phone/PC tab becomes visible again, pull freshest server catalog
     const syncLatestProducts = () => {
-      if (cloudProductsAuthoritative) return;
       void fetch('/api/store/products', { cache: 'no-store' })
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { products?: Product[] } | null) => {
-          if (cloudProductsAuthoritative) return;
           if (data && Array.isArray(data.products) && data.products.length > 0) {
             persistAndEmit(data.products);
           }

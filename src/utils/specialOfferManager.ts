@@ -7,13 +7,27 @@ import {
   subscribeLiveHeroSlidesFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
+import { LOCAL_ADMIN_TOKEN } from './localAuth';
+import { subscribeRealtimeEvent } from './realtimeSync';
 
 export const OFFERS_STORAGE_KEY = 'bt-special-offers-v2';
 export const OFFERS_UPDATED_EVENT = 'bt-offers-updated';
 
 let realtimeAttached = false;
+let hydratedFromServer = false;
 let cloudOffersSyncedFlag = false;
 let lastCloudSlides: HeroSlide[] | null = null;
+
+function normalizeOffers(incoming: Partial<SpecialOfferSettings>): SpecialOfferSettings {
+  return {
+    ...DEFAULT_SPECIAL_OFFERS,
+    ...incoming,
+    heroSlides:
+      Array.isArray(incoming.heroSlides) && incoming.heroSlides.length > 0
+        ? incoming.heroSlides
+        : getSpecialOffers().heroSlides,
+  };
+}
 
 function persistAndEmit(next: SpecialOfferSettings): void {
   try {
@@ -24,9 +38,29 @@ function persistAndEmit(next: SpecialOfferSettings): void {
   window.dispatchEvent(new CustomEvent(OFFERS_UPDATED_EVENT, { detail: next }));
 }
 
-function hydrateOffersFromCloud(): void {
-  if (realtimeAttached || typeof window === 'undefined') return;
+function hydrateOffers(): void {
+  if (typeof window === 'undefined') return;
+  if (!hydratedFromServer) {
+    hydratedFromServer = true;
+    void fetch('/api/store/offers', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { offers?: Partial<SpecialOfferSettings> | null } | null) => {
+        if (data?.offers && typeof data.offers === 'object') {
+          persistAndEmit(normalizeOffers(data.offers));
+        }
+      })
+      .catch(() => {});
+  }
+
+  if (realtimeAttached) return;
   realtimeAttached = true;
+
+  subscribeRealtimeEvent('offers', (payload) => {
+    const data = payload as { offers?: Partial<SpecialOfferSettings> } | null;
+    if (data?.offers && typeof data.offers === 'object') {
+      persistAndEmit(normalizeOffers(data.offers));
+    }
+  });
 
   subscribeLiveStoreMetaFromFirestore((meta) => {
     if (meta.offersSynced === true) cloudOffersSyncedFlag = true;
@@ -72,6 +106,40 @@ function hydrateOffersFromCloud(): void {
       persistAndEmit({ ...getSpecialOffers(), heroSlides: remoteSlides });
     }
   });
+
+  const syncLatest = () => {
+    void fetch('/api/store/offers', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { offers?: Partial<SpecialOfferSettings> | null } | null) => {
+        if (data?.offers && typeof data.offers === 'object') {
+          persistAndEmit(normalizeOffers(data.offers));
+        }
+      })
+      .catch(() => {});
+  };
+  window.addEventListener('focus', syncLatest);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncLatest();
+  });
+}
+
+async function pushOffersToServer(
+  next: SpecialOfferSettings,
+  authToken?: string | null
+): Promise<void> {
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+  try {
+    await fetch('/api/admin/offers', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ offers: next }),
+    });
+  } catch {
+    // Keep local save
+  }
 }
 
 export function getSpecialOffers(): SpecialOfferSettings {
@@ -92,10 +160,14 @@ export function getSpecialOffers(): SpecialOfferSettings {
   }
 }
 
-export function saveSpecialOffers(next: SpecialOfferSettings): SpecialOfferSettings {
+export function saveSpecialOffers(
+  next: SpecialOfferSettings,
+  authToken?: string | null
+): SpecialOfferSettings {
   const prev = getSpecialOffers();
   const nextIds = new Set(next.heroSlides.map((s) => s.id));
   persistAndEmit(next);
+  void pushOffersToServer(next, authToken);
 
   next.heroSlides.forEach((slide, idx) => {
     void saveHeroSlideToFirestore(slide, idx).catch(() => {});
@@ -121,7 +193,7 @@ export function saveSpecialOffers(next: SpecialOfferSettings): SpecialOfferSetti
 export function subscribeSpecialOffers(
   callback: (offers: SpecialOfferSettings) => void
 ): () => void {
-  hydrateOffersFromCloud();
+  hydrateOffers();
   const handleCustom = () => callback(getSpecialOffers());
   const handleStorage = (e: StorageEvent) => {
     if (e.key === OFFERS_STORAGE_KEY) {

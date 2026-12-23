@@ -18,6 +18,7 @@ import { saveSpecialOffers } from '../../utils/specialOfferManager';
 import { SafeImage } from '../common/SafeImage';
 
 interface SliderGalleryManagerProps {
+  authToken?: string;
   offersDraft: SpecialOfferSettings;
   categories: Category[];
   onChangeOffers: (next: SpecialOfferSettings) => void;
@@ -36,6 +37,7 @@ const EMPTY_BANNER_FORM = {
 };
 
 export function SliderGalleryManager({
+  authToken,
   offersDraft,
   categories,
   onChangeOffers,
@@ -107,7 +109,7 @@ export function SliderGalleryManager({
       heroSlides: nextSlides,
     };
     onChangeOffers(nextOffers);
-    saveSpecialOffers(nextOffers);
+    saveSpecialOffers(nextOffers, authToken);
     onToast(editingSlideId ? 'BANNER UPDATED & PUBLISHED LIVE!' : 'NEW BANNER PUBLISHED LIVE!');
     resetForm();
   };
@@ -137,7 +139,7 @@ export function SliderGalleryManager({
       heroSlides: offersDraft.heroSlides.filter((s) => s.id !== slideId),
     };
     onChangeOffers(nextOffers);
-    saveSpecialOffers(nextOffers);
+    saveSpecialOffers(nextOffers, authToken);
     if (editingSlideId === slideId) resetForm();
     onToast('BANNER REMOVED & PUBLISHED.');
   };
@@ -150,7 +152,7 @@ export function SliderGalleryManager({
     list.splice(targetIdx, 0, moved);
     const nextOffers: SpecialOfferSettings = { ...offersDraft, heroSlides: list };
     onChangeOffers(nextOffers);
-    saveSpecialOffers(nextOffers);
+    saveSpecialOffers(nextOffers, authToken);
   };
 
   const previewBg = resolveBannerGradientCss(draft.gradient, 0);

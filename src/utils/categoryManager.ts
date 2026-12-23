@@ -7,11 +7,14 @@ import {
   subscribeLiveCategoriesFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
+import { LOCAL_ADMIN_TOKEN } from './localAuth';
+import { subscribeRealtimeEvent } from './realtimeSync';
 
 export const CATEGORIES_STORAGE_KEY = 'bt-categories-v2';
 export const CATEGORIES_UPDATED_EVENT = 'bt-categories-updated';
 
 let realtimeAttached = false;
+let hydratedFromServer = false;
 let cloudCategoriesSyncedFlag = false;
 let lastCloudCategories: Category[] | null = null;
 
@@ -24,9 +27,29 @@ function persistAndEmit(next: Category[]): void {
   window.dispatchEvent(new CustomEvent(CATEGORIES_UPDATED_EVENT, { detail: next }));
 }
 
-function hydrateCategoriesFromCloud(): void {
-  if (realtimeAttached || typeof window === 'undefined') return;
+function hydrateCategories(): void {
+  if (typeof window === 'undefined') return;
+  if (!hydratedFromServer) {
+    hydratedFromServer = true;
+    void fetch('/api/store/categories', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { categories?: Category[] } | null) => {
+        if (data && Array.isArray(data.categories) && data.categories.length > 0) {
+          persistAndEmit(data.categories);
+        }
+      })
+      .catch(() => {});
+  }
+
+  if (realtimeAttached) return;
   realtimeAttached = true;
+
+  subscribeRealtimeEvent('categories', (payload) => {
+    const data = payload as { categories?: Category[] } | null;
+    if (data && Array.isArray(data.categories)) {
+      persistAndEmit(data.categories);
+    }
+  });
 
   subscribeLiveStoreMetaFromFirestore((meta) => {
     if (meta.categoriesSynced === true) {
@@ -43,6 +66,40 @@ function hydrateCategoriesFromCloud(): void {
       persistAndEmit(remote);
     }
   });
+
+  const syncLatest = () => {
+    void fetch('/api/store/categories', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { categories?: Category[] } | null) => {
+        if (data && Array.isArray(data.categories) && data.categories.length > 0) {
+          persistAndEmit(data.categories);
+        }
+      })
+      .catch(() => {});
+  };
+  window.addEventListener('focus', syncLatest);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncLatest();
+  });
+}
+
+async function pushCategoriesToServer(
+  categories: Category[],
+  authToken?: string | null
+): Promise<void> {
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+  try {
+    await fetch('/api/admin/categories', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ categories }),
+    });
+  } catch {
+    // Keep local save
+  }
 }
 
 export function getCategories(): Category[] {
@@ -62,10 +119,11 @@ export function getCategories(): Category[] {
   }
 }
 
-export function saveCategories(categories: Category[]): Category[] {
+export function saveCategories(categories: Category[], authToken?: string | null): Category[] {
   const prev = getCategories();
   const nextIds = new Set(categories.map((c) => c.id || c.slug));
   persistAndEmit(categories);
+  void pushCategoriesToServer(categories, authToken);
 
   categories.forEach((cat, idx) => {
     void saveCategoryToFirestore(cat, idx).catch(() => {});
@@ -79,12 +137,12 @@ export function saveCategories(categories: Category[]): Category[] {
   return categories;
 }
 
-export function resetCategories(): Category[] {
-  return saveCategories(DEFAULT_CATEGORIES);
+export function resetCategories(authToken?: string | null): Category[] {
+  return saveCategories(DEFAULT_CATEGORIES, authToken);
 }
 
 export function subscribeCategories(callback: (categories: Category[]) => void): () => void {
-  hydrateCategoriesFromCloud();
+  hydrateCategories();
   const handleCustom = () => callback(getCategories());
   const handleStorage = (e: StorageEvent) => {
     if (e.key === CATEGORIES_STORAGE_KEY) {
