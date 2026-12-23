@@ -55,6 +55,8 @@ export function VendorHub({
   const [submitting, setSubmitting] = useState(false);
   const [resetting, setResetting] = useState(false);
   const tokenRef = useRef<string | null>(null);
+  const pendingSignOutRef = useRef<Promise<void> | null>(null);
+  const hasOpenedRef = useRef(false);
   tokenRef.current = authToken;
 
   const clearAndRevokeSession = () => {
@@ -73,12 +75,22 @@ export function VendorHub({
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => {});
     }
-    void signOutAdminFromFirebase().catch(() => {});
+    const p = signOutAdminFromFirebase()
+      .catch(() => {})
+      .finally(() => {
+        if (pendingSignOutRef.current === p) pendingSignOutRef.current = null;
+      });
+    pendingSignOutRef.current = p;
   };
 
-  // Every time the Admin Panel opens or closes, force a fresh login
+  // Every time the Admin Panel opens or closes (not on initial storefront boot), force a fresh login
   useEffect(() => {
-    clearAndRevokeSession();
+    if (open) {
+      hasOpenedRef.current = true;
+      clearAndRevokeSession();
+    } else if (hasOpenedRef.current) {
+      clearAndRevokeSession();
+    }
   }, [open]);
 
   if (!open) return null;
@@ -112,6 +124,9 @@ export function VendorHub({
   };
 
   const signInViaFirebaseFallback = async (identifier: string, password: string) => {
+    if (pendingSignOutRef.current) {
+      await pendingSignOutRef.current;
+    }
     const user = await signInAdminWithEmailPassword(identifier, password);
     setFirebaseAdminSession(true);
     setAdminUsername(user.email || ADMIN_FIREBASE_EMAIL);

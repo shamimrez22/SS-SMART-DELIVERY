@@ -489,7 +489,10 @@ export async function deleteLandingPageFromFirestore(landingPageId: string): Pro
 }
 
 export async function saveSiteSettingsToFirestore(settings: SiteSettings): Promise<boolean> {
-  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) {
+    console.warn('saveSiteSettingsToFirestore skipped: verified Firebase admin not signed in.');
+    return false;
+  }
   const path = 'siteSettings/global';
   const payload: Record<string, unknown> = {
     siteName: clampString(settings.siteName, 120) || 'SS SMART DELIVERY',
@@ -524,12 +527,12 @@ export async function saveSiteSettingsToFirestore(settings: SiteSettings): Promi
     nagadNumber: clampString(settings.nagadNumber, 40),
     metaPixelId: clampString(settings.metaPixelId, 80),
     primaryColor: clampString(settings.primaryColor, 30),
-    gridCols: Math.max(2, Math.min(6, Number(settings.gridCols) || 6)),
+    gridCols: Math.max(2, Math.min(6, Math.round(Number(settings.gridCols) || 6))),
     showLiveSupport: settings.showLiveSupport !== false,
     courierName: clampString(settings.courierName, 80),
-    freeDeliveryThreshold: Math.max(0, Math.min(10000000, Number(settings.freeDeliveryThreshold) || 0)),
-    dhakaDeliveryCharge: Math.max(0, Math.min(100000, Number(settings.dhakaDeliveryCharge) || 0)),
-    outsideDeliveryCharge: Math.max(0, Math.min(100000, Number(settings.outsideDeliveryCharge) || 0)),
+    freeDeliveryThreshold: Math.max(0, Math.min(10000000, Math.round(Number(settings.freeDeliveryThreshold) || 0))),
+    dhakaDeliveryCharge: Math.max(0, Math.min(100000, Math.round(Number(settings.dhakaDeliveryCharge) || 0))),
+    outsideDeliveryCharge: Math.max(0, Math.min(100000, Math.round(Number(settings.outsideDeliveryCharge) || 0))),
     updatedAt: serverTimestamp(),
   };
 

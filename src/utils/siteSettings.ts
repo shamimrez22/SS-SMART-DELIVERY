@@ -122,7 +122,7 @@ export async function pushSiteSettingsToServer(
 export async function saveSiteSettingsAsync(
   next: SiteSettings,
   authToken?: string | null
-): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
+): Promise<{ cloudSynced: boolean; serverSynced: boolean; error?: string }> {
   try {
     localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(next));
   } catch {
@@ -130,16 +130,21 @@ export async function saveSiteSettingsAsync(
   }
   window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: next }));
 
+  let cloudError: string | undefined;
   const [serverSynced, cloudSynced] = await Promise.all([
     pushSiteSettingsToServer(next, authToken),
-    saveSiteSettingsToFirestore(next).catch(() => false),
+    saveSiteSettingsToFirestore(next).catch((err) => {
+      cloudError = err instanceof Error ? err.message : String(err);
+      console.error('saveSiteSettingsToFirestore failed:', cloudError);
+      return false;
+    }),
   ]);
 
   if (cloudSynced) {
     cloudSettingsAuthoritative = true;
   }
 
-  return { cloudSynced, serverSynced };
+  return { cloudSynced, serverSynced, error: cloudError };
 }
 
 export function saveSiteSettings(next: SiteSettings, authToken?: string | null): SiteSettings {

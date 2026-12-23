@@ -1471,12 +1471,21 @@ export function VendorDashboardModal({
           </div>
         )}
 
-        {toast && (
-          <div className="bg-[#007562] text-white px-4 py-1.5 text-xs font-extrabold flex items-center justify-center gap-2 shrink-0">
-            <Check className="w-3.5 h-3.5" strokeWidth={3} />
-            <span>{toast}</span>
-          </div>
-        )}
+        {toast && (() => {
+          const isWarning = /THIS browser only|locally|failed|error|connect Live Cloud|LOGIN TO LIVE/i.test(
+            toast
+          );
+          return (
+            <div
+              className={`px-4 py-1.5 text-xs font-extrabold flex items-center justify-center gap-2 shrink-0 ${
+                isWarning ? 'bg-[#B45309] text-white' : 'bg-[#007562] text-white'
+              }`}
+            >
+              <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={3} />
+              <span>{toast}</span>
+            </div>
+          );
+        })()}
 
         <main className="admin-crisp flex-1 overflow-y-auto bg-[#E2E8F0] p-2.5 sm:p-4">
           <div className="w-full">
@@ -2580,7 +2589,9 @@ export function VendorDashboardModal({
                           showToast(
                             status.cloudSynced || status.serverSynced
                               ? 'Notice bars synced LIVE to all browsers!'
-                              : 'Notice bars saved on THIS browser only — connect Live Cloud!'
+                              : status.error
+                                ? `Cloud sync failed: ${status.error.slice(0, 120)}`
+                                : 'Notice bars saved on THIS browser only — connect Live Cloud!'
                           );
                         }}
                         className="px-6 py-2.5 bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-extrabold cursor-pointer rounded-xs"

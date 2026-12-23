@@ -279,15 +279,27 @@ export default function App() {
   }, [settings.primaryColor]);
 
   useEffect(() => {
-    localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    try {
+      localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    } catch {
+      // Ignore storage quota or blocked storage errors
+    }
   }, [cart]);
 
   useEffect(() => {
-    localStorage.setItem(WISHLIST_KEY, JSON.stringify(wishlistIds));
+    try {
+      localStorage.setItem(WISHLIST_KEY, JSON.stringify(wishlistIds));
+    } catch {
+      // Ignore storage quota or blocked storage errors
+    }
   }, [wishlistIds]);
 
   useEffect(() => {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(recentlyViewedIds.slice(0, 12)));
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(recentlyViewedIds.slice(0, 12)));
+    } catch {
+      // Ignore storage quota or blocked storage errors
+    }
   }, [recentlyViewedIds]);
 
   // Product updates automatically flow through productMap.get(activeProductId)
