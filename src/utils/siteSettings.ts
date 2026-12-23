@@ -4,6 +4,7 @@ import {
   saveSiteSettingsToFirestore,
   subscribeLiveSiteSettingsFromFirestore,
 } from './firebase';
+import { LOCAL_ADMIN_TOKEN } from './localAuth';
 import { subscribeRealtimeEvent } from './realtimeSync';
 
 export const SITE_SETTINGS_STORAGE_KEY = 'ss-site-settings-v3';
@@ -84,7 +85,7 @@ export async function pushSiteSettingsToServer(
   next: SiteSettings,
   authToken?: string | null
 ): Promise<void> {
-  if (!authToken) return;
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
   try {
     await fetch('/api/admin/settings', {
       method: 'POST',

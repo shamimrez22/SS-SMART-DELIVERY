@@ -7,6 +7,7 @@ import {
 } from './firebase';
 import { generateOrderId } from './formatters';
 import { readJsonSafe } from './http';
+import { extractLocalCustomerUserId, isLocalCustomerToken, LOCAL_ADMIN_TOKEN } from './localAuth';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
 
 export const ORDERS_STORAGE_KEY = 'bt-orders-v2';
@@ -97,8 +98,10 @@ export function addOrderFromCheckout(
   customerToken?: string | null
 ): Order {
   const now = new Date().toISOString();
+  const localUid = extractLocalCustomerUserId(customerToken);
   const newOrder: Order = {
     ...payload,
+    ...(localUid ? { userId: localUid } : {}),
     id: generateOrderId(),
     status: 'Pending',
     createdAt: now,
@@ -108,12 +111,16 @@ export function addOrderFromCheckout(
   const next = [newOrder, ...existing];
   saveOrders(next);
   void createOrderInFirestore(newOrder);
-  void postOrderToServer(newOrder, customerToken === '__firebase_customer__' ? null : customerToken);
+  const serverToken =
+    customerToken === '__firebase_customer__' || isLocalCustomerToken(customerToken)
+      ? null
+      : customerToken;
+  void postOrderToServer(newOrder, serverToken);
   return newOrder;
 }
 
 export async function syncAdminOrdersFromServer(authToken: string): Promise<Order[] | null> {
-  if (!authToken) return null;
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return null;
   try {
     const res = await fetch('/api/admin/orders', {
       headers: { Authorization: `Bearer ${authToken}` },
@@ -134,7 +141,7 @@ export async function updateOrderOnServer(
   patch: Partial<Order>,
   authToken?: string | null
 ): Promise<void> {
-  if (!authToken) return;
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
   try {
     await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
       method: 'PUT',
@@ -153,7 +160,7 @@ export async function deleteOrderOnServer(
   orderId: string,
   authToken?: string | null
 ): Promise<void> {
-  if (!authToken) return;
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
   try {
     await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
       method: 'DELETE',
@@ -170,7 +177,7 @@ export async function bulkOrdersOnServer(
   authToken?: string | null,
   status?: OrderStatus
 ): Promise<void> {
-  if (!authToken || ids.length === 0) return;
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN || ids.length === 0) return;
   try {
     await fetch('/api/admin/orders/bulk', {
       method: 'POST',

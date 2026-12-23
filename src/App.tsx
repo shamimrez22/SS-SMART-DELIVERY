@@ -42,6 +42,7 @@ import type {
 } from './types';
 import { loadMyOrdersFromFirestore, signOutAdminFromFirebase } from './utils/firebase';
 import { readJsonSafe } from './utils/http';
+import { extractLocalCustomerUserId, isLocalCustomerToken } from './utils/localAuth';
 import { getCategories, subscribeCategories } from './utils/categoryManager';
 import { getCoupons, subscribeCoupons } from './utils/couponsManager';
 import { getDiscountedPrice } from './utils/formatters';
@@ -150,6 +151,11 @@ export default function App() {
       }
       return;
     }
+    if (isLocalCustomerToken(tok)) {
+      const localUid = extractLocalCustomerUserId(tok);
+      setCustomerOrders(localUid ? getOrders().filter((o) => o.userId === localUid) : []);
+      return;
+    }
     try {
       const res = await fetch('/api/auth/my-orders', {
         headers: { Authorization: `Bearer ${tok}` },
@@ -193,7 +199,7 @@ export default function App() {
       } catch {
         // ignore
       }
-    } else if (tok) {
+    } else if (tok && !isLocalCustomerToken(tok)) {
       try {
         await fetch('/api/auth/logout', {
           method: 'POST',

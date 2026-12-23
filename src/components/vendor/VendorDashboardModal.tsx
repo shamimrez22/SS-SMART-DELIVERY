@@ -54,7 +54,12 @@ import {
   pushLandingPagesToServer,
   saveLandingPages,
 } from '../../utils/landingPagesManager';
-import { readJsonSafe } from '../../utils/http';
+import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
+import {
+  LOCAL_ADMIN_TOKEN,
+  syncLocalAdminFromServerLogin,
+  updateLocalAdminAccount,
+} from '../../utils/localAuth';
 import { getOrders, saveOrders, syncAdminOrdersFromServer } from '../../utils/ordersManager';
 import {
   deleteProductOnServer,
@@ -169,6 +174,24 @@ export function VendorDashboardModal({
     }
     setCredSaving(true);
     try {
+      if (authToken === LOCAL_ADMIN_TOKEN || !authToken) {
+        const localRes = await updateLocalAdminAccount(
+          credCurrentPassword.trim(),
+          credNewUsername.trim(),
+          credNewPassword.trim()
+        );
+        if (!localRes.ok) throw new Error(localRes.error || 'Could not update credentials.');
+        if (localRes.username) {
+          onAdminUsernameChange(localRes.username);
+          setCredNewUsername(localRes.username);
+        }
+        setCredCurrentPassword('');
+        setCredNewPassword('');
+        setCredMessage({ type: 'ok', text: 'ইউজারনেম ও পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!' });
+        showToast('Admin login credentials updated!');
+        return;
+      }
+
       const res = await fetch('/api/admin/credentials', {
         method: 'POST',
         headers: {
@@ -182,7 +205,27 @@ export function VendorDashboardModal({
         }),
       });
       const parsed = await readJsonSafe<{ username?: string; error?: string }>(res);
+      if (isBackendUnavailable(parsed)) {
+        const localRes = await updateLocalAdminAccount(
+          credCurrentPassword.trim(),
+          credNewUsername.trim(),
+          credNewPassword.trim()
+        );
+        if (!localRes.ok) throw new Error(localRes.error || 'Could not update credentials.');
+        if (localRes.username) {
+          onAdminUsernameChange(localRes.username);
+          setCredNewUsername(localRes.username);
+        }
+        setCredCurrentPassword('');
+        setCredNewPassword('');
+        setCredMessage({ type: 'ok', text: 'ইউজারনেম ও পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!' });
+        showToast('Admin login credentials updated!');
+        return;
+      }
       if (!parsed.ok) throw new Error(parsed.error || parsed.data?.error || 'Could not update credentials.');
+      const nextUser = parsed.data?.username || credNewUsername.trim() || adminUsername;
+      const nextPass = credNewPassword.trim() || credCurrentPassword.trim();
+      void syncLocalAdminFromServerLogin(nextUser, nextPass);
       if (parsed.data?.username) {
         onAdminUsernameChange(parsed.data.username);
         setCredNewUsername(parsed.data.username);
@@ -207,11 +250,14 @@ export function VendorDashboardModal({
   const [autoRefreshLeft, setAutoRefreshLeft] = useState(AUTO_REFRESH_INTERVAL_SEC);
   const [isRefreshingAdmin, setIsRefreshingAdmin] = useState(false);
 
+  const hasServerToken = Boolean(authToken && authToken !== LOCAL_ADMIN_TOKEN);
+
   const runAdminLiveRefresh = async (silent = true) => {
-    if (!authToken) return;
     setIsRefreshingAdmin(true);
     try {
-      await syncAdminOrdersFromServer(authToken);
+      if (hasServerToken) {
+        await syncAdminOrdersFromServer(authToken);
+      }
       window.dispatchEvent(new CustomEvent('bt-admin-auto-refresh'));
       if (!silent) showToast('Admin data refreshed live!');
     } finally {
@@ -222,13 +268,13 @@ export function VendorDashboardModal({
 
   // Publish local funnels/products to server & pull latest customer orders when admin logs in
   useEffect(() => {
-    if (!authToken) return;
+    if (!hasServerToken) return;
     void syncAdminOrdersFromServer(authToken);
     if (landingPages.length > 0) void pushLandingPagesToServer(landingPages, authToken);
     if (products.length > 0) void pushProductsToServer(products, authToken);
     // Run once per admin login token
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authToken]);
+  }, [authToken, hasServerToken]);
 
   useEffect(() => {
     if (!authToken || !autoRefreshEnabled) return;

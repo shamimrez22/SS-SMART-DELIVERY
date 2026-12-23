@@ -15,6 +15,13 @@ import {
   signInAdminWithGoogle,
 } from '../../utils/firebase';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
+import {
+  hasLocalAdminAccount,
+  LOCAL_ADMIN_TOKEN,
+  setupLocalAdminAccount,
+  syncLocalAdminFromServerLogin,
+  verifyLocalAdminAccount,
+} from '../../utils/localAuth';
 import { VendorDashboardModal } from './VendorDashboardModal';
 
 interface VendorHubProps {
@@ -45,7 +52,9 @@ export function VendorHub({
   onPreviewLandingPage,
 }: VendorHubProps) {
   const [authToken, setAuthToken] = useState<string | null>(null);
+  const [localAdminSession, setLocalAdminSession] = useState(false);
   const [firebaseAdminSession, setFirebaseAdminSession] = useState(false);
+  const [needsLocalSetup, setNeedsLocalSetup] = useState(false);
   const [adminUsername, setAdminUsername] = useState('');
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -59,12 +68,14 @@ export function VendorHub({
     const token = tokenRef.current;
     tokenRef.current = null;
     setAuthToken(null);
+    setLocalAdminSession(false);
     setFirebaseAdminSession(false);
+    setNeedsLocalSetup(false);
     setAdminUsername('');
     setUsernameInput('');
     setPasswordInput('');
     setErrorMsg('');
-    if (token) {
+    if (token && token !== LOCAL_ADMIN_TOKEN) {
       fetch('/api/admin/logout', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
@@ -107,60 +118,95 @@ export function VendorHub({
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Google দিয়ে সাইন ইন করা যায়নি। পপআপ ব্লক বন্ধ করে আবার চেষ্টা করুন।'
+          : 'Google দিয়ে সাইন ইন করা যায়নি। আবার চেষ্টা করুন।'
       );
     } finally {
       setGoogleSubmitting(false);
     }
   };
 
+  const handleLocalFallback = async (username: string, password: string) => {
+    const exists = await hasLocalAdminAccount();
+    if (!exists) {
+      setNeedsLocalSetup(true);
+      setErrorMsg(
+        'প্রথমবার এই ব্রাউজারে অ্যাডমিন প্রবেশের জন্য আপনার পছন্দের ইউজারনেম ও পাসওয়ার্ড সেট করুন — পরের বার থেকে এগুলো দিয়েই সরাসরি ঢুকতে পারবেন।'
+      );
+      return;
+    }
+    const result = await verifyLocalAdminAccount(username, password);
+    if (!result.ok) {
+      setErrorMsg(result.error || 'ইউজারনেম অথবা পাসওয়ার্ড সঠিক নয়।');
+      return;
+    }
+    setLocalAdminSession(true);
+    setAdminUsername(result.username || username);
+    setUsernameInput('');
+    setPasswordInput('');
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
-    if (!usernameInput.trim() || !passwordInput.trim()) {
-      setErrorMsg('Please enter both username and password.');
+    const username = usernameInput.trim();
+    const password = passwordInput.trim();
+    if (!username || !password) {
+      setErrorMsg('অনুগ্রহ করে ইউজারনেম এবং পাসওয়ার্ড দিন।');
       return;
     }
 
     setSubmitting(true);
     try {
+      if (needsLocalSetup) {
+        const setupRes = await setupLocalAdminAccount(username, password);
+        if (!setupRes.ok) {
+          setErrorMsg(setupRes.error || 'সেটআপ করা যায়নি।');
+          return;
+        }
+        setNeedsLocalSetup(false);
+        setLocalAdminSession(true);
+        setAdminUsername(setupRes.username || username);
+        setUsernameInput('');
+        setPasswordInput('');
+        return;
+      }
+
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: usernameInput.trim(),
-          password: passwordInput.trim(),
-        }),
+        body: JSON.stringify({ username, password }),
       });
       const parsed = await readJsonSafe<{ token?: string; username?: string; error?: string }>(res);
       if (isBackendUnavailable(parsed)) {
-        throw new Error(
-          'লাইভ সার্ভারে ইউজারনেম/পাসওয়ার্ড API চালু নেই। নিচের "Sign In with Google (Admin)" বাটন দিয়ে সাথে সাথে অ্যাডমিন প্যানেলে প্রবেশ করুন।'
-        );
+        await handleLocalFallback(username, password);
+        return;
       }
       if (!parsed.ok || !parsed.data?.token) {
-        throw new Error(parsed.error || parsed.data?.error || 'Invalid username or password.');
+        throw new Error(parsed.error || parsed.data?.error || 'ইউজারনেম অথবা পাসওয়ার্ড সঠিক নয়।');
       }
+      void syncLocalAdminFromServerLogin(parsed.data.username || username, password);
       setAuthToken(parsed.data.token);
-      setAdminUsername(parsed.data.username || usernameInput.trim());
+      setAdminUsername(parsed.data.username || username);
       setUsernameInput('');
       setPasswordInput('');
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'সার্ভারের সাথে সংযোগ হয়নি। নিচের "Sign In with Google (Admin)" ব্যবহার করুন।'
-      );
+      const msg = err instanceof Error ? err.message : '';
+      // Network failure (offline / CORS / static host blocking POST) falls back cleanly to in-app PBKDF2 login
+      if (!msg || err instanceof TypeError) {
+        await handleLocalFallback(username, password);
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (authToken || firebaseAdminSession) {
+  if (authToken || localAdminSession || firebaseAdminSession) {
     return (
       <VendorDashboardModal
-        authToken={authToken || ''}
+        authToken={authToken || (localAdminSession ? LOCAL_ADMIN_TOKEN : '')}
         adminUsername={adminUsername}
         onAdminUsernameChange={setAdminUsername}
         orders={orders}
@@ -204,38 +250,28 @@ export function VendorHub({
             <Lock className="w-5 h-5" />
           </div>
           <h2 className="text-2xl font-extrabold text-[#0F172A] pt-1">
-            Admin Panel Sign In
+            {needsLocalSetup ? 'Set Admin Login' : 'Admin Panel Sign In'}
           </h2>
           <p className="text-sm font-medium text-[#475569] leading-relaxed">
-            Google Admin অ্যাকাউন্ট অথবা আপনার ইউজারনেম ও পাসওয়ার্ড দিয়ে অ্যাডমিন প্যানেলে প্রবেশ করুন।
+            {needsLocalSetup
+              ? 'এই ব্রাউজারের জন্য আপনার অ্যাডমিন ইউজারনেম ও পাসওয়ার্ড সেট করুন।'
+              : 'আপনার ইউজারনেম ও পাসওয়ার্ড দিয়ে অ্যাডমিন প্যানেলে প্রবেশ করুন।'}
           </p>
         </div>
 
-        {errorMsg && (
-          <div className="mb-4 bg-red-50 border border-red-200 rounded-xs p-3 text-xs font-semibold text-red-700 normal-case">
-            {errorMsg}
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={handleGoogleAdminLogin}
-          disabled={googleSubmitting}
-          className="w-full h-10 mb-4 bg-[#0B1E40] hover:bg-[#F26522] text-white rounded-xs font-bold text-xs inline-flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
-        >
-          <Cloud className="w-4 h-4" />
-          <span>
-            {googleSubmitting ? 'Google যাচাই হচ্ছে...' : 'Sign In with Google (Admin)'}
-          </span>
-        </button>
-
-        <div className="relative flex items-center gap-2 my-3">
-          <div className="flex-1 h-px bg-gray-200" />
-          <span className="text-[10.5px] font-bold text-gray-400">অথবা ইউজারনেম ও পাসওয়ার্ড</span>
-          <div className="flex-1 h-px bg-gray-200" />
-        </div>
-
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
+          {errorMsg && (
+            <div
+              className={`border rounded-xs p-3 text-xs font-semibold normal-case ${
+                needsLocalSetup
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-red-50 border-red-200 text-red-700'
+              }`}
+            >
+              {errorMsg}
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">
               Username
@@ -246,6 +282,7 @@ export function VendorHub({
                 type="text"
                 name="admin-login-user"
                 required
+                autoFocus
                 autoComplete="off"
                 value={usernameInput}
                 onChange={(e) => setUsernameInput(e.target.value)}
@@ -280,9 +317,29 @@ export function VendorHub({
             className="w-full h-10 bg-[#007562] hover:bg-[#005C4D] text-white rounded-xs font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>{submitting ? 'Signing in...' : 'Sign In to Dashboard'}</span>
+            <span>
+              {submitting
+                ? 'Signing in...'
+                : needsLocalSetup
+                  ? 'Save & Enter Dashboard'
+                  : 'Sign In to Dashboard'}
+            </span>
           </button>
         </form>
+
+        <div className="mt-4 pt-3 border-t border-gray-100 text-center">
+          <button
+            type="button"
+            onClick={handleGoogleAdminLogin}
+            disabled={googleSubmitting}
+            className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold text-gray-500 hover:text-[#0B1E40] cursor-pointer transition-colors disabled:opacity-60"
+          >
+            <Cloud className="w-3.5 h-3.5" />
+            <span>
+              {googleSubmitting ? 'Connecting...' : 'Optional: Sign In with Google (Cloud Sync)'}
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );

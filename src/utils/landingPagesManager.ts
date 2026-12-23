@@ -4,6 +4,7 @@ import {
   saveLandingPageToFirestore,
   subscribeLiveLandingPagesFromFirestore,
 } from './firebase';
+import { LOCAL_ADMIN_TOKEN } from './localAuth';
 import { subscribeRealtimeEvent } from './realtimeSync';
 import { idbGet, idbSet, safeLocalSet, slugifyText } from './scaledStore';
 
@@ -109,7 +110,7 @@ export async function pushLandingPagesToServer(
   pages: LandingPageConfig[],
   authToken?: string | null
 ): Promise<void> {
-  if (!authToken) return;
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
   try {
     await fetch('/api/admin/landing-pages', {
       method: 'POST',

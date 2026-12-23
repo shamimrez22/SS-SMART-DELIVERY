@@ -1,4 +1,5 @@
 import { readJsonSafe } from './http';
+import { LOCAL_ADMIN_TOKEN } from './localAuth';
 
 export type TrackingEventType = 'visit' | 'order' | 'exit';
 
@@ -124,7 +125,7 @@ export function trackLandingEvent(payload: {
 }
 
 export async function fetchAdminTrackingStats(authToken?: string): Promise<TrackingSummary> {
-  if (authToken) {
+  if (authToken && authToken !== LOCAL_ADMIN_TOKEN) {
     try {
       const res = await fetch('/api/admin/tracking', {
         headers: { Authorization: `Bearer ${authToken}` },
@@ -146,7 +147,7 @@ export async function resetAdminTrackingStats(authToken?: string): Promise<boole
   } catch {
     // ignore
   }
-  if (!authToken) return true;
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return true;
   try {
     const res = await fetch('/api/admin/tracking/reset', {
       method: 'POST',

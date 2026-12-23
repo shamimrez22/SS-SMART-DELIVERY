@@ -5,6 +5,7 @@ import {
   saveProductToFirestore,
   subscribeLiveProductsFromFirestore,
 } from './firebase';
+import { LOCAL_ADMIN_TOKEN } from './localAuth';
 import { subscribeRealtimeEvent } from './realtimeSync';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
 
@@ -130,7 +131,7 @@ export async function pushProductsToServer(
   products: Product[],
   authToken?: string | null
 ): Promise<void> {
-  if (!authToken) return;
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
   try {
     await fetch('/api/admin/products', {
       method: 'POST',
@@ -151,7 +152,7 @@ export async function upsertProductOnServer(
 ): Promise<{ ok: boolean }> {
   // Persist permanently to Firestore in parallel when verified admin is connected
   const cloudOk = await saveProductToFirestore(product).catch(() => false);
-  if (!authToken) return { ok: cloudOk };
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return { ok: cloudOk };
   try {
     const res = await fetch('/api/admin/products/upsert', {
       method: 'POST',
@@ -172,7 +173,7 @@ export async function deleteProductOnServer(
   authToken?: string | null
 ): Promise<void> {
   void deleteProductFromFirestore(productId).catch(() => {});
-  if (!authToken) return;
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
   try {
     await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
       method: 'DELETE',
