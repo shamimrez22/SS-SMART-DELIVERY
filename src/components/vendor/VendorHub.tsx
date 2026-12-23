@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Lock, ShieldCheck, User, X } from 'lucide-react';
+import { Cloud, Lock, ShieldCheck, User, X } from 'lucide-react';
 import type {
   Category,
   CouponDefinition,
@@ -9,6 +9,12 @@ import type {
   SiteSettings,
   SpecialOfferSettings,
 } from '../../types';
+import {
+  ADMIN_FIREBASE_EMAIL,
+  isVerifiedFirebaseAdmin,
+  signInAdminWithGoogle,
+  signOutAdminFromFirebase,
+} from '../../utils/firebase';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import {
   hasLocalAdminAccount,
@@ -47,11 +53,13 @@ export function VendorHub({
 }: VendorHubProps) {
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [localAdminSession, setLocalAdminSession] = useState(false);
+  const [firebaseAdminSession, setFirebaseAdminSession] = useState(false);
   const [adminUsername, setAdminUsername] = useState('');
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = authToken;
 
@@ -60,6 +68,7 @@ export function VendorHub({
     tokenRef.current = null;
     setAuthToken(null);
     setLocalAdminSession(false);
+    setFirebaseAdminSession(false);
     setAdminUsername('');
     setUsernameInput('');
     setPasswordInput('');
@@ -88,11 +97,50 @@ export function VendorHub({
     onClose();
   };
 
+  const handleGoogleAdminLogin = async () => {
+    setErrorMsg('');
+    setGoogleSubmitting(true);
+    try {
+      const user = await signInAdminWithGoogle();
+      if (!isVerifiedFirebaseAdmin(user)) {
+        await signOutAdminFromFirebase().catch(() => {});
+        setErrorMsg(
+          `অ্যাক্সেস অনুমোদিত নয়। শুধুমাত্র নির্ধারিত অ্যাডমিন (${ADMIN_FIREBASE_EMAIL}) প্রবেশ করতে পারবেন।`
+        );
+        return;
+      }
+      setFirebaseAdminSession(true);
+      setAdminUsername(user.displayName || user.email || 'ADMIN');
+      setUsernameInput('');
+      setPasswordInput('');
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const rawMsg = err instanceof Error ? err.message : '';
+      if (code === 'auth/unauthorized-domain' || rawMsg.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setErrorMsg(
+          `এই ডোমেইনটি (${host}) এখনো Firebase Authorized Domains-এ যোগ হয়নি।`
+        );
+      } else if (code === 'auth/popup-closed-by-user' || rawMsg.includes('popup-closed-by-user')) {
+        setErrorMsg('সাইন-ইন উইন্ডো বন্ধ করা হয়েছে। আবার চেষ্টা করুন।');
+      } else if (code === 'auth/popup-blocked' || rawMsg.includes('popup-blocked')) {
+        setErrorMsg('ব্রাউজার পপ-আপ ব্লক করেছে। পপ-আপ অনুমোদন করে আবার চেষ্টা করুন।');
+      } else {
+        setErrorMsg(rawMsg || 'সাইন ইন করা যায়নি। আবার চেষ্টা করুন।');
+      }
+    } finally {
+      setGoogleSubmitting(false);
+    }
+  };
+
   const handleVerifiedLocalFallback = async (username: string, password: string) => {
     const exists = await hasLocalAdminAccount();
     if (!exists) {
       setErrorMsg(
-        'এই লিংকে ব্যাকএন্ড সার্ভার চালু নেই, তাই এখান থেকে ইউজারনেম ও পাসওয়ার্ড যাচাই করা যাচ্ছে না।'
+        'এই লিংকে ব্যাকএন্ড সার্ভার চালু নেই—যেকোনো ডিভাইস থেকে ঢুকতে নিচের Sign In with Google বাটনটি ব্যবহার করুন।'
       );
       return;
     }
@@ -150,10 +198,10 @@ export function VendorHub({
     }
   };
 
-  if (authToken || localAdminSession) {
+  if (authToken || localAdminSession || firebaseAdminSession) {
     return (
       <VendorDashboardModal
-        authToken={authToken || LOCAL_ADMIN_TOKEN}
+        authToken={authToken || (localAdminSession ? LOCAL_ADMIN_TOKEN : '')}
         adminUsername={adminUsername}
         onAdminUsernameChange={setAdminUsername}
         orders={orders}
@@ -200,7 +248,7 @@ export function VendorHub({
             Admin Panel Sign In
           </h2>
           <p className="text-sm font-medium text-[#475569] leading-relaxed">
-            শুধুমাত্র অনুমোদিত অ্যাডমিন ইউজারনেম ও পাসওয়ার্ড দিয়ে প্রবেশ করতে পারবেন।
+            শুধুমাত্র অনুমোদিত অ্যাডমিন প্রবেশ করতে পারবেন।
           </p>
         </div>
 
@@ -259,6 +307,22 @@ export function VendorHub({
             <span>{submitting ? 'Signing in...' : 'Sign In to Dashboard'}</span>
           </button>
         </form>
+
+        <div className="my-4 flex items-center gap-3">
+          <div className="flex-1 h-px bg-gray-200" />
+          <span className="text-[11px] font-bold text-gray-400">অথবা</span>
+          <div className="flex-1 h-px bg-gray-200" />
+        </div>
+
+        <button
+          type="button"
+          onClick={handleGoogleAdminLogin}
+          disabled={googleSubmitting}
+          className="w-full h-10 border border-[#007562]/40 text-[#007562] hover:bg-[#ECFDF5] rounded-xs font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+        >
+          <Cloud className="w-4 h-4" />
+          <span>{googleSubmitting ? 'Verifying...' : 'Sign In with Google'}</span>
+        </button>
       </div>
     </div>
   );
