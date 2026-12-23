@@ -20,6 +20,7 @@ const DEFAULT_COUPONS_WITH_STATUS: CouponDefinition[] = COUPONS.map((c) => ({
 
 let realtimeAttached = false;
 let hydratedFromServer = false;
+let cloudCouponsAuthoritative = false;
 let cloudCouponsSyncedFlag = false;
 let lastCloudCoupons: CouponDefinition[] | null = null;
 
@@ -39,6 +40,7 @@ function hydrateCoupons(): void {
     void fetch('/api/store/coupons', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { coupons?: CouponDefinition[] } | null) => {
+        if (cloudCouponsAuthoritative) return;
         if (data && Array.isArray(data.coupons) && data.coupons.length > 0) {
           persistAndEmit(data.coupons);
         }
@@ -60,6 +62,7 @@ function hydrateCoupons(): void {
     if (meta.couponsSynced === true) {
       cloudCouponsSyncedFlag = true;
       if (lastCloudCoupons !== null) {
+        cloudCouponsAuthoritative = true;
         persistAndEmit(lastCloudCoupons);
       }
     }
@@ -68,14 +71,17 @@ function hydrateCoupons(): void {
   subscribeLiveCouponsFromFirestore((remote) => {
     lastCloudCoupons = remote;
     if (remote.length > 0 || cloudCouponsSyncedFlag) {
+      cloudCouponsAuthoritative = true;
       persistAndEmit(remote);
     }
   });
 
   const syncLatest = () => {
+    if (cloudCouponsAuthoritative) return;
     void fetch('/api/store/coupons', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { coupons?: CouponDefinition[] } | null) => {
+        if (cloudCouponsAuthoritative) return;
         if (data && Array.isArray(data.coupons) && data.coupons.length > 0) {
           persistAndEmit(data.coupons);
         }

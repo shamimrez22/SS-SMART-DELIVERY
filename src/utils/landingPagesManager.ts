@@ -128,9 +128,11 @@ export function hydrateLandingPagesFromDB(): void {
     });
 
     const syncLatestLp = () => {
+      if (cloudLpAuthoritative) return;
       void fetch('/api/store/landing-pages', { cache: 'no-store' })
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { landingPages?: LandingPageConfig[] } | null) => {
+          if (cloudLpAuthoritative) return;
           if (data && Array.isArray(data.landingPages) && data.landingPages.length > 0) {
             persistAndEmit(data.landingPages);
           }

@@ -14,7 +14,7 @@ import {
 import type { Category, HeroSlide, SpecialOfferSettings } from '../../types';
 import { BANNER_GRADIENT_PRESETS, resolveBannerGradientCss } from '../../utils/bannerPresets';
 import { optimizeImageFile } from '../../utils/imageOptimizer';
-import { saveSpecialOffers } from '../../utils/specialOfferManager';
+import { saveSpecialOffersAsync } from '../../utils/specialOfferManager';
 import { SafeImage } from '../common/SafeImage';
 
 interface SliderGalleryManagerProps {
@@ -59,9 +59,10 @@ export function SliderGalleryManager({
     setUploading(true);
     try {
       const optimized = await optimizeImageFile(file, {
-        maxWidth: 1600,
-        maxHeight: 700,
-        quality: 0.84,
+        maxWidth: 1400,
+        maxHeight: 620,
+        quality: 0.78,
+        maxDataUrlLength: 380_000,
       });
       setDraft((prev) => ({
         ...prev,
@@ -77,7 +78,7 @@ export function SliderGalleryManager({
     e.target.value = '';
   };
 
-  const handleSaveBanner = (e: FormEvent) => {
+  const handleSaveBanner = async (e: FormEvent) => {
     e.preventDefault();
     if (!draft.fullBanner && !draft.title.trim()) {
       onToast('PLEASE ENTER A BANNER HEADING OR ENABLE FULL BANNER IMAGE MODE.');
@@ -108,10 +109,19 @@ export function SliderGalleryManager({
       ...offersDraft,
       heroSlides: nextSlides,
     };
+    const isEditing = Boolean(editingSlideId);
     onChangeOffers(nextOffers);
-    saveSpecialOffers(nextOffers, authToken);
-    onToast(editingSlideId ? 'BANNER UPDATED & PUBLISHED LIVE!' : 'NEW BANNER PUBLISHED LIVE!');
     resetForm();
+    const status = await saveSpecialOffersAsync(nextOffers, authToken);
+    if (status.cloudSynced || status.serverSynced) {
+      onToast(
+        isEditing
+          ? 'BANNER UPDATED & LIVE EVERYWHERE!'
+          : 'NEW BANNER PUBLISHED LIVE EVERYWHERE!'
+      );
+    } else {
+      onToast('SAVED LOCALLY — LOGIN TO LIVE CLOUD/SERVER TO SYNC ALL DEVICES.');
+    }
   };
 
   const handleEditSlide = (slide: HeroSlide) => {
@@ -129,7 +139,7 @@ export function SliderGalleryManager({
     setFormOpen(true);
   };
 
-  const handleDeleteSlide = (slideId: string) => {
+  const handleDeleteSlide = async (slideId: string) => {
     if (offersDraft.heroSlides.length <= 1) {
       onToast('AT LEAST 1 SLIDE BANNER IS REQUIRED.');
       return;
@@ -139,12 +149,16 @@ export function SliderGalleryManager({
       heroSlides: offersDraft.heroSlides.filter((s) => s.id !== slideId),
     };
     onChangeOffers(nextOffers);
-    saveSpecialOffers(nextOffers, authToken);
     if (editingSlideId === slideId) resetForm();
-    onToast('BANNER REMOVED & PUBLISHED.');
+    const status = await saveSpecialOffersAsync(nextOffers, authToken);
+    if (status.cloudSynced || status.serverSynced) {
+      onToast('BANNER REMOVED & SYNCED LIVE EVERYWHERE!');
+    } else {
+      onToast('SAVED LOCALLY — LOGIN TO LIVE CLOUD/SERVER TO SYNC ALL DEVICES.');
+    }
   };
 
-  const handleMoveSlide = (idx: number, direction: -1 | 1) => {
+  const handleMoveSlide = async (idx: number, direction: -1 | 1) => {
     const targetIdx = idx + direction;
     if (targetIdx < 0 || targetIdx >= offersDraft.heroSlides.length) return;
     const list = [...offersDraft.heroSlides];
@@ -152,7 +166,10 @@ export function SliderGalleryManager({
     list.splice(targetIdx, 0, moved);
     const nextOffers: SpecialOfferSettings = { ...offersDraft, heroSlides: list };
     onChangeOffers(nextOffers);
-    saveSpecialOffers(nextOffers, authToken);
+    const status = await saveSpecialOffersAsync(nextOffers, authToken);
+    if (!status.cloudSynced && !status.serverSynced) {
+      onToast('SAVED LOCALLY — LOGIN TO LIVE CLOUD/SERVER TO SYNC ALL DEVICES.');
+    }
   };
 
   const previewBg = resolveBannerGradientCss(draft.gradient, 0);

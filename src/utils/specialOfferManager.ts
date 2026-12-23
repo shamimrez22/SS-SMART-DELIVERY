@@ -15,6 +15,7 @@ export const OFFERS_UPDATED_EVENT = 'bt-offers-updated';
 
 let realtimeAttached = false;
 let hydratedFromServer = false;
+let cloudOffersAuthoritative = false;
 let cloudOffersSyncedFlag = false;
 let lastCloudSlides: HeroSlide[] | null = null;
 
@@ -45,6 +46,7 @@ function hydrateOffers(): void {
     void fetch('/api/store/offers', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { offers?: Partial<SpecialOfferSettings> | null } | null) => {
+        if (cloudOffersAuthoritative) return;
         if (data?.offers && typeof data.offers === 'object') {
           persistAndEmit(normalizeOffers(data.offers));
         }
@@ -63,7 +65,10 @@ function hydrateOffers(): void {
   });
 
   subscribeLiveStoreMetaFromFirestore((meta) => {
-    if (meta.offersSynced === true) cloudOffersSyncedFlag = true;
+    if (meta.offersSynced === true) {
+      cloudOffersSyncedFlag = true;
+      cloudOffersAuthoritative = true;
+    }
     const hasOfferFields =
       typeof meta.popupEnabled === 'boolean' ||
       typeof meta.popupTitle === 'string' ||
@@ -73,6 +78,7 @@ function hydrateOffers(): void {
       typeof meta.promoBannerTitle === 'string' ||
       typeof meta.promoBannerText === 'string';
     if (hasOfferFields) {
+      cloudOffersAuthoritative = true;
       const current = getSpecialOffers();
       persistAndEmit({
         ...current,
@@ -103,14 +109,17 @@ function hydrateOffers(): void {
   subscribeLiveHeroSlidesFromFirestore((remoteSlides) => {
     lastCloudSlides = remoteSlides;
     if (remoteSlides.length > 0) {
+      cloudOffersAuthoritative = true;
       persistAndEmit({ ...getSpecialOffers(), heroSlides: remoteSlides });
     }
   });
 
   const syncLatest = () => {
+    if (cloudOffersAuthoritative) return;
     void fetch('/api/store/offers', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { offers?: Partial<SpecialOfferSettings> | null } | null) => {
+        if (cloudOffersAuthoritative) return;
         if (data?.offers && typeof data.offers === 'object') {
           persistAndEmit(normalizeOffers(data.offers));
         }
@@ -126,10 +135,10 @@ function hydrateOffers(): void {
 async function pushOffersToServer(
   next: SpecialOfferSettings,
   authToken?: string | null
-): Promise<void> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+): Promise<boolean> {
+  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return false;
   try {
-    await fetch('/api/admin/offers', {
+    const res = await fetch('/api/admin/offers', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -137,8 +146,9 @@ async function pushOffersToServer(
       },
       body: JSON.stringify({ offers: next }),
     });
+    return res.ok;
   } catch {
-    // Keep local save
+    return false;
   }
 }
 
@@ -160,24 +170,25 @@ export function getSpecialOffers(): SpecialOfferSettings {
   }
 }
 
-export function saveSpecialOffers(
+export async function saveSpecialOffersAsync(
   next: SpecialOfferSettings,
   authToken?: string | null
-): SpecialOfferSettings {
+): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
   const prev = getSpecialOffers();
   const nextIds = new Set(next.heroSlides.map((s) => s.id));
   persistAndEmit(next);
-  void pushOffersToServer(next, authToken);
 
-  next.heroSlides.forEach((slide, idx) => {
-    void saveHeroSlideToFirestore(slide, idx).catch(() => {});
-  });
-  prev.heroSlides.forEach((old) => {
-    if (!nextIds.has(old.id)) {
-      void deleteHeroSlideFromFirestore(old.id).catch(() => {});
-    }
-  });
-  void saveStoreMetaToFirestore({
+  const serverPromise = pushOffersToServer(next, authToken);
+
+  const slideSaveResults = Promise.all(
+    next.heroSlides.map((slide, idx) => saveHeroSlideToFirestore(slide, idx).catch(() => false))
+  );
+  const slideDeleteResults = Promise.all(
+    prev.heroSlides
+      .filter((old) => !nextIds.has(old.id))
+      .map((old) => deleteHeroSlideFromFirestore(old.id).catch(() => false))
+  );
+  const metaPromise = saveStoreMetaToFirestore({
     offersSynced: true,
     popupEnabled: Boolean(next.popupEnabled),
     popupTitle: next.popupTitle,
@@ -186,7 +197,30 @@ export function saveSpecialOffers(
     popupDiscountText: next.popupDiscountText,
     promoBannerTitle: next.promoBannerTitle,
     promoBannerText: next.promoBannerText,
-  }).catch(() => {});
+  }).catch(() => false);
+
+  const [serverSynced, savedSlides, , metaSynced] = await Promise.all([
+    serverPromise,
+    slideSaveResults,
+    slideDeleteResults,
+    metaPromise,
+  ]);
+
+  const allSlidesSaved = savedSlides.length === 0 || savedSlides.every(Boolean);
+  const cloudSynced = Boolean(metaSynced && allSlidesSaved);
+  if (cloudSynced) {
+    cloudOffersAuthoritative = true;
+    cloudOffersSyncedFlag = true;
+  }
+
+  return { cloudSynced, serverSynced };
+}
+
+export function saveSpecialOffers(
+  next: SpecialOfferSettings,
+  authToken?: string | null
+): SpecialOfferSettings {
+  void saveSpecialOffersAsync(next, authToken);
   return next;
 }
 

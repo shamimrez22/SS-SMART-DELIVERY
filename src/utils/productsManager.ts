@@ -138,9 +138,11 @@ export function hydrateProductsFromDB(): void {
 
     // Wake-up sync: whenever any phone/PC tab becomes visible again, pull freshest server catalog
     const syncLatestProducts = () => {
+      if (cloudProductsAuthoritative) return;
       void fetch('/api/store/products', { cache: 'no-store' })
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { products?: Product[] } | null) => {
+          if (cloudProductsAuthoritative) return;
           if (data && Array.isArray(data.products) && data.products.length > 0) {
             persistAndEmit(data.products);
           }

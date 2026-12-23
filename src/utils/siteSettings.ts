@@ -81,9 +81,11 @@ export function hydrateSiteSettingsFromServer(): void {
       applyIncomingSettings(remoteSettings);
     });
     const syncLatestSettings = () => {
+      if (cloudSettingsAuthoritative) return;
       void fetch('/api/store/settings', { cache: 'no-store' })
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { settings?: Partial<SiteSettings> | null } | null) => {
+          if (cloudSettingsAuthoritative) return;
           if (data?.settings && typeof data.settings === 'object') {
             applyIncomingSettings(data.settings);
           }

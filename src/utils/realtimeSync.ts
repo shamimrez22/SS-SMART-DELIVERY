@@ -1,3 +1,5 @@
+import { readJsonSafe } from './http';
+
 type RealtimeEventType =
   | 'settings'
   | 'products'
@@ -18,6 +20,7 @@ const listeners: Record<RealtimeEventType, Set<Listener>> = {
 };
 
 let source: EventSource | null = null;
+let probeStarted = false;
 
 function attachEvent(es: EventSource, type: RealtimeEventType): void {
   es.addEventListener(type, (evt) => {
@@ -31,21 +34,30 @@ function attachEvent(es: EventSource, type: RealtimeEventType): void {
 }
 
 function ensureEventSource(): void {
-  if (typeof window === 'undefined' || source) return;
-  try {
-    source = new EventSource('/api/store/events');
-    attachEvent(source, 'settings');
-    attachEvent(source, 'products');
-    attachEvent(source, 'landingPages');
-    attachEvent(source, 'categories');
-    attachEvent(source, 'coupons');
-    attachEvent(source, 'offers');
-    source.onerror = () => {
-      // Browser EventSource automatically reconnects
-    };
-  } catch {
-    source = null;
-  }
+  if (typeof window === 'undefined' || source || probeStarted) return;
+  probeStarted = true;
+  void fetch('/api/health', { cache: 'no-store' })
+    .then((res) => readJsonSafe<{ ok?: boolean }>(res))
+    .then((parsed) => {
+      if (!parsed.ok || !parsed.data?.ok || source) return;
+      try {
+        source = new EventSource('/api/store/events');
+        attachEvent(source, 'settings');
+        attachEvent(source, 'products');
+        attachEvent(source, 'landingPages');
+        attachEvent(source, 'categories');
+        attachEvent(source, 'coupons');
+        attachEvent(source, 'offers');
+        source.onerror = () => {
+          // Browser EventSource automatically reconnects
+        };
+      } catch {
+        source = null;
+      }
+    })
+    .catch(() => {
+      // Static host without Express backend — Firestore live listeners handle real-time sync
+    });
 }
 
 export function subscribeRealtimeEvent(type: RealtimeEventType, listener: Listener): () => void {

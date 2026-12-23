@@ -15,6 +15,7 @@ export const CATEGORIES_UPDATED_EVENT = 'bt-categories-updated';
 
 let realtimeAttached = false;
 let hydratedFromServer = false;
+let cloudCategoriesAuthoritative = false;
 let cloudCategoriesSyncedFlag = false;
 let lastCloudCategories: Category[] | null = null;
 
@@ -34,6 +35,7 @@ function hydrateCategories(): void {
     void fetch('/api/store/categories', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { categories?: Category[] } | null) => {
+        if (cloudCategoriesAuthoritative) return;
         if (data && Array.isArray(data.categories) && data.categories.length > 0) {
           persistAndEmit(data.categories);
         }
@@ -55,6 +57,7 @@ function hydrateCategories(): void {
     if (meta.categoriesSynced === true) {
       cloudCategoriesSyncedFlag = true;
       if (lastCloudCategories !== null) {
+        cloudCategoriesAuthoritative = true;
         persistAndEmit(lastCloudCategories);
       }
     }
@@ -63,14 +66,17 @@ function hydrateCategories(): void {
   subscribeLiveCategoriesFromFirestore((remote) => {
     lastCloudCategories = remote;
     if (remote.length > 0 || cloudCategoriesSyncedFlag) {
+      cloudCategoriesAuthoritative = true;
       persistAndEmit(remote);
     }
   });
 
   const syncLatest = () => {
+    if (cloudCategoriesAuthoritative) return;
     void fetch('/api/store/categories', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { categories?: Category[] } | null) => {
+        if (cloudCategoriesAuthoritative) return;
         if (data && Array.isArray(data.categories) && data.categories.length > 0) {
           persistAndEmit(data.categories);
         }

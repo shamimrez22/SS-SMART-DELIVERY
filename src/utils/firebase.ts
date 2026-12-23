@@ -388,11 +388,18 @@ export async function saveProductToFirestore(product: Product): Promise<boolean>
   if (product.descriptionEn) payload.descriptionEn = clampString(product.descriptionEn, 4000);
   if (product.careInstructions) payload.careInstructions = clampString(product.careInstructions, 1000);
   if (product.gallery?.length) {
-    const safeGallery = product.gallery
-      .map((u) => sanitizeImageForFirestore(u))
-      .filter(Boolean)
-      .slice(0, 8);
-    if (safeGallery.length > 0 && safeGallery.join('').length <= 580000) {
+    const mainImgLen = String(payload.image || '').length;
+    const remainingBudget = Math.max(0, 580000 - mainImgLen);
+    const safeGallery: string[] = [];
+    let used = 0;
+    for (const rawUrl of product.gallery.slice(0, 8)) {
+      const cleaned = sanitizeImageForFirestore(rawUrl);
+      if (!cleaned) continue;
+      if (used + cleaned.length > remainingBudget) break;
+      safeGallery.push(cleaned);
+      used += cleaned.length;
+    }
+    if (safeGallery.length > 0) {
       payload.gallery = safeGallery;
     }
   }
