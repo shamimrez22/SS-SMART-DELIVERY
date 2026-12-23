@@ -151,6 +151,54 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidCustomerProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'phone', 'email', 'city', 'address', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'email', 160)
+        && isOptionalString(data, 'city', 80)
+        && isOptionalString(data, 'address', 300)
+        && isOptionalString(data, 'createdAt', 60)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'id', 'customerName', 'customerPhone', 'address', 'city',
+          'deliveryArea', 'paymentMethod', 'discountAmount', 'subtotal',
+          'deliveryCharge', 'total', 'status', 'items', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'customerName', 'customerPhone', 'customerEmail', 'address', 'city',
+          'deliveryArea', 'paymentMethod', 'transactionId', 'couponCode',
+          'discountAmount', 'subtotal', 'deliveryCharge', 'total', 'status',
+          'items', 'note', 'userId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 140
+        && data.customerPhone is string && data.customerPhone.size() >= 1 && data.customerPhone.size() <= 40
+        && isOptionalString(data, 'customerEmail', 160)
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 400
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && data.deliveryArea in ['dhaka', 'outside']
+        && data.paymentMethod in ['cod', 'bkash', 'nagad', 'card']
+        && isOptionalString(data, 'transactionId', 80)
+        && isOptionalString(data, 'couponCode', 40)
+        && data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 100000000
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000000
+        && data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 100000
+        && data.total is number && data.total >= 0 && data.total <= 100000000
+        && data.status in ['Pending', 'Processing', 'Delivered', 'Canceled']
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 40
+        && data.items[0] is map
+        && isOptionalString(data, 'note', 500)
+        && isOptionalString(data, 'userId', 128)
+        && isOptionalString(data, 'createdAt', 60)
+        && data.updatedAt == request.time;
+    }
+
     // 4. Collection Rules
     match /products/{productId} {
       allow get: if isValidId(productId);
@@ -202,6 +250,47 @@ service cloud.firestore {
         ])
         && isAdmin();
       allow delete: if false;
+    }
+
+    match /customerProfiles/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if isValidId(uid) && isSignedIn() && request.auth.uid == uid
+        && isValidCustomerProfile(incoming()) && incoming().uid == uid;
+      allow update: if isValidId(uid) && isSignedIn() && request.auth.uid == uid
+        && isValidCustomerProfile(incoming())
+        && incoming().uid == existing().uid
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'phone', 'email', 'city', 'address', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isAdmin() ||
+        (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(orderId) && isValidOrder(incoming())
+        && incoming().id == orderId
+        && incoming().status == 'Pending'
+        && (
+          (!isSignedIn() && !('userId' in incoming())) ||
+          (isSignedIn() && (!('userId' in incoming()) || incoming().userId == request.auth.uid))
+        );
+      allow update: if isValidId(orderId) && isAdmin() && isValidOrder(incoming())
+        && incoming().id == existing().id
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && (!('userId' in existing()) || incoming().userId == existing().userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'customerName', 'customerPhone', 'customerEmail', 'address', 'city',
+          'deliveryArea', 'paymentMethod', 'transactionId', 'couponCode',
+          'discountAmount', 'subtotal', 'deliveryCharge', 'total', 'status',
+          'items', 'note', 'updatedAt'
+        ]);
+      allow delete: if isValidId(orderId) && isAdmin();
     }
 
     match /admins/{adminUid} {

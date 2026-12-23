@@ -1,7 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { FileText, Lock, LogOut, ShieldCheck, User, UserPlus, X } from 'lucide-react';
+import { Cloud, FileText, Lock, LogOut, ShieldCheck, User, UserPlus, X } from 'lucide-react';
 import type { CustomerUser, Order } from '../../types';
+import {
+  saveCustomerProfileToFirestore,
+  signInCustomerWithGoogle,
+} from '../../utils/firebase';
 import { formatBDT, formatDateBn } from '../../utils/formatters';
+import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
+
+export const FIREBASE_CUSTOMER_TOKEN = '__firebase_customer__';
 
 interface AccountModalProps {
   open: boolean;
@@ -84,6 +91,23 @@ export function AccountModal({
 
   if (!open) return null;
 
+  const handleGoogleCustomerAuth = async () => {
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const { profile } = await signInCustomerWithGoogle();
+      onAuthenticated(FIREBASE_CUSTOMER_TOKEN, profile);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : 'Google দিয়ে সাইন ইন করা যায়নি। পপআপ ব্লক বন্ধ করে আবার চেষ্টা করুন।'
+      );
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError('');
@@ -97,18 +121,27 @@ export function AccountModal({
           password: loginPassword,
         }),
       });
-      const data = (await res.json()) as {
+      const parsed = await readJsonSafe<{
         token?: string;
         user?: CustomerUser;
         error?: string;
-      };
-      if (!res.ok || !data.token || !data.user) {
-        throw new Error(data.error || 'লগইন করা যায়নি। আবার চেষ্টা করুন।');
+      }>(res);
+      if (isBackendUnavailable(parsed)) {
+        throw new Error(
+          'লাইভ সার্ভারে মোবাইল/পাসওয়ার্ড লগইন API চালু নেই। উপরের "Google দিয়ে সাইন ইন / সাইন আপ করুন" বাটন ব্যবহার করুন।'
+        );
+      }
+      if (!parsed.ok || !parsed.data?.token || !parsed.data?.user) {
+        throw new Error(parsed.error || parsed.data?.error || 'লগইন করা যায়নি। আবার চেষ্টা করুন।');
       }
       setLoginPassword('');
-      onAuthenticated(data.token, data.user);
+      onAuthenticated(parsed.data.token, parsed.data.user);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'লগইন ব্যর্থ হয়েছে।');
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : 'সার্ভারের সাথে সংযোগ হয়নি। উপরের "Google দিয়ে সাইন ইন / সাইন আপ করুন" বাটন ব্যবহার করুন।'
+      );
     } finally {
       setAuthLoading(false);
     }
@@ -131,18 +164,29 @@ export function AccountModal({
           password: signupPassword,
         }),
       });
-      const data = (await res.json()) as {
+      const parsed = await readJsonSafe<{
         token?: string;
         user?: CustomerUser;
         error?: string;
-      };
-      if (!res.ok || !data.token || !data.user) {
-        throw new Error(data.error || 'অ্যাকাউন্ট খোলা যায়নি। আবার চেষ্টা করুন।');
+      }>(res);
+      if (isBackendUnavailable(parsed)) {
+        throw new Error(
+          'লাইভ সার্ভারে নতুন অ্যাকাউন্ট API চালু নেই। উপরের "Google দিয়ে সাইন ইন / সাইন আপ করুন" বাটন ব্যবহার করুন।'
+        );
+      }
+      if (!parsed.ok || !parsed.data?.token || !parsed.data?.user) {
+        throw new Error(
+          parsed.error || parsed.data?.error || 'অ্যাকাউন্ট খোলা যায়নি। আবার চেষ্টা করুন।'
+        );
       }
       setSignupPassword('');
-      onAuthenticated(data.token, data.user);
+      onAuthenticated(parsed.data.token, parsed.data.user);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'সাইন আপ ব্যর্থ হয়েছে।');
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : 'সার্ভারের সাথে সংযোগ হয়নি। উপরের "Google দিয়ে সাইন ইন / সাইন আপ করুন" বাটন ব্যবহার করুন।'
+      );
     } finally {
       setAuthLoading(false);
     }
@@ -150,10 +194,25 @@ export function AccountModal({
 
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
-    if (!customerToken) return;
+    if (!customerToken || !customerUser) return;
     setProfileMsg(null);
     setProfileSaving(true);
     try {
+      if (customerToken === FIREBASE_CUSTOMER_TOKEN) {
+        const updated = await saveCustomerProfileToFirestore({
+          ...customerUser,
+          name: name.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          city: city.trim(),
+          address: address.trim(),
+        });
+        onProfileUpdated(updated);
+        setProfileMsg({ type: 'ok', text: 'আপনার তথ্য ক্লাউডে নিরাপদে সেভ হয়েছে!' });
+        setTimeout(() => setProfileMsg(null), 2600);
+        return;
+      }
+
       const res = await fetch('/api/auth/profile', {
         method: 'PUT',
         headers: {
@@ -168,11 +227,11 @@ export function AccountModal({
           address: address.trim(),
         }),
       });
-      const data = (await res.json()) as { user?: CustomerUser; error?: string };
-      if (!res.ok || !data.user) {
-        throw new Error(data.error || 'প্রোফাইল সেভ করা যায়নি।');
+      const parsed = await readJsonSafe<{ user?: CustomerUser; error?: string }>(res);
+      if (!parsed.ok || !parsed.data?.user) {
+        throw new Error(parsed.error || parsed.data?.error || 'প্রোফাইল সেভ করা যায়নি।');
       }
-      onProfileUpdated(data.user);
+      onProfileUpdated(parsed.data.user);
       setProfileMsg({ type: 'ok', text: 'আপনার তথ্য নিরাপদে সেভ হয়েছে!' });
       setTimeout(() => setProfileMsg(null), 2600);
     } catch (err) {
@@ -232,8 +291,26 @@ export function AccountModal({
             <div className="flex items-start gap-2.5 px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xs text-xs font-semibold text-emerald-900">
               <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <span>
-                প্রত্যেক গ্রাহকের অ্যাকাউন্ট, ডেলিভারি ঠিকানা ও অর্ডার সম্পূর্ণ আলাদা এবং পাসওয়ার্ড দিয়ে সুরক্ষিত — একজনের তথ্য অন্যজন দেখতে পারবেন না।
+                প্রত্যেক গ্রাহকের অ্যাকাউন্ট, ডেলিভারি ঠিকানা ও অর্ডার সম্পূর্ণ আলাদা এবং সুরক্ষিত — একজনের তথ্য অন্যজন দেখতে পারবেন না।
               </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={authLoading}
+              onClick={handleGoogleCustomerAuth}
+              className="w-full py-2.5 bg-[#0B1E40] hover:bg-[#F26522] text-white rounded-xs text-xs font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              <Cloud className="w-4 h-4" />
+              <span>
+                {authLoading ? 'Google যাচাই হচ্ছে...' : 'Google দিয়ে সাইন ইন / সাইন আপ করুন'}
+              </span>
+            </button>
+
+            <div className="relative flex items-center gap-2">
+              <div className="flex-1 h-px bg-gray-200" />
+              <span className="text-[10.5px] font-bold text-gray-400">অথবা মোবাইল / পাসওয়ার্ড</span>
+              <div className="flex-1 h-px bg-gray-200" />
             </div>
 
             <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-xs border border-gray-200">

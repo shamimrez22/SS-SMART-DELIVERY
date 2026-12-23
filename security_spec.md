@@ -8,6 +8,8 @@
 5. All `updatedAt` timestamps on write must equal `request.time`.
 6. `/admins/{uid}` documents cannot be written or elevated by clients.
 7. `/test/connection` supports connectivity checks only (read allowed only to `false` or explicitly scoped; default deny handles unauthorized access).
+8. `/customerProfiles/{uid}` is strictly isolated to `request.auth.uid == uid`; `list` and `delete` are denied.
+9. `/orders/{orderId}` lets guests (with no `userId`) or signed-in customers (with `userId == request.auth.uid`) create `Pending` orders only. Only the owning UID or a verified admin may read orders, and only a verified admin may update or delete orders.
 
 ## Dirty Dozen Adversarial Payloads (All Must Fail with PERMISSION_DENIED)
 1. Unauthenticated create on `/products/p-1`.
@@ -21,4 +23,7 @@
 9. Admin update on `/landingPages/lp-1` changing immutable `id` or `createdAt`.
 10. Non-admin update on `/siteSettings/global` trying to hijack `announcementTopText`.
 11. Signed-in user creating `/admins/{uid}` to self-escalate to admin.
-12. Any request touching an undefined collection `/secrets/foo`.
+12. Signed-in user A reading or updating `/customerProfiles/{userB}` or listing `/customerProfiles`.
+13. Guest or signed-in customer creating an order with `status: 'Delivered'` or spoofed `userId`.
+14. Non-admin attempting to list all `/orders` or change an order's `status`.
+15. Any request touching an undefined collection `/secrets/foo`.

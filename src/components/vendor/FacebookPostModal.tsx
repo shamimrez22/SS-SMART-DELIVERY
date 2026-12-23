@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { LandingPageConfig, Product, SiteSettings } from '../../types';
 import { formatBDT } from '../../utils/formatters';
+import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import { getLandingPageUrl } from '../../utils/scaledStore';
 import { SafeImage } from '../common/SafeImage';
 
@@ -79,18 +80,21 @@ export function FacebookPostModal({
           },
         }),
       });
-      const data = (await res.json()) as {
+      const parsed = await readJsonSafe<{
         headline?: string;
         postText?: string;
         hashtags?: string;
         error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(data.error || 'AI POST GENERATION FAILED.');
+      }>(res);
+      if (isBackendUnavailable(parsed)) {
+        throw new Error('লাইভ সার্ভারে AI পোস্ট API পাওয়া যায়নি।');
       }
-      setHeadline(data.headline || landingPage.headline);
-      setPostText(data.postText || '');
-      setHashtags(data.hashtags || '');
+      if (!parsed.ok || !parsed.data) {
+        throw new Error(parsed.error || parsed.data?.error || 'AI POST GENERATION FAILED.');
+      }
+      setHeadline(parsed.data.headline || landingPage.headline);
+      setPostText(parsed.data.postText || '');
+      setHashtags(parsed.data.hashtags || '');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not generate Facebook post.');
     } finally {

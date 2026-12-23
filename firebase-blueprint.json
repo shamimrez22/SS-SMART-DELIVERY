@@ -255,6 +255,59 @@
         }
       },
       "required": ["uid", "email", "role", "createdAt"]
+    },
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Private customer delivery profile isolated strictly to the owning Firebase UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order synced live to Admin Panel; private to owning UID or verified admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "customerPhone": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "deliveryArea": { "type": "string", "enum": ["dhaka", "outside"] },
+        "paymentMethod": { "type": "string", "enum": ["cod", "bkash", "nagad", "card"] },
+        "transactionId": { "type": "string", "maxLength": 80 },
+        "couponCode": { "type": "string", "maxLength": 40 },
+        "discountAmount": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "deliveryCharge": { "type": "number" },
+        "total": { "type": "number" },
+        "status": { "type": "string", "enum": ["Pending", "Processing", "Delivered", "Canceled"] },
+        "note": { "type": "string", "maxLength": 500 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerName", "customerPhone", "address", "city", "deliveryArea", "paymentMethod", "discountAmount", "subtotal", "deliveryCharge", "total", "status", "items", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -269,6 +322,14 @@
     "/siteSettings/{settingId}": {
       "schema": { "$ref": "#/entities/SiteSettings" },
       "description": "Publicly readable storefront settings and live notice bar announcements. Writable only by verified admins."
+    },
+    "/customerProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/CustomerProfile" },
+      "description": "Strictly private customer profile accessible only by the matching authenticated UID."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Store orders. Guests or signed-in users can create Pending orders; only the owning UID or verified admin can read; only verified admin can update/delete."
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminUser" },

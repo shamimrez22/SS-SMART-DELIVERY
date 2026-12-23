@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Clock, FileText, PackageCheck, Search, XCircle } from 'lucide-react';
 import type { Order } from '../../types';
 import { formatBDT, formatDateBn } from '../../utils/formatters';
+import { readJsonSafe } from '../../utils/http';
 
 interface TrackingPageProps {
   orders: Order[];
@@ -43,11 +44,9 @@ export function TrackingPage({ orders, onOpenInvoice }: TrackingPageProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: raw }),
       });
-      if (res.ok) {
-        const data = (await res.json()) as { orders?: Order[] };
-        if (Array.isArray(data.orders)) {
-          for (const o of data.orders) map.set(o.id, o);
-        }
+      const parsed = await readJsonSafe<{ orders?: Order[] }>(res);
+      if (parsed.ok && Array.isArray(parsed.data?.orders)) {
+        for (const o of parsed.data.orders) map.set(o.id, o);
       }
     } catch {
       // Offline fallback uses local matches

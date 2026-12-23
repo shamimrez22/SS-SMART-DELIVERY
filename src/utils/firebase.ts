@@ -11,6 +11,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocFromServer,
   getDocs,
   getFirestore,
@@ -23,7 +24,16 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import type { LandingPageConfig, Product, SiteSettings } from '../types';
+import type {
+  CustomerUser,
+  DeliveryArea,
+  LandingPageConfig,
+  Order,
+  OrderStatus,
+  PaymentMethod,
+  Product,
+  SiteSettings,
+} from '../types';
 
 export const ADMIN_FIREBASE_EMAIL = 'shamimrez22@gmail.com';
 
@@ -429,4 +439,266 @@ export function subscribeLiveSiteSettingsFromFirestore(
       console.warn('Firestore siteSettings live listener skipped:', error.message);
     }
   );
+}
+
+// --- Customer Google Sign-In & Strictly Isolated Profiles ---
+export async function signInCustomerWithGoogle(): Promise<{ user: User; profile: CustomerUser }> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const cred = await signInWithPopup(auth, provider);
+  const fbUser = cred.user;
+  const profile = await loadOrCreateCustomerProfile(fbUser);
+  return { user: fbUser, profile };
+}
+
+export async function loadOrCreateCustomerProfile(fbUser: User): Promise<CustomerUser> {
+  const uid = sanitizeFirestoreId(fbUser.uid);
+  const ref = doc(db, 'customerProfiles', uid);
+  const path = `customerProfiles/${uid}`;
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const data = snap.data() as Record<string, unknown>;
+      return {
+        id: uid,
+        name: String(data.name || fbUser.displayName || 'Customer'),
+        phone: String(data.phone || ''),
+        email: String(data.email || fbUser.email || ''),
+        city: String(data.city || ''),
+        address: String(data.address || ''),
+        createdAt: typeof data.createdAt === 'string' ? data.createdAt : new Date().toISOString(),
+      };
+    }
+    const now = new Date().toISOString();
+    const initial: CustomerUser = {
+      id: uid,
+      name: clampString(fbUser.displayName || fbUser.email?.split('@')[0] || 'Customer', 120),
+      phone: clampString(fbUser.phoneNumber || '', 40),
+      email: clampString(fbUser.email || '', 160),
+      city: '',
+      address: '',
+      createdAt: now,
+    };
+    await setDoc(ref, {
+      uid,
+      name: initial.name,
+      phone: initial.phone,
+      email: initial.email,
+      city: initial.city,
+      address: initial.address,
+      createdAt: now,
+      updatedAt: serverTimestamp(),
+    });
+    return initial;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveCustomerProfileToFirestore(
+  profile: CustomerUser
+): Promise<CustomerUser> {
+  const fbUser = auth.currentUser;
+  if (!fbUser) {
+    throw new Error('অনুগ্রহ করে আবার সাইন ইন করুন।');
+  }
+  const uid = sanitizeFirestoreId(fbUser.uid);
+  const path = `customerProfiles/${uid}`;
+  const cleaned: CustomerUser = {
+    id: uid,
+    name: clampString(profile.name, 120) || 'Customer',
+    phone: clampString(profile.phone, 40),
+    email: clampString(profile.email || fbUser.email || '', 160),
+    city: clampString(profile.city, 80),
+    address: clampString(profile.address, 300),
+    createdAt: clampString(profile.createdAt || new Date().toISOString(), 60),
+  };
+  try {
+    await setDoc(
+      doc(db, 'customerProfiles', uid),
+      {
+        uid,
+        name: cleaned.name,
+        phone: cleaned.phone,
+        email: cleaned.email,
+        city: cleaned.city,
+        address: cleaned.address,
+        createdAt: cleaned.createdAt,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return cleaned;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// --- Firestore Orders (Live Cross-Device Sync + Strict Per-User Isolation) ---
+function mapDocToOrder(data: Record<string, unknown>): Order {
+  const rawItems = Array.isArray(data.items) ? data.items : [];
+  const items = rawItems.slice(0, 40).map((it) => {
+    const o = (it && typeof it === 'object' ? it : {}) as Record<string, unknown>;
+    return {
+      productId: String(o.productId || 'item'),
+      sku: String(o.sku || 'SKU'),
+      name: String(o.name || 'PRODUCT'),
+      variant: typeof o.variant === 'string' ? o.variant : undefined,
+      price: Number(o.price) || 0,
+      quantity: Math.max(1, Math.floor(Number(o.quantity) || 1)),
+      image: typeof o.image === 'string' ? o.image : '',
+    };
+  });
+  const deliveryArea: DeliveryArea = data.deliveryArea === 'outside' ? 'outside' : 'dhaka';
+  const paymentRaw = String(data.paymentMethod || 'cod');
+  const paymentMethod: PaymentMethod =
+    paymentRaw === 'bkash' || paymentRaw === 'nagad' || paymentRaw === 'card' ? paymentRaw : 'cod';
+  const statusRaw = String(data.status || 'Pending');
+  const status: OrderStatus =
+    statusRaw === 'Processing' || statusRaw === 'Delivered' || statusRaw === 'Canceled'
+      ? statusRaw
+      : 'Pending';
+  const createdAt = typeof data.createdAt === 'string' ? data.createdAt : new Date().toISOString();
+  return {
+    id: String(data.id || ''),
+    customerName: String(data.customerName || ''),
+    customerPhone: String(data.customerPhone || ''),
+    customerEmail: typeof data.customerEmail === 'string' ? data.customerEmail : undefined,
+    address: String(data.address || ''),
+    city: String(data.city || ''),
+    deliveryArea,
+    paymentMethod,
+    transactionId: typeof data.transactionId === 'string' ? data.transactionId : undefined,
+    couponCode: typeof data.couponCode === 'string' ? data.couponCode : undefined,
+    discountAmount: Number(data.discountAmount) || 0,
+    subtotal: Number(data.subtotal) || 0,
+    deliveryCharge: Number(data.deliveryCharge) || 0,
+    total: Number(data.total) || 0,
+    status,
+    items,
+    note: typeof data.note === 'string' ? data.note : undefined,
+    createdAt,
+    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : createdAt,
+  };
+}
+
+function serializeOrderForFirestore(order: Order, includeOwnerUid: boolean): Record<string, unknown> {
+  const docId = sanitizeFirestoreId(order.id);
+  const safeItems = (order.items || []).slice(0, 40).map((item) => {
+    const entry: Record<string, unknown> = {
+      productId: clampString(item.productId || 'item', 80),
+      sku: clampString(item.sku || 'SKU', 80),
+      name: clampString(item.name || 'PRODUCT', 220),
+      price: Math.max(0, Math.min(100000000, Number(item.price) || 0)),
+      quantity: Math.max(1, Math.min(999, Math.floor(Number(item.quantity) || 1))),
+      image: sanitizeImageForFirestore(item.image),
+    };
+    if (item.variant) entry.variant = clampString(item.variant, 80);
+    return entry;
+  });
+
+  const payload: Record<string, unknown> = {
+    id: docId,
+    customerName: clampString(order.customerName, 140) || 'Customer',
+    customerPhone: clampString(order.customerPhone, 40) || '0000000000',
+    address: clampString(order.address, 400) || 'Bangladesh',
+    city: clampString(order.city || (order.deliveryArea === 'dhaka' ? 'DHAKA' : 'BANGLADESH'), 80),
+    deliveryArea: order.deliveryArea === 'outside' ? 'outside' : 'dhaka',
+    paymentMethod:
+      order.paymentMethod === 'bkash' ||
+      order.paymentMethod === 'nagad' ||
+      order.paymentMethod === 'card'
+        ? order.paymentMethod
+        : 'cod',
+    discountAmount: Math.max(0, Math.min(100000000, Number(order.discountAmount) || 0)),
+    subtotal: Math.max(0, Math.min(100000000, Number(order.subtotal) || 0)),
+    deliveryCharge: Math.max(0, Math.min(100000, Number(order.deliveryCharge) || 0)),
+    total: Math.max(0, Math.min(100000000, Number(order.total) || 0)),
+    status: order.status || 'Pending',
+    items: safeItems,
+    createdAt: clampString(order.createdAt || new Date().toISOString(), 60),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (order.customerEmail) payload.customerEmail = clampString(order.customerEmail, 160);
+  if (order.transactionId) payload.transactionId = clampString(order.transactionId, 80);
+  if (order.couponCode) payload.couponCode = clampString(order.couponCode, 40);
+  if (order.note) payload.note = clampString(order.note, 500);
+  if (includeOwnerUid && auth.currentUser?.uid) {
+    payload.userId = sanitizeFirestoreId(auth.currentUser.uid);
+  }
+  return payload;
+}
+
+export async function createOrderInFirestore(order: Order): Promise<boolean> {
+  const docId = sanitizeFirestoreId(order.id);
+  const path = `orders/${docId}`;
+  try {
+    const payload = serializeOrderForFirestore({ ...order, id: docId, status: 'Pending' }, true);
+    await setDoc(doc(db, 'orders', docId), payload, { merge: false });
+    return true;
+  } catch (error) {
+    console.warn('Firestore order save skipped:', path, error instanceof Error ? error.message : error);
+    return false;
+  }
+}
+
+export async function loadMyOrdersFromFirestore(): Promise<Order[]> {
+  const fbUser = auth.currentUser;
+  if (!fbUser) return [];
+  const uid = sanitizeFirestoreId(fbUser.uid);
+  try {
+    const q = query(collection(db, 'orders'), where('userId', '==', uid), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapDocToOrder(d.data() as Record<string, unknown>))
+      .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  } catch (error) {
+    console.warn('Firestore my orders load skipped:', error instanceof Error ? error.message : error);
+    return [];
+  }
+}
+
+export function subscribeAdminOrdersFromFirestore(
+  onUpdate: (orders: Order[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'orders'), where('id', '!=', ''), limit(250));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapDocToOrder(d.data() as Record<string, unknown>))
+        .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+      onUpdate(list);
+    },
+    (error) => {
+      console.warn('Firestore admin orders listener skipped:', error.message);
+    }
+  );
+}
+
+export async function updateOrderInFirestore(order: Order): Promise<boolean> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  const docId = sanitizeFirestoreId(order.id);
+  const path = `orders/${docId}`;
+  try {
+    const payload = serializeOrderForFirestore({ ...order, id: docId }, false);
+    delete payload.userId;
+    await setDoc(doc(db, 'orders', docId), payload, { merge: true });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteOrderFromFirestore(orderId: string): Promise<boolean> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  const docId = sanitizeFirestoreId(orderId);
+  const path = `orders/${docId}`;
+  try {
+    await deleteDoc(doc(db, 'orders', docId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }

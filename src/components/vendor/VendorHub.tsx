@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Lock, ShieldCheck, User, X } from 'lucide-react';
+import { Cloud, Lock, ShieldCheck, User, X } from 'lucide-react';
 import type {
   Category,
   CouponDefinition,
@@ -9,6 +9,12 @@ import type {
   SiteSettings,
   SpecialOfferSettings,
 } from '../../types';
+import {
+  ADMIN_FIREBASE_EMAIL,
+  isVerifiedFirebaseAdmin,
+  signInAdminWithGoogle,
+} from '../../utils/firebase';
+import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import { VendorDashboardModal } from './VendorDashboardModal';
 
 interface VendorHubProps {
@@ -39,11 +45,13 @@ export function VendorHub({
   onPreviewLandingPage,
 }: VendorHubProps) {
   const [authToken, setAuthToken] = useState<string | null>(null);
+  const [firebaseAdminSession, setFirebaseAdminSession] = useState(false);
   const [adminUsername, setAdminUsername] = useState('');
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = authToken;
 
@@ -51,6 +59,7 @@ export function VendorHub({
     const token = tokenRef.current;
     tokenRef.current = null;
     setAuthToken(null);
+    setFirebaseAdminSession(false);
     setAdminUsername('');
     setUsernameInput('');
     setPasswordInput('');
@@ -79,6 +88,32 @@ export function VendorHub({
     onClose();
   };
 
+  const handleGoogleAdminLogin = async () => {
+    setErrorMsg('');
+    setGoogleSubmitting(true);
+    try {
+      const user = await signInAdminWithGoogle();
+      if (!isVerifiedFirebaseAdmin(user)) {
+        setErrorMsg(
+          `এই ইমেইল (${user.email || 'unknown'}) অ্যাডমিন হিসেবে অনুমোদিত নয়। অনুগ্রহ করে ${ADMIN_FIREBASE_EMAIL} দিয়ে সাইন ইন করুন।`
+        );
+        return;
+      }
+      setFirebaseAdminSession(true);
+      setAdminUsername(user.displayName || user.email || 'ADMIN');
+      setUsernameInput('');
+      setPasswordInput('');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Google দিয়ে সাইন ইন করা যায়নি। পপআপ ব্লক বন্ধ করে আবার চেষ্টা করুন।'
+      );
+    } finally {
+      setGoogleSubmitting(false);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -98,27 +133,34 @@ export function VendorHub({
           password: passwordInput.trim(),
         }),
       });
-      const data = (await res.json()) as { token?: string; username?: string; error?: string };
-      if (!res.ok) {
-        throw new Error(data.error || 'Invalid username or password.');
+      const parsed = await readJsonSafe<{ token?: string; username?: string; error?: string }>(res);
+      if (isBackendUnavailable(parsed)) {
+        throw new Error(
+          'লাইভ সার্ভারে ইউজারনেম/পাসওয়ার্ড API চালু নেই। নিচের "Sign In with Google (Admin)" বাটন দিয়ে সাথে সাথে অ্যাডমিন প্যানেলে প্রবেশ করুন।'
+        );
       }
-      if (data.token) {
-        setAuthToken(data.token);
-        setAdminUsername(data.username || usernameInput.trim());
-        setUsernameInput('');
-        setPasswordInput('');
+      if (!parsed.ok || !parsed.data?.token) {
+        throw new Error(parsed.error || parsed.data?.error || 'Invalid username or password.');
       }
+      setAuthToken(parsed.data.token);
+      setAdminUsername(parsed.data.username || usernameInput.trim());
+      setUsernameInput('');
+      setPasswordInput('');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Login failed. Please try again.');
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'সার্ভারের সাথে সংযোগ হয়নি। নিচের "Sign In with Google (Admin)" ব্যবহার করুন।'
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (authToken) {
+  if (authToken || firebaseAdminSession) {
     return (
       <VendorDashboardModal
-        authToken={authToken}
+        authToken={authToken || ''}
         adminUsername={adminUsername}
         onAdminUsernameChange={setAdminUsername}
         orders={orders}
@@ -157,7 +199,7 @@ export function VendorHub({
           <X className="w-4 h-4" />
         </button>
 
-        <div className="mb-6 space-y-2">
+        <div className="mb-5 space-y-2">
           <div className="w-11 h-11 rounded-md bg-[#007562] text-white flex items-center justify-center">
             <Lock className="w-5 h-5" />
           </div>
@@ -165,17 +207,35 @@ export function VendorHub({
             Admin Panel Sign In
           </h2>
           <p className="text-sm font-medium text-[#475569] leading-relaxed">
-            আপনার ইউজারনেম ও পাসওয়ার্ড দিয়ে অ্যাডমিন প্যানেলে প্রবেশ করুন।
+            Google Admin অ্যাকাউন্ট অথবা আপনার ইউজারনেম ও পাসওয়ার্ড দিয়ে অ্যাডমিন প্যানেলে প্রবেশ করুন।
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
-          {errorMsg && (
-            <div className="bg-red-50 border border-red-200 rounded-xs p-3 text-xs font-semibold text-red-700">
-              {errorMsg}
-            </div>
-          )}
+        {errorMsg && (
+          <div className="mb-4 bg-red-50 border border-red-200 rounded-xs p-3 text-xs font-semibold text-red-700 normal-case">
+            {errorMsg}
+          </div>
+        )}
 
+        <button
+          type="button"
+          onClick={handleGoogleAdminLogin}
+          disabled={googleSubmitting}
+          className="w-full h-10 mb-4 bg-[#0B1E40] hover:bg-[#F26522] text-white rounded-xs font-bold text-xs inline-flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
+        >
+          <Cloud className="w-4 h-4" />
+          <span>
+            {googleSubmitting ? 'Google যাচাই হচ্ছে...' : 'Sign In with Google (Admin)'}
+          </span>
+        </button>
+
+        <div className="relative flex items-center gap-2 my-3">
+          <div className="flex-1 h-px bg-gray-200" />
+          <span className="text-[10.5px] font-bold text-gray-400">অথবা ইউজারনেম ও পাসওয়ার্ড</span>
+          <div className="flex-1 h-px bg-gray-200" />
+        </div>
+
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">
               Username
@@ -186,7 +246,6 @@ export function VendorHub({
                 type="text"
                 name="admin-login-user"
                 required
-                autoFocus
                 autoComplete="off"
                 value={usernameInput}
                 onChange={(e) => setUsernameInput(e.target.value)}

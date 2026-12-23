@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Search, SlidersHorizontal, Wand2, X } from 'lucide-react';
 import type { Category, Product, StoreGridColumns } from '../../types';
 import { getDiscountedPrice } from '../../utils/formatters';
+import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import { PaginationBar } from '../common/PaginationBar';
 import { PremiumCard } from '../product/PremiumCard';
 
@@ -96,16 +97,19 @@ export function ShopPage({
           })),
         }),
       });
-      const data = (await res.json()) as {
+      const parsed = await readJsonSafe<{
         productIds?: string[];
         summary?: string;
         error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(data.error || 'SMART SEARCH IS TEMPORARILY UNAVAILABLE.');
+      }>(res);
+      if (isBackendUnavailable(parsed)) {
+        throw new Error('লাইভ সার্ভারে স্মার্ট সার্চ API চালু নেই। সাধারণ সার্চ বক্স ব্যবহার করুন।');
       }
-      setAiMatchedIds(Array.isArray(data.productIds) ? data.productIds : []);
-      setAiSummary(data.summary || '');
+      if (!parsed.ok || !parsed.data) {
+        throw new Error(parsed.error || parsed.data?.error || 'SMART SEARCH IS TEMPORARILY UNAVAILABLE.');
+      }
+      setAiMatchedIds(Array.isArray(parsed.data.productIds) ? parsed.data.productIds : []);
+      setAiSummary(parsed.data.summary || '');
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'SMART SEARCH FAILED.');
       setAiMatchedIds(null);

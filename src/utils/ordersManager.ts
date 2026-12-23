@@ -1,6 +1,12 @@
 import { DEFAULT_ORDERS } from '../data/mockData';
 import type { Order, OrderStatus } from '../types';
+import {
+  createOrderInFirestore,
+  deleteOrderFromFirestore,
+  updateOrderInFirestore,
+} from './firebase';
 import { generateOrderId } from './formatters';
+import { readJsonSafe } from './http';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
 
 export const ORDERS_STORAGE_KEY = 'bt-orders-v2';
@@ -101,7 +107,8 @@ export function addOrderFromCheckout(
   const existing = getOrders();
   const next = [newOrder, ...existing];
   saveOrders(next);
-  void postOrderToServer(newOrder, customerToken);
+  void createOrderInFirestore(newOrder);
+  void postOrderToServer(newOrder, customerToken === '__firebase_customer__' ? null : customerToken);
   return newOrder;
 }
 
@@ -112,10 +119,9 @@ export async function syncAdminOrdersFromServer(authToken: string): Promise<Orde
       headers: { Authorization: `Bearer ${authToken}` },
       cache: 'no-store',
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { orders?: Order[] };
-    if (!Array.isArray(data.orders)) return null;
-    const merged = mergeOrdersById(data.orders, getOrders());
+    const parsed = await readJsonSafe<{ orders?: Order[] }>(res);
+    if (!parsed.ok || !Array.isArray(parsed.data?.orders)) return null;
+    const merged = mergeOrdersById(parsed.data.orders, getOrders());
     saveOrders(merged);
     return merged;
   } catch {
@@ -185,10 +191,14 @@ export function updateOrderStatus(
   authToken?: string | null
 ): Order[] {
   const now = new Date().toISOString();
-  const next = getOrders().map((order) =>
-    order.id === orderId ? { ...order, status, updatedAt: now } : order
-  );
+  let updatedOrder: Order | null = null;
+  const next = getOrders().map((order) => {
+    if (order.id !== orderId) return order;
+    updatedOrder = { ...order, status, updatedAt: now };
+    return updatedOrder;
+  });
   saveOrders(next);
+  if (updatedOrder) void updateOrderInFirestore(updatedOrder).catch(() => {});
   void updateOrderOnServer(orderId, { status }, authToken);
   return next;
 }
@@ -199,10 +209,14 @@ export function updateOrder(
   authToken?: string | null
 ): Order[] {
   const now = new Date().toISOString();
-  const next = getOrders().map((order) =>
-    order.id === orderId ? { ...order, ...patch, id: order.id, updatedAt: now } : order
-  );
+  let updatedOrder: Order | null = null;
+  const next = getOrders().map((order) => {
+    if (order.id !== orderId) return order;
+    updatedOrder = { ...order, ...patch, id: order.id, updatedAt: now };
+    return updatedOrder;
+  });
   saveOrders(next);
+  if (updatedOrder) void updateOrderInFirestore(updatedOrder).catch(() => {});
   void updateOrderOnServer(orderId, patch, authToken);
   return next;
 }
@@ -210,6 +224,7 @@ export function updateOrder(
 export function deleteOrder(orderId: string, authToken?: string | null): Order[] {
   const next = getOrders().filter((order) => order.id !== orderId);
   saveOrders(next);
+  void deleteOrderFromFirestore(orderId).catch(() => {});
   void deleteOrderOnServer(orderId, authToken);
   return next;
 }

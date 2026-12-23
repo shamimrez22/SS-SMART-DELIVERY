@@ -24,7 +24,7 @@ import { ProductDetailPage } from './components/product/ProductDetailPage';
 import { ProductGrid } from './components/product/ProductGrid';
 import { ShopPage } from './components/shop/ShopPage';
 import { TrackingPage } from './components/tracking/TrackingPage';
-import { AccountModal } from './components/user/AccountModal';
+import { AccountModal, FIREBASE_CUSTOMER_TOKEN } from './components/user/AccountModal';
 import { VendorHub } from './components/vendor/VendorHub';
 import { WishlistDrawer } from './components/wishlist/WishlistDrawer';
 import { DEFAULT_USER_PROFILE } from './data/mockData';
@@ -40,6 +40,8 @@ import type {
   SiteSettings,
   SpecialOfferSettings,
 } from './types';
+import { loadMyOrdersFromFirestore, signOutAdminFromFirebase } from './utils/firebase';
+import { readJsonSafe } from './utils/http';
 import { getCategories, subscribeCategories } from './utils/categoryManager';
 import { getCoupons, subscribeCoupons } from './utils/couponsManager';
 import { getDiscountedPrice } from './utils/formatters';
@@ -139,6 +141,15 @@ export default function App() {
       setCustomerOrders([]);
       return;
     }
+    if (tok === FIREBASE_CUSTOMER_TOKEN) {
+      try {
+        const myOrders = await loadMyOrdersFromFirestore();
+        setCustomerOrders(myOrders);
+      } catch {
+        // Keep current orders if offline
+      }
+      return;
+    }
     try {
       const res = await fetch('/api/auth/my-orders', {
         headers: { Authorization: `Bearer ${tok}` },
@@ -150,9 +161,9 @@ export default function App() {
         setCustomerOrders([]);
         return;
       }
-      if (res.ok) {
-        const data = (await res.json()) as { orders?: Order[] };
-        setCustomerOrders(Array.isArray(data.orders) ? data.orders : []);
+      const parsed = await readJsonSafe<{ orders?: Order[] }>(res);
+      if (parsed.ok && parsed.data) {
+        setCustomerOrders(Array.isArray(parsed.data.orders) ? parsed.data.orders : []);
       }
     } catch {
       // Offline keep current own orders
@@ -176,7 +187,13 @@ export default function App() {
     setCustomerToken(null);
     setCustomerUser(null);
     setCustomerOrders([]);
-    if (tok) {
+    if (tok === FIREBASE_CUSTOMER_TOKEN) {
+      try {
+        await signOutAdminFromFirebase();
+      } catch {
+        // ignore
+      }
+    } else if (tok) {
       try {
         await fetch('/api/auth/logout', {
           method: 'POST',

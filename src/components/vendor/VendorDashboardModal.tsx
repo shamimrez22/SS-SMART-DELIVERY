@@ -54,7 +54,8 @@ import {
   pushLandingPagesToServer,
   saveLandingPages,
 } from '../../utils/landingPagesManager';
-import { syncAdminOrdersFromServer } from '../../utils/ordersManager';
+import { readJsonSafe } from '../../utils/http';
+import { getOrders, saveOrders, syncAdminOrdersFromServer } from '../../utils/ordersManager';
 import {
   deleteProductOnServer,
   pushProductsToServer,
@@ -69,6 +70,7 @@ import {
   saveSiteSettingsToFirestore,
   signInAdminWithGoogle,
   signOutAdminFromFirebase,
+  subscribeAdminOrdersFromFirestore,
   subscribeFirebaseAuth,
 } from '../../utils/firebase';
 import { getSiteSettings, resetSiteSettings, saveSiteSettings } from '../../utils/siteSettings';
@@ -179,11 +181,11 @@ export function VendorDashboardModal({
           newPassword: credNewPassword.trim(),
         }),
       });
-      const data = (await res.json()) as { username?: string; error?: string };
-      if (!res.ok) throw new Error(data.error || 'Could not update credentials.');
-      if (data.username) {
-        onAdminUsernameChange(data.username);
-        setCredNewUsername(data.username);
+      const parsed = await readJsonSafe<{ username?: string; error?: string }>(res);
+      if (!parsed.ok) throw new Error(parsed.error || parsed.data?.error || 'Could not update credentials.');
+      if (parsed.data?.username) {
+        onAdminUsernameChange(parsed.data.username);
+        setCredNewUsername(parsed.data.username);
       }
       setCredCurrentPassword('');
       setCredNewPassword('');
@@ -254,6 +256,22 @@ export function VendorDashboardModal({
   }, []);
 
   const firebaseAdminConnected = isVerifiedFirebaseAdmin(firebaseUser);
+
+  // Live Firestore orders subscription when verified Google Admin is connected
+  useEffect(() => {
+    if (!firebaseAdminConnected) return;
+    const unsub = subscribeAdminOrdersFromFirestore((remoteOrders) => {
+      if (!remoteOrders.length) return;
+      const map = new Map<string, Order>();
+      for (const o of getOrders()) map.set(o.id, o);
+      for (const o of remoteOrders) map.set(o.id, o);
+      const merged = Array.from(map.values()).sort(
+        (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
+      );
+      saveOrders(merged);
+    });
+    return unsub;
+  }, [firebaseAdminConnected]);
 
   const handleToggleFirebaseCloud = async () => {
     if (firebaseUser) {
@@ -582,18 +600,18 @@ export function VendorDashboardModal({
           price: Number(prodDraft.sellingPrice) || 0,
         }),
       });
-      const data = (await res.json()) as {
+      const parsed = await readJsonSafe<{
         descriptionBn?: string;
         descriptionEn?: string;
         careInstructions?: string;
         error?: string;
-      };
-      if (!res.ok) throw new Error(data.error || 'Could not generate AI copy.');
+      }>(res);
+      if (!parsed.ok || !parsed.data) throw new Error(parsed.error || parsed.data?.error || 'Could not generate AI copy.');
       setProdDraft((prev) => ({
         ...prev,
-        description: data.descriptionBn || prev.description,
-        descriptionEn: data.descriptionEn || prev.descriptionEn,
-        careInstructions: data.careInstructions || prev.careInstructions,
+        description: parsed.data?.descriptionBn || prev.description,
+        descriptionEn: parsed.data?.descriptionEn || prev.descriptionEn,
+        careInstructions: parsed.data?.careInstructions || prev.careInstructions,
       }));
       showToast('AI description generated.');
     } catch (err) {

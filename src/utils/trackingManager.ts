@@ -1,3 +1,5 @@
+import { readJsonSafe } from './http';
+
 export type TrackingEventType = 'visit' | 'order' | 'exit';
 
 export interface LandingPageStat {
@@ -127,9 +129,9 @@ export async function fetchAdminTrackingStats(authToken?: string): Promise<Track
       const res = await fetch('/api/admin/tracking', {
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      if (res.ok) {
-        const data = (await res.json()) as { tracking?: TrackingSummary };
-        if (data.tracking) return data.tracking;
+      const parsed = await readJsonSafe<{ tracking?: TrackingSummary }>(res);
+      if (parsed.ok && parsed.data?.tracking) {
+        return parsed.data.tracking;
       }
     } catch {
       // fall through to local snapshot

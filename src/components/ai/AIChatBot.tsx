@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Globe, Send, X } from 'lucide-react';
 import type { Product, SiteSettings } from '../../types';
 import { getDiscountedPrice } from '../../utils/formatters';
+import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -82,11 +83,14 @@ export function AIChatBot({ products, settings }: AIChatBotProps) {
           catalog: compactCatalog,
         }),
       });
-      const data = (await res.json()) as { reply?: string; error?: string };
-      if (!res.ok || !data.reply) {
-        throw new Error(data.error || 'এই মুহূর্তে উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।');
+      const parsed = await readJsonSafe<{ reply?: string; error?: string }>(res);
+      if (isBackendUnavailable(parsed)) {
+        throw new Error('লাইভ সার্ভারে সাপোর্ট চ্যাট API এখন চালু নেই। অনুগ্রহ করে সরাসরি WhatsApp বা ফোনে যোগাযোগ করুন।');
       }
-      setMessages((prev) => [...prev, { role: 'assistant', content: data.reply! }]);
+      if (!parsed.ok || !parsed.data?.reply) {
+        throw new Error(parsed.error || parsed.data?.error || 'এই মুহূর্তে উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।');
+      }
+      setMessages((prev) => [...prev, { role: 'assistant', content: parsed.data!.reply! }]);
     } catch (err) {
       setMessages((prev) => [
         ...prev,
