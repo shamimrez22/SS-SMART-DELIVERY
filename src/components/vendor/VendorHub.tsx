@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Check, Cloud, Copy, Lock, ShieldCheck, User, X } from 'lucide-react';
+import { Lock, ShieldCheck, User, X } from 'lucide-react';
 import type {
   Category,
   CouponDefinition,
@@ -9,12 +9,6 @@ import type {
   SiteSettings,
   SpecialOfferSettings,
 } from '../../types';
-import {
-  ADMIN_FIREBASE_EMAIL,
-  isVerifiedFirebaseAdmin,
-  signInAdminWithGoogle,
-  signOutAdminFromFirebase,
-} from '../../utils/firebase';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import {
   hasLocalAdminAccount,
@@ -53,16 +47,11 @@ export function VendorHub({
 }: VendorHubProps) {
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [localAdminSession, setLocalAdminSession] = useState(false);
-  const [firebaseAdminSession, setFirebaseAdminSession] = useState(false);
   const [adminUsername, setAdminUsername] = useState('');
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-  const [unauthorizedHost, setUnauthorizedHost] = useState<string | null>(null);
-  const [copiedHost, setCopiedHost] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [googleSubmitting, setGoogleSubmitting] = useState(false);
-  const [serverReachable, setServerReachable] = useState<boolean | null>(null);
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = authToken;
 
@@ -71,13 +60,10 @@ export function VendorHub({
     tokenRef.current = null;
     setAuthToken(null);
     setLocalAdminSession(false);
-    setFirebaseAdminSession(false);
     setAdminUsername('');
     setUsernameInput('');
     setPasswordInput('');
     setErrorMsg('');
-    setUnauthorizedHost(null);
-    setCopiedHost(false);
     if (token && token !== LOCAL_ADMIN_TOKEN) {
       fetch('/api/admin/logout', {
         method: 'POST',
@@ -86,27 +72,9 @@ export function VendorHub({
     }
   };
 
-  // Every time the Admin Panel opens or closes, force a fresh login and detect live backend availability
+  // Every time the Admin Panel opens or closes, force a fresh login
   useEffect(() => {
     clearAndRevokeSession();
-    if (!open) {
-      setServerReachable(null);
-      return;
-    }
-    let cancelled = false;
-    fetch('/api/health', { cache: 'no-store' })
-      .then((res) => readJsonSafe<{ ok?: boolean }>(res))
-      .then((parsed) => {
-        if (!cancelled) {
-          setServerReachable(Boolean(parsed.ok && parsed.data?.ok));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setServerReachable(false);
-      });
-    return () => {
-      cancelled = true;
-    };
   }, [open]);
 
   if (!open) return null;
@@ -120,79 +88,11 @@ export function VendorHub({
     onClose();
   };
 
-  const handleCopyHost = async () => {
-    if (!unauthorizedHost) return;
-    try {
-      await navigator.clipboard.writeText(unauthorizedHost);
-      setCopiedHost(true);
-      setTimeout(() => setCopiedHost(false), 1800);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = unauthorizedHost;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand('copy');
-        setCopiedHost(true);
-        setTimeout(() => setCopiedHost(false), 1800);
-      } catch {
-        // Ignore clipboard failure
-      }
-      document.body.removeChild(ta);
-    }
-  };
-
-  const handleGoogleAdminLogin = async () => {
-    setErrorMsg('');
-    setUnauthorizedHost(null);
-    setGoogleSubmitting(true);
-    try {
-      const user = await signInAdminWithGoogle();
-      if (!isVerifiedFirebaseAdmin(user)) {
-        await signOutAdminFromFirebase().catch(() => {});
-        setErrorMsg(
-          `অ্যাক্সেস অনুমোদিত নয়। শুধুমাত্র নির্ধারিত অ্যাডমিন (${ADMIN_FIREBASE_EMAIL}) প্রবেশ করতে পারবেন।`
-        );
-        return;
-      }
-      setFirebaseAdminSession(true);
-      setAdminUsername(user.displayName || user.email || 'ADMIN');
-      setUsernameInput('');
-      setPasswordInput('');
-    } catch (err) {
-      const code =
-        err && typeof err === 'object' && 'code' in err
-          ? String((err as { code?: unknown }).code || '')
-          : '';
-      const rawMsg = err instanceof Error ? err.message : '';
-      if (code === 'auth/unauthorized-domain' || rawMsg.includes('auth/unauthorized-domain')) {
-        const host = typeof window !== 'undefined' ? window.location.hostname : '';
-        setUnauthorizedHost(host || null);
-        setErrorMsg(
-          'এই ডোমেইনটি Firebase Authentication-এ Authorized Domains তালিকায় যোগ করা নেই। Firebase Console → Authentication → Settings → Authorized domains-এ নিচের ডোমেইনটি যোগ করুন।'
-        );
-      } else if (code === 'auth/popup-closed-by-user' || rawMsg.includes('popup-closed-by-user')) {
-        setErrorMsg('সাইন-ইন উইন্ডো বন্ধ করা হয়েছে। আবার চেষ্টা করুন।');
-      } else if (code === 'auth/popup-blocked' || rawMsg.includes('popup-blocked')) {
-        setErrorMsg('ব্রাউজার পপ-আপ ব্লক করেছে। পপ-আপ অনুমোদন করে আবার চেষ্টা করুন।');
-      } else {
-        setErrorMsg(rawMsg || 'সাইন ইন করা যায়নি। আবার চেষ্টা করুন।');
-      }
-    } finally {
-      setGoogleSubmitting(false);
-    }
-  };
-
   const handleVerifiedLocalFallback = async (username: string, password: string) => {
-    setServerReachable(false);
-    // Strictly deny access if no verified admin credential exists on this browser.
-    // On static hosting without the Express backend, never hardcode passwords in client JS.
     const exists = await hasLocalAdminAccount();
     if (!exists) {
       setErrorMsg(
-        'এই লিংকে ব্যাকএন্ড সার্ভার চালু নেই, তাই এখান থেকে সরাসরি ইউজারনেম ও পাসওয়ার্ড যাচাই করা সম্ভব নয়। শুধু ইউজারনেম-পাসওয়ার্ড দিয়ে যেকোনো ডিভাইস থেকে ঢুকতে ফুল-স্ট্যাক (সার্ভারসহ) লাইভ লিংকটি ব্যবহার করুন।'
+        'এই লিংকে ব্যাকএন্ড সার্ভার চালু নেই, তাই এখান থেকে ইউজারনেম ও পাসওয়ার্ড যাচাই করা যাচ্ছে না।'
       );
       return;
     }
@@ -210,7 +110,6 @@ export function VendorHub({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    setUnauthorizedHost(null);
 
     const username = usernameInput.trim();
     const password = passwordInput.trim();
@@ -251,10 +150,10 @@ export function VendorHub({
     }
   };
 
-  if (authToken || localAdminSession || firebaseAdminSession) {
+  if (authToken || localAdminSession) {
     return (
       <VendorDashboardModal
-        authToken={authToken || (localAdminSession ? LOCAL_ADMIN_TOKEN : '')}
+        authToken={authToken || LOCAL_ADMIN_TOKEN}
         adminUsername={adminUsername}
         onAdminUsernameChange={setAdminUsername}
         orders={orders}
@@ -306,21 +205,8 @@ export function VendorHub({
         </div>
 
         {errorMsg && (
-          <div className="mb-4 bg-red-50 border border-red-200 rounded-xs p-3 text-xs font-semibold text-red-700 normal-case leading-relaxed space-y-2">
-            <div>{errorMsg}</div>
-            {unauthorizedHost && (
-              <div className="flex items-center justify-between gap-2 bg-white border border-red-200 rounded-xs px-2.5 py-1.5 text-[11px] font-mono text-[#0F172A]">
-                <span className="truncate">{unauthorizedHost}</span>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyHost()}
-                  className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-xs bg-red-600 hover:bg-red-700 text-white font-sans font-bold cursor-pointer"
-                >
-                  {copiedHost ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                  <span>{copiedHost ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-            )}
+          <div className="mb-4 bg-red-50 border border-red-200 rounded-xs p-3 text-xs font-semibold text-red-700 normal-case leading-relaxed">
+            {errorMsg}
           </div>
         )}
 
@@ -373,29 +259,6 @@ export function VendorHub({
             <span>{submitting ? 'Signing in...' : 'Sign In to Dashboard'}</span>
           </button>
         </form>
-
-        <div className="mt-4 pt-3 border-t border-gray-100 text-center space-y-1.5">
-          <button
-            type="button"
-            onClick={handleGoogleAdminLogin}
-            disabled={googleSubmitting}
-            className={`inline-flex items-center justify-center gap-1.5 text-[11px] font-bold cursor-pointer transition-colors disabled:opacity-60 ${
-              serverReachable === false
-                ? 'w-full h-9 rounded-xs border border-[#007562]/40 text-[#007562] hover:bg-[#ECFDF5]'
-                : 'text-gray-500 hover:text-[#0B1E40]'
-            }`}
-          >
-            <Cloud className="w-3.5 h-3.5" />
-            <span>
-              {googleSubmitting ? 'Verifying...' : 'Verified Owner Sign In (Google)'}
-            </span>
-          </button>
-          {serverReachable === false && (
-            <p className="text-[10px] font-medium text-gray-500 normal-case">
-              এই স্ট্যাটিক লিংকে Google ব্যবহার করতে হলে ডোমেইনটি Firebase Authorized Domains-এ যোগ থাকতে হবে।
-            </p>
-          )}
-        </div>
       </div>
     </div>
   );
