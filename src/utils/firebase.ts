@@ -1,10 +1,18 @@
 import { initializeApp, getApps } from 'firebase/app';
 import {
+  EmailAuthProvider,
   getAuth,
   GoogleAuthProvider,
+  linkWithCredential,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
+  verifyBeforeUpdateEmail,
   type User,
 } from 'firebase/auth';
 import {
@@ -151,6 +159,183 @@ export function isVerifiedFirebaseAdmin(user: User | null): boolean {
       user.email &&
       user.email.toLowerCase() === ADMIN_FIREBASE_EMAIL.toLowerCase()
   );
+}
+
+export function hasFirebasePasswordProvider(user: User | null): boolean {
+  if (!user) return false;
+  return user.providerData.some((p) => p.providerId === 'password');
+}
+
+function getFirebaseAuthErrorCode(err: unknown): string {
+  if (err && typeof err === 'object' && 'code' in err) {
+    return String((err as { code?: unknown }).code || '');
+  }
+  const msg = err instanceof Error ? err.message : '';
+  const match = msg.match(/auth\/[a-z0-9-]+/i);
+  return match ? match[0].toLowerCase() : '';
+}
+
+function formatAdminAuthError(err: unknown): string {
+  const code = getFirebaseAuthErrorCode(err);
+  switch (code) {
+    case 'auth/operation-not-allowed':
+      return 'Firebase Console → Authentication → Sign-in method থেকে Email/Password চালু করা হয়নি।';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Gmail অথবা পাসওয়ার্ড সঠিক নয়।';
+    case 'auth/invalid-email':
+      return 'সঠিক Gmail ঠিকানা লিখুন।';
+    case 'auth/weak-password':
+      return 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।';
+    case 'auth/email-already-in-use':
+      return 'এই Gmail দিয়ে আগে থেকেই অন্য অ্যাকাউন্ট রয়েছে।';
+    case 'auth/too-many-requests':
+      return 'অনেকবার ভুল চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।';
+    case 'auth/requires-recent-login':
+      return 'নিরাপত্তার জন্য আবার লগইন করে তারপর পাসওয়ার্ড পরিবর্তন করুন।';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      return `এই ডোমেইনটি (${host}) Firebase Authorized Domains-এ যোগ করা নেই।`;
+    }
+    case 'auth/popup-closed-by-user':
+      return 'সাইন-ইন উইন্ডো বন্ধ করা হয়েছে। আবার চেষ্টা করুন।';
+    case 'auth/popup-blocked':
+      return 'ব্রাউজার পপ-আপ ব্লক করেছে। পপ-আপ অনুমোদন করে আবার চেষ্টা করুন।';
+    default:
+      return err instanceof Error ? err.message : 'সাইন ইন করা যায়নি। আবার চেষ্টা করুন।';
+  }
+}
+
+export const ADMIN_USERNAME_ALIAS = 'shamim';
+
+function resolveAdminEmailInput(rawInput: string): string {
+  const cleaned = rawInput.trim().toLowerCase();
+  if (cleaned === ADMIN_USERNAME_ALIAS) {
+    return ADMIN_FIREBASE_EMAIL.toLowerCase();
+  }
+  return cleaned;
+}
+
+export async function signInAdminWithEmailPassword(
+  usernameOrEmail: string,
+  password: string
+): Promise<User> {
+  const cleanEmail = resolveAdminEmailInput(usernameOrEmail);
+  const cleanPassword = password;
+  if (!cleanEmail || !cleanPassword) {
+    throw new Error('অনুগ্রহ করে Username / Gmail এবং পাসওয়ার্ড লিখুন।');
+  }
+  if (cleanEmail !== ADMIN_FIREBASE_EMAIL.toLowerCase()) {
+    throw new Error('অ্যাক্সেস অনুমোদিত নয়। সঠিক অ্যাডমিন Username / Gmail ও পাসওয়ার্ড দিন।');
+  }
+  try {
+    const cred = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+    if (!cred.user.email || cred.user.email.toLowerCase() !== ADMIN_FIREBASE_EMAIL.toLowerCase()) {
+      await signOut(auth).catch(() => {});
+      throw new Error('অ্যাক্সেস অনুমোদিত নয়। সঠিক অ্যাডমিন Username / Gmail ও পাসওয়ার্ড দিন।');
+    }
+    if (!cred.user.emailVerified) {
+      await sendEmailVerification(cred.user).catch(() => {});
+      await signOut(auth).catch(() => {});
+      throw new Error(
+        `আপনার Gmail (${ADMIN_FIREBASE_EMAIL})-এ একটি ভেরিফিকেশন লিংক পাঠানো হয়েছে। ইনবক্স/স্প্যাম থেকে লিংকটি কনফার্ম করে আবার লগইন করুন।`
+      );
+    }
+    return cred.user;
+  } catch (err) {
+    const code = getFirebaseAuthErrorCode(err);
+    if (code) {
+      throw new Error(formatAdminAuthError(err));
+    }
+    throw err;
+  }
+}
+
+export async function sendAdminPasswordReset(usernameOrEmail: string): Promise<void> {
+  const cleanEmail = resolveAdminEmailInput(usernameOrEmail);
+  if (!cleanEmail || cleanEmail !== ADMIN_FIREBASE_EMAIL.toLowerCase()) {
+    throw new Error('সঠিক অ্যাডমিন Username / Gmail দিন।');
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail);
+  } catch (err) {
+    throw new Error(formatAdminAuthError(err));
+  }
+}
+
+export async function updateAdminFirebaseCredentials(input: {
+  currentPassword: string;
+  newEmail?: string;
+  newPassword?: string;
+}): Promise<{ message: string; emailVerificationSent?: boolean }> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedFirebaseAdmin(user) || !user.email) {
+    throw new Error('আগে অনুমোদিত অ্যাডমিন Gmail দিয়ে লগইন করুন।');
+  }
+
+  const nextEmail = (input.newEmail || '').trim().toLowerCase();
+  const nextPassword = (input.newPassword || '').trim();
+  const currentPassword = input.currentPassword;
+  const emailChanged = Boolean(nextEmail && nextEmail !== user.email.toLowerCase());
+  const passwordChanged = Boolean(nextPassword);
+
+  if (!emailChanged && !passwordChanged) {
+    throw new Error('নতুন পাসওয়ার্ড অথবা নতুন Gmail লিখুন।');
+  }
+  if (passwordChanged && nextPassword.length < 6) {
+    throw new Error('নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+  }
+
+  const hasPassword = hasFirebasePasswordProvider(user);
+
+  try {
+    if (!hasPassword) {
+      if (!passwordChanged) {
+        throw new Error('প্রথমে কমপক্ষে ৬ অক্ষরের একটি নতুন পাসওয়ার্ড সেট করুন।');
+      }
+      const cred = EmailAuthProvider.credential(user.email, nextPassword);
+      await linkWithCredential(user, cred);
+      if (emailChanged) {
+        await verifyBeforeUpdateEmail(user, nextEmail);
+        return {
+          message:
+            'পাসওয়ার্ড সেট হয়েছে এবং নতুন Gmail-এ ভেরিফিকেশন লিংক পাঠানো হয়েছে।',
+          emailVerificationSent: true,
+        };
+      }
+      return {
+        message: 'পাসওয়ার্ড সফলভাবে সেট হয়েছে! এখন থেকে যেকোনো ডিভাইস থেকে Gmail ও পাসওয়ার্ড দিয়েই লগইন করতে পারবেন।',
+      };
+    }
+
+    if (!currentPassword) {
+      throw new Error('বর্তমান পাসওয়ার্ড লিখুন।');
+    }
+
+    const existingCred = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, existingCred);
+
+    if (passwordChanged) {
+      await updatePassword(user, nextPassword);
+    }
+
+    if (emailChanged) {
+      await verifyBeforeUpdateEmail(user, nextEmail);
+      return {
+        message: passwordChanged
+          ? 'পাসওয়ার্ড আপডেট হয়েছে এবং নতুন Gmail-এ ভেরিফিকেশন লিংক পাঠানো হয়েছে। (নতুন Gmail-এ ডাটাবেস অনুমতি আপডেট করা লাগতে পারে।)'
+          : 'নতুন Gmail-এ ভেরিফিকেশন লিংক পাঠানো হয়েছে। কনফার্ম করার পর নতুন Gmail কার্যকর হবে।',
+        emailVerificationSent: true,
+      };
+    }
+
+    return {
+      message: 'পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!',
+    };
+  } catch (err) {
+    throw new Error(formatAdminAuthError(err));
+  }
 }
 
 export async function signInAdminWithGoogle(): Promise<User> {

@@ -69,12 +69,15 @@ import {
 } from '../../utils/productsManager';
 import { getLandingPageUrl, slugifyText } from '../../utils/scaledStore';
 import {
+  ADMIN_FIREBASE_EMAIL,
+  hasFirebasePasswordProvider,
   isVerifiedFirebaseAdmin,
   signInAdminWithGoogle,
   signOutAdminFromFirebase,
   subscribeAdminOrdersFromFirestore,
   subscribeFirebaseAuth,
   syncAllStoreDataToFirestore,
+  updateAdminFirebaseCredentials,
 } from '../../utils/firebase';
 import { getSiteSettings, resetSiteSettings, saveSiteSettings } from '../../utils/siteSettings';
 import { getSpecialOffers, saveSpecialOffers } from '../../utils/specialOfferManager';
@@ -166,12 +169,29 @@ export function VendorDashboardModal({
   const handleUpdateCredentials = async (e: FormEvent) => {
     e.preventDefault();
     setCredMessage(null);
-    if (!credCurrentPassword.trim()) {
-      setCredMessage({ type: 'err', text: 'বর্তমান পাসওয়ার্ড লিখুন।' });
-      return;
-    }
     setCredSaving(true);
     try {
+      if (firebaseUser && isVerifiedFirebaseAdmin(firebaseUser)) {
+        const res = await updateAdminFirebaseCredentials({
+          currentPassword: credCurrentPassword,
+          newEmail: credNewUsername.trim(),
+          newPassword: credNewPassword.trim(),
+        });
+        if (!res.emailVerificationSent && credNewUsername.trim()) {
+          onAdminUsernameChange(credNewUsername.trim().toLowerCase());
+        }
+        setCredCurrentPassword('');
+        setCredNewPassword('');
+        setCredMessage({ type: 'ok', text: res.message });
+        showToast('Admin Gmail/Password updated!');
+        return;
+      }
+
+      if (!credCurrentPassword.trim()) {
+        setCredMessage({ type: 'err', text: 'বর্তমান পাসওয়ার্ড লিখুন।' });
+        return;
+      }
+
       if (authToken === LOCAL_ADMIN_TOKEN || !authToken) {
         const localRes = await updateLocalAdminAccount(
           credCurrentPassword.trim(),
@@ -185,7 +205,7 @@ export function VendorDashboardModal({
         }
         setCredCurrentPassword('');
         setCredNewPassword('');
-        setCredMessage({ type: 'ok', text: 'ইউজারনেম ও পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!' });
+        setCredMessage({ type: 'ok', text: 'Gmail ও পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!' });
         showToast('Admin login credentials updated!');
         return;
       }
@@ -216,7 +236,7 @@ export function VendorDashboardModal({
         }
         setCredCurrentPassword('');
         setCredNewPassword('');
-        setCredMessage({ type: 'ok', text: 'ইউজারনেম ও পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!' });
+        setCredMessage({ type: 'ok', text: 'Gmail ও পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!' });
         showToast('Admin login credentials updated!');
         return;
       }
@@ -230,7 +250,7 @@ export function VendorDashboardModal({
       }
       setCredCurrentPassword('');
       setCredNewPassword('');
-      setCredMessage({ type: 'ok', text: 'ইউজারনেম ও পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!' });
+      setCredMessage({ type: 'ok', text: 'Gmail ও পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!' });
       showToast('Admin login credentials updated!');
     } catch (err) {
       setCredMessage({
@@ -2790,7 +2810,7 @@ export function VendorDashboardModal({
 
                 {/* Standalone Admin Login Credentials Form (never nested inside settings form) */}
                 <WpMetaBox
-                  title="ADMIN LOGIN CREDENTIALS (ইউজারনেম ও পাসওয়ার্ড পরিবর্তন করুন)"
+                  title="ADMIN LOGIN CREDENTIALS (GMAIL ও পাসওয়ার্ড পরিবর্তন করুন)"
                   headerRight={<Lock className="w-4 h-4 text-[#007562]" />}
                 >
                   <form onSubmit={handleUpdateCredentials} className="space-y-3 text-xs">
@@ -2808,52 +2828,67 @@ export function VendorDashboardModal({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
                         <label className="block font-bold text-[#1D2327] mb-1">
-                          Current Password *
+                          Current Password{' '}
+                          {firebaseAdminConnected && !hasFirebasePasswordProvider(firebaseUser)
+                            ? '(প্রথমবার লাগবে না)'
+                            : '*'}
                         </label>
                         <input
                           type="password"
-                          required
+                          required={
+                            !(firebaseAdminConnected && !hasFirebasePasswordProvider(firebaseUser))
+                          }
+                          disabled={
+                            firebaseAdminConnected && !hasFirebasePasswordProvider(firebaseUser)
+                          }
                           value={credCurrentPassword}
                           onChange={(e) => setCredCurrentPassword(e.target.value)}
-                          placeholder="Current password"
-                          className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          placeholder={
+                            firebaseAdminConnected && !hasFirebasePasswordProvider(firebaseUser)
+                              ? 'Not set yet'
+                              : 'Current password'
+                          }
+                          className="normal-case w-full h-9 px-3 border border-[#8C8F94] bg-white disabled:bg-gray-100"
                         />
                       </div>
                       <div>
                         <label className="block font-bold text-[#1D2327] mb-1">
-                          New Username
+                          Admin Gmail
                         </label>
                         <input
-                          type="text"
+                          type="email"
                           value={credNewUsername}
                           onChange={(e) => setCredNewUsername(e.target.value)}
-                          placeholder="e.g. SHAMIM"
-                          className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          placeholder={ADMIN_FIREBASE_EMAIL}
+                          className="normal-case w-full h-9 px-3 border border-[#8C8F94] bg-white"
                         />
                       </div>
                       <div>
                         <label className="block font-bold text-[#1D2327] mb-1">
-                          New Password
+                          New Password (min 6)
                         </label>
                         <input
                           type="password"
                           value={credNewPassword}
                           onChange={(e) => setCredNewPassword(e.target.value)}
-                          placeholder="Leave empty to keep current"
-                          className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
+                          placeholder="Enter new password"
+                          className="normal-case w-full h-9 px-3 border border-[#8C8F94] bg-white"
                         />
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
-                      <span className="text-[11px] font-semibold text-[#475569]">
-                        Active username: <strong className="text-[#0B1E40]">{adminUsername}</strong>
+                      <span className="text-[11px] font-semibold text-[#475569] normal-case">
+                        Active Gmail:{' '}
+                        <strong className="text-[#0B1E40]">
+                          {firebaseUser?.email || adminUsername || ADMIN_FIREBASE_EMAIL}
+                        </strong>
                       </span>
                       <button
                         type="submit"
                         disabled={credSaving}
                         className="px-5 py-2 bg-[#0B1E40] hover:bg-[#007562] text-white text-xs font-bold disabled:opacity-50 cursor-pointer transition-colors"
                       >
-                        {credSaving ? 'Updating...' : 'Update Username & Password'}
+                        {credSaving ? 'Updating...' : 'Update Gmail & Password'}
                       </button>
                     </div>
                   </form>

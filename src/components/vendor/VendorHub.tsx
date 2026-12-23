@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Cloud, Lock, ShieldCheck, User, X } from 'lucide-react';
+import { Lock, ShieldCheck, User, X } from 'lucide-react';
 import type {
   Category,
   CouponDefinition,
@@ -11,17 +11,11 @@ import type {
 } from '../../types';
 import {
   ADMIN_FIREBASE_EMAIL,
-  isVerifiedFirebaseAdmin,
-  signInAdminWithGoogle,
+  sendAdminPasswordReset,
+  signInAdminWithEmailPassword,
   signOutAdminFromFirebase,
 } from '../../utils/firebase';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
-import {
-  hasLocalAdminAccount,
-  LOCAL_ADMIN_TOKEN,
-  syncLocalAdminFromServerLogin,
-  verifyLocalAdminAccount,
-} from '../../utils/localAuth';
 import { VendorDashboardModal } from './VendorDashboardModal';
 
 interface VendorHubProps {
@@ -52,14 +46,14 @@ export function VendorHub({
   onPreviewLandingPage,
 }: VendorHubProps) {
   const [authToken, setAuthToken] = useState<string | null>(null);
-  const [localAdminSession, setLocalAdminSession] = useState(false);
   const [firebaseAdminSession, setFirebaseAdminSession] = useState(false);
   const [adminUsername, setAdminUsername] = useState('');
-  const [usernameInput, setUsernameInput] = useState('');
+  const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = authToken;
 
@@ -67,18 +61,19 @@ export function VendorHub({
     const token = tokenRef.current;
     tokenRef.current = null;
     setAuthToken(null);
-    setLocalAdminSession(false);
     setFirebaseAdminSession(false);
     setAdminUsername('');
-    setUsernameInput('');
+    setEmailInput('');
     setPasswordInput('');
     setErrorMsg('');
-    if (token && token !== LOCAL_ADMIN_TOKEN) {
+    setInfoMsg('');
+    if (token) {
       fetch('/api/admin/logout', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => {});
     }
+    void signOutAdminFromFirebase().catch(() => {});
   };
 
   // Every time the Admin Panel opens or closes, force a fresh login
@@ -97,111 +92,84 @@ export function VendorHub({
     onClose();
   };
 
-  const handleGoogleAdminLogin = async () => {
+  const handlePasswordReset = async () => {
     setErrorMsg('');
-    setGoogleSubmitting(true);
+    setInfoMsg('');
+    const target = emailInput.trim() || ADMIN_FIREBASE_EMAIL;
+    setResetting(true);
     try {
-      const user = await signInAdminWithGoogle();
-      if (!isVerifiedFirebaseAdmin(user)) {
-        await signOutAdminFromFirebase().catch(() => {});
-        setErrorMsg(
-          `অ্যাক্সেস অনুমোদিত নয়। শুধুমাত্র নির্ধারিত অ্যাডমিন (${ADMIN_FIREBASE_EMAIL}) প্রবেশ করতে পারবেন।`
-        );
-        return;
-      }
-      setFirebaseAdminSession(true);
-      setAdminUsername(user.displayName || user.email || 'ADMIN');
-      setUsernameInput('');
-      setPasswordInput('');
+      await sendAdminPasswordReset(target);
+      setInfoMsg(
+        `পাসওয়ার্ড সেট/রিসেট করার লিংক আপনার অ্যাডমিন Gmail (${ADMIN_FIREBASE_EMAIL})-এ পাঠানো হয়েছে। ইনবক্স বা স্প্যাম ফোল্ডার চেক করুন।`
+      );
     } catch (err) {
-      const code =
-        err && typeof err === 'object' && 'code' in err
-          ? String((err as { code?: unknown }).code || '')
-          : '';
-      const rawMsg = err instanceof Error ? err.message : '';
-      if (code === 'auth/unauthorized-domain' || rawMsg.includes('auth/unauthorized-domain')) {
-        const host = typeof window !== 'undefined' ? window.location.hostname : '';
-        setErrorMsg(
-          `এই ডোমেইনটি (${host}) এখনো Firebase Authorized Domains-এ যোগ হয়নি।`
-        );
-      } else if (code === 'auth/popup-closed-by-user' || rawMsg.includes('popup-closed-by-user')) {
-        setErrorMsg('সাইন-ইন উইন্ডো বন্ধ করা হয়েছে। আবার চেষ্টা করুন।');
-      } else if (code === 'auth/popup-blocked' || rawMsg.includes('popup-blocked')) {
-        setErrorMsg('ব্রাউজার পপ-আপ ব্লক করেছে। পপ-আপ অনুমোদন করে আবার চেষ্টা করুন।');
-      } else {
-        setErrorMsg(rawMsg || 'সাইন ইন করা যায়নি। আবার চেষ্টা করুন।');
-      }
+      setErrorMsg(
+        err instanceof Error ? err.message : 'রিসেট লিংক পাঠানো যায়নি। আবার চেষ্টা করুন।'
+      );
     } finally {
-      setGoogleSubmitting(false);
+      setResetting(false);
     }
   };
 
-  const handleVerifiedLocalFallback = async (username: string, password: string) => {
-    const exists = await hasLocalAdminAccount();
-    if (!exists) {
-      setErrorMsg(
-        'এই লিংকে ব্যাকএন্ড সার্ভার চালু নেই—যেকোনো ডিভাইস থেকে ঢুকতে নিচের Sign In with Google বাটনটি ব্যবহার করুন।'
-      );
-      return;
-    }
-    const result = await verifyLocalAdminAccount(username, password);
-    if (!result.ok) {
-      setErrorMsg(result.error || 'ইউজারনেম অথবা পাসওয়ার্ড সঠিক নয়।');
-      return;
-    }
-    setLocalAdminSession(true);
-    setAdminUsername(result.username || username);
-    setUsernameInput('');
+  const signInViaFirebaseFallback = async (identifier: string, password: string) => {
+    const user = await signInAdminWithEmailPassword(identifier, password);
+    setFirebaseAdminSession(true);
+    setAdminUsername(user.email || ADMIN_FIREBASE_EMAIL);
+    setEmailInput('');
     setPasswordInput('');
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setInfoMsg('');
 
-    const username = usernameInput.trim();
-    const password = passwordInput.trim();
-    if (!username || !password) {
-      setErrorMsg('অনুগ্রহ করে ইউজারনেম এবং পাসওয়ার্ড দিন।');
+    const identifier = emailInput.trim();
+    const password = passwordInput;
+    if (!identifier || !password) {
+      setErrorMsg('অনুগ্রহ করে Username এবং পাসওয়ার্ড দিন।');
       return;
     }
 
     setSubmitting(true);
     try {
+      // 1. Server-backed login (SHAMIM / 321 — works from any device with zero Gmail needed)
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username: identifier, password }),
       });
       const parsed = await readJsonSafe<{ token?: string; username?: string; error?: string }>(res);
       if (isBackendUnavailable(parsed)) {
-        await handleVerifiedLocalFallback(username, password);
+        // 2. Static hosting (e.g. workers.dev): verify securely via Firebase Auth
+        await signInViaFirebaseFallback(identifier, password);
         return;
       }
       if (!parsed.ok || !parsed.data?.token) {
-        throw new Error(parsed.error || parsed.data?.error || 'ইউজারনেম অথবা পাসওয়ার্ড সঠিক নয়।');
+        // If user entered their Firebase Gmail/password on a server-backed link, try Firebase too
+        if (identifier.includes('@')) {
+          await signInViaFirebaseFallback(identifier, password);
+          return;
+        }
+        throw new Error('Username অথবা পাসওয়ার্ড সঠিক নয়।');
       }
-      void syncLocalAdminFromServerLogin(parsed.data.username || username, password);
       setAuthToken(parsed.data.token);
-      setAdminUsername(parsed.data.username || username);
-      setUsernameInput('');
+      setAdminUsername(parsed.data.username || identifier);
+      setEmailInput('');
       setPasswordInput('');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (!msg || err instanceof TypeError) {
-        await handleVerifiedLocalFallback(username, password);
-      } else {
-        setErrorMsg(msg);
-      }
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Username অথবা পাসওয়ার্ড সঠিক নয়।'
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (authToken || localAdminSession || firebaseAdminSession) {
+  if (authToken || firebaseAdminSession) {
     return (
       <VendorDashboardModal
-        authToken={authToken || (localAdminSession ? LOCAL_ADMIN_TOKEN : '')}
+        authToken={authToken || ''}
         adminUsername={adminUsername}
         onAdminUsernameChange={setAdminUsername}
         orders={orders}
@@ -248,13 +216,19 @@ export function VendorHub({
             Admin Panel Sign In
           </h2>
           <p className="text-sm font-medium text-[#475569] leading-relaxed">
-            শুধুমাত্র অনুমোদিত অ্যাডমিন প্রবেশ করতে পারবেন।
+            শুধুমাত্র অনুমোদিত অ্যাডমিন Username ও পাসওয়ার্ড দিয়ে প্রবেশ করতে পারবেন।
           </p>
         </div>
 
         {errorMsg && (
           <div className="mb-4 bg-red-50 border border-red-200 rounded-xs p-3 text-xs font-semibold text-red-700 normal-case leading-relaxed">
             {errorMsg}
+          </div>
+        )}
+
+        {infoMsg && (
+          <div className="mb-4 bg-[#ECFDF5] border border-[#A7F3D0] rounded-xs p-3 text-xs font-semibold text-[#065F46] normal-case leading-relaxed">
+            {infoMsg}
           </div>
         )}
 
@@ -270,10 +244,10 @@ export function VendorHub({
                 name="admin-login-user"
                 required
                 autoFocus
-                autoComplete="off"
-                value={usernameInput}
-                onChange={(e) => setUsernameInput(e.target.value)}
-                placeholder="Enter username"
+                autoComplete="username"
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder="SHAMIM"
                 className="normal-case w-full h-10 pl-9 pr-3 border border-gray-300 rounded-xs text-sm font-semibold focus:border-[#007562] focus:outline-none"
               />
             </div>
@@ -289,7 +263,7 @@ export function VendorHub({
                 type="password"
                 name="admin-login-pass"
                 required
-                autoComplete="new-password"
+                autoComplete="current-password"
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
                 placeholder="Enter password"
@@ -308,21 +282,16 @@ export function VendorHub({
           </button>
         </form>
 
-        <div className="my-4 flex items-center gap-3">
-          <div className="flex-1 h-px bg-gray-200" />
-          <span className="text-[11px] font-bold text-gray-400">অথবা</span>
-          <div className="flex-1 h-px bg-gray-200" />
+        <div className="mt-4 text-center">
+          <button
+            type="button"
+            onClick={() => void handlePasswordReset()}
+            disabled={resetting}
+            className="text-xs font-bold text-[#007562] hover:text-[#005C4D] disabled:opacity-60 cursor-pointer"
+          >
+            {resetting ? 'লিংক পাঠানো হচ্ছে...' : 'পাসওয়ার্ড ভুলে গেছেন / সেট করুন?'}
+          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={handleGoogleAdminLogin}
-          disabled={googleSubmitting}
-          className="w-full h-10 border border-[#007562]/40 text-[#007562] hover:bg-[#ECFDF5] rounded-xs font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-        >
-          <Cloud className="w-4 h-4" />
-          <span>{googleSubmitting ? 'Verifying...' : 'Sign In with Google'}</span>
-        </button>
       </div>
     </div>
   );
