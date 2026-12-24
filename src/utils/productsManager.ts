@@ -183,7 +183,7 @@ export async function upsertProductOnServer(
   if (cloudOk) {
     cloudProductsAuthoritative = true;
     cloudProductsSyncedFlag = true;
-    void saveStoreMetaToFirestore({ productsSynced: true }).catch(() => {});
+    await saveStoreMetaToFirestore({ productsSynced: true }).catch(() => false);
   }
   if (!authToken || authToken === LOCAL_ADMIN_TOKEN) {
     return { ok: cloudOk, cloudSynced: cloudOk };
@@ -197,7 +197,7 @@ export async function upsertProductOnServer(
       },
       body: JSON.stringify({ product }),
     });
-    return { ok: res.ok || cloudOk, cloudSynced: cloudOk };
+    return { ok: cloudOk, cloudSynced: cloudOk };
   } catch {
     return { ok: cloudOk, cloudSynced: cloudOk };
   }
@@ -208,13 +208,15 @@ export async function deleteProductOnServer(
   authToken?: string | null
 ): Promise<{ ok: boolean; cloudSynced: boolean }> {
   const cloudOk = await deleteProductFromFirestore(productId).catch(() => false);
-  if (cloudOk) {
+  const metaOk = cloudOk
+    ? await saveStoreMetaToFirestore({ productsSynced: true }).catch(() => false)
+    : false;
+  if (cloudOk && metaOk) {
     cloudProductsAuthoritative = true;
     cloudProductsSyncedFlag = true;
-    void saveStoreMetaToFirestore({ productsSynced: true }).catch(() => {});
   }
   if (!authToken || authToken === LOCAL_ADMIN_TOKEN) {
-    return { ok: cloudOk, cloudSynced: cloudOk };
+    return { ok: cloudOk && metaOk, cloudSynced: cloudOk && metaOk };
   }
   try {
     const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
@@ -223,9 +225,9 @@ export async function deleteProductOnServer(
         Authorization: `Bearer ${authToken}`,
       },
     });
-    return { ok: res.ok || cloudOk, cloudSynced: cloudOk };
+    return { ok: cloudOk && metaOk, cloudSynced: cloudOk && metaOk };
   } catch {
-    return { ok: cloudOk, cloudSynced: cloudOk };
+    return { ok: cloudOk && metaOk, cloudSynced: cloudOk && metaOk };
   }
 }
 
