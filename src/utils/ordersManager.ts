@@ -15,36 +15,57 @@ export const ORDERS_UPDATED_EVENT = 'bt-orders-updated';
 
 let memoryOrders: Order[] | null = null;
 let hydratedFromIdb = false;
+let ordersCloudAuthoritative = false;
+const recentLocalOrders = new Map<string, { order: Order; expiresAt: number }>();
 
 function emitOrdersUpdated(orders: Order[]): void {
   window.dispatchEvent(new CustomEvent(ORDERS_UPDATED_EVENT, { detail: orders }));
 }
 
-function mergeOrdersById(primary: Order[], secondary: Order[]): Order[] {
-  const map = new Map<string, Order>();
-  for (const o of secondary) map.set(o.id, o);
-  for (const o of primary) {
-    const prev = map.get(o.id);
-    if (!prev) {
-      map.set(o.id, o);
-    } else {
-      const prevTime = Date.parse(prev.updatedAt || prev.createdAt) || 0;
-      const nextTime = Date.parse(o.updatedAt || o.createdAt) || 0;
-      map.set(o.id, nextTime >= prevTime ? o : prev);
-    }
-  }
-  return Array.from(map.values()).sort(
+function sortOrdersNewest(orders: Order[]): Order[] {
+  return [...orders].sort(
     (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
   );
+}
+
+function mergePendingLocal(authoritative: Order[]): Order[] {
+  const now = Date.now();
+  const map = new Map<string, Order>();
+  for (const o of authoritative) {
+    map.set(o.id, o);
+    recentLocalOrders.delete(o.id);
+  }
+  for (const [id, entry] of recentLocalOrders.entries()) {
+    if (entry.expiresAt <= now) {
+      recentLocalOrders.delete(id);
+      continue;
+    }
+    if (!map.has(id)) {
+      map.set(id, entry.order);
+    }
+  }
+  return sortOrdersNewest(Array.from(map.values()));
+}
+
+export function setOrdersCloudAuthoritative(active: boolean): void {
+  ordersCloudAuthoritative = active;
+}
+
+export function applyAuthoritativeOrders(remoteOrders: Order[]): Order[] {
+  const next = mergePendingLocal(remoteOrders);
+  return saveOrders(next);
 }
 
 export function hydrateOrdersFromDB(): void {
   if (hydratedFromIdb || typeof window === 'undefined') return;
   hydratedFromIdb = true;
   void idbGet<Order[]>(ORDERS_STORAGE_KEY).then((stored) => {
+    if (ordersCloudAuthoritative) return;
     if (Array.isArray(stored) && stored.length > 0) {
-      memoryOrders = mergeOrdersById(stored, memoryOrders || []);
-      emitOrdersUpdated(memoryOrders);
+      if (!memoryOrders || memoryOrders === DEFAULT_ORDERS) {
+        memoryOrders = sortOrdersNewest(stored);
+        emitOrdersUpdated(memoryOrders);
+      }
     }
   });
 }
@@ -107,10 +128,13 @@ export function addOrderFromCheckout(
     createdAt: now,
     updatedAt: now,
   };
+  recentLocalOrders.set(newOrder.id, { order: newOrder, expiresAt: Date.now() + 12000 });
   const existing = getOrders();
-  const next = [newOrder, ...existing];
+  const next = [newOrder, ...existing.filter((o) => o.id !== newOrder.id)];
   saveOrders(next);
-  void createOrderInFirestore(newOrder);
+  void createOrderInFirestore(newOrder).then((ok) => {
+    if (ok) recentLocalOrders.delete(newOrder.id);
+  });
   const serverToken =
     customerToken === '__firebase_customer__' || isLocalCustomerToken(customerToken)
       ? null
@@ -119,8 +143,13 @@ export function addOrderFromCheckout(
   return newOrder;
 }
 
-export async function syncAdminOrdersFromServer(authToken: string): Promise<Order[] | null> {
+export async function syncAdminOrdersFromServer(
+  authToken: string,
+  force = false
+): Promise<Order[] | null> {
   if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return null;
+  // When Firestore live listener is active, Firestore is the single source of truth across ALL devices
+  if (ordersCloudAuthoritative && !force) return null;
   try {
     const res = await fetch('/api/admin/orders', {
       headers: { Authorization: `Bearer ${authToken}` },
@@ -128,9 +157,9 @@ export async function syncAdminOrdersFromServer(authToken: string): Promise<Orde
     });
     const parsed = await readJsonSafe<{ orders?: Order[] }>(res);
     if (!parsed.ok || !Array.isArray(parsed.data?.orders)) return null;
-    const merged = mergeOrdersById(parsed.data.orders, getOrders());
-    saveOrders(merged);
-    return merged;
+    if (ordersCloudAuthoritative && !force) return null;
+    const authoritative = applyAuthoritativeOrders(parsed.data.orders);
+    return authoritative;
   } catch {
     return null;
   }
@@ -229,6 +258,7 @@ export function updateOrder(
 }
 
 export function deleteOrder(orderId: string, authToken?: string | null): Order[] {
+  recentLocalOrders.delete(orderId);
   const next = getOrders().filter((order) => order.id !== orderId);
   saveOrders(next);
   void deleteOrderFromFirestore(orderId).catch(() => {});

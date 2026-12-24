@@ -6,7 +6,8 @@ type RealtimeEventType =
   | 'landingPages'
   | 'categories'
   | 'coupons'
-  | 'offers';
+  | 'offers'
+  | 'ordersPing';
 
 type Listener = (payload: unknown) => void;
 
@@ -17,6 +18,7 @@ const listeners: Record<RealtimeEventType, Set<Listener>> = {
   categories: new Set(),
   coupons: new Set(),
   offers: new Set(),
+  ordersPing: new Set(),
 };
 
 let source: EventSource | null = null;
@@ -48,6 +50,7 @@ function ensureEventSource(): void {
         attachEvent(source, 'categories');
         attachEvent(source, 'coupons');
         attachEvent(source, 'offers');
+        attachEvent(source, 'ordersPing');
         source.onerror = () => {
           // Browser EventSource automatically reconnects
         };

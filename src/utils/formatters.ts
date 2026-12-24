@@ -83,6 +83,7 @@ export function sanitizePhoneForWhatsApp(phone: string): string {
 
 export function generateOrderId(): string {
   const year = new Date().getFullYear();
-  const suffix = Math.floor(1000 + Math.random() * 9000);
-  return `BT-${year}-${suffix}`;
+  const timePart = String(Date.now()).slice(-4);
+  const randPart = String(Math.floor(100 + Math.random() * 900));
+  return `BT-${year}-${timePart}${randPart}`;
 }

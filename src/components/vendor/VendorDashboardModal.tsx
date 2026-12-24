@@ -60,17 +60,23 @@ import {
   syncLocalAdminFromServerLogin,
   updateLocalAdminAccount,
 } from '../../utils/localAuth';
-import { getOrders, saveOrders, syncAdminOrdersFromServer } from '../../utils/ordersManager';
+import {
+  applyAuthoritativeOrders,
+  setOrdersCloudAuthoritative,
+  syncAdminOrdersFromServer,
+} from '../../utils/ordersManager';
 import {
   deleteProductOnServer,
   pushProductsToServer,
   upsertProductOnServer,
 } from '../../utils/productsManager';
+import { subscribeRealtimeEvent } from '../../utils/realtimeSync';
 import { getLandingPageUrl, slugifyText } from '../../utils/scaledStore';
 import {
   ADMIN_FIREBASE_EMAIL,
   checkSiteSettingsDocExists,
   formatFirestoreErrorForToast,
+  getCurrentFirebaseUser,
   hasFirebasePasswordProvider,
   isVerifiedFirebaseAdmin,
   signInAdminWithGoogle,
@@ -346,7 +352,9 @@ export function VendorDashboardModal({
   }, [authToken, autoRefreshEnabled]);
 
   // --- Firebase Cloud Sync & Facebook Post AI Modal ---
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(() =>
+    getCurrentFirebaseUser()
+  );
   const [syncingFirebase, setSyncingFirebase] = useState(false);
   const [fbPostTarget, setFbPostTarget] = useState<LandingPageConfig | null>(null);
 
@@ -381,19 +389,35 @@ export function VendorDashboardModal({
 
   // Live Firestore orders subscription when verified Google Admin is connected
   useEffect(() => {
-    if (!firebaseAdminConnected) return;
-    const unsub = subscribeAdminOrdersFromFirestore((remoteOrders) => {
-      if (!remoteOrders.length) return;
-      const map = new Map<string, Order>();
-      for (const o of getOrders()) map.set(o.id, o);
-      for (const o of remoteOrders) map.set(o.id, o);
-      const merged = Array.from(map.values()).sort(
-        (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
-      );
-      saveOrders(merged);
-    });
-    return unsub;
+    if (!firebaseAdminConnected) {
+      setOrdersCloudAuthoritative(false);
+      return;
+    }
+    setOrdersCloudAuthoritative(true);
+    const unsub = subscribeAdminOrdersFromFirestore(
+      (remoteOrders) => {
+        applyAuthoritativeOrders(remoteOrders);
+      },
+      (err) => {
+        showToast(`Orders live sync error: ${formatFirestoreErrorForToast(err.message)}`);
+      }
+    );
+    return () => {
+      unsub();
+      setOrdersCloudAuthoritative(false);
+    };
   }, [firebaseAdminConnected]);
+
+  // Instant SSE orders ping when operating in server auth mode (without Firebase Admin)
+  useEffect(() => {
+    if (!hasServerToken || firebaseAdminConnected) return;
+    const unsubOrdersPing = subscribeRealtimeEvent('ordersPing', () => {
+      void syncAdminOrdersFromServer(authToken);
+    });
+    return () => {
+      unsubOrdersPing();
+    };
+  }, [authToken, hasServerToken, firebaseAdminConnected]);
 
   const pushAllDataNow = async () => {
     setSyncingFirebase(true);
@@ -1635,10 +1659,12 @@ export function VendorDashboardModal({
                 <div className="p-3 sm:p-4">
                   <OrdersManagementView
                     authToken={authToken}
+                    firebaseAdminConnected={firebaseAdminConnected}
                     orders={orders}
                     products={products}
                     settings={settings}
                     onOpenInvoice={onOpenInvoice}
+                    onToast={showToast}
                   />
                 </div>
               </WpMetaBox>

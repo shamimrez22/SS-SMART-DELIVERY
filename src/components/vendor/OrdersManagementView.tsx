@@ -41,16 +41,19 @@ import {
   updateOrder,
   updateOrderStatus,
 } from '../../utils/ordersManager';
+import { subscribeRealtimeEvent } from '../../utils/realtimeSync';
 import { normalizePhoneDigits } from '../../utils/scaledStore';
 import { PaginationBar } from '../common/PaginationBar';
 import { SafeImage } from '../common/SafeImage';
 
 interface OrdersManagementViewProps {
   authToken?: string;
+  firebaseAdminConnected?: boolean;
   orders: Order[];
   products: Product[];
   settings: SiteSettings;
   onOpenInvoice: (order: Order) => void;
+  onToast?: (message: string) => void;
 }
 
 const ORDERS_PAGE_SIZE = 25;
@@ -102,10 +105,12 @@ function formatOrderTimestamp(iso: string): string {
 
 export function OrdersManagementView({
   authToken,
+  firebaseAdminConnected = false,
   orders,
   products,
   settings,
   onOpenInvoice,
+  onToast,
 }: OrdersManagementViewProps) {
   const [statusFilter, setStatusFilter] = useState<'All' | OrderStatus>('All');
   const [searchInput, setSearchInput] = useState('');
@@ -119,31 +124,57 @@ export function OrdersManagementView({
   const [syncing, setSyncing] = useState(false);
 
   const handleManualSync = async () => {
-    if (!authToken || syncing) return;
+    if (syncing) return;
+    if (firebaseAdminConnected) {
+      setSyncing(true);
+      onToast?.('Firebase Live Cloud চালু আছে — সব ডিভাইসে অর্ডার সাথে সাথে আপডেট হচ্ছে।');
+      window.setTimeout(() => setSyncing(false), 400);
+      return;
+    }
+    if (!authToken) {
+      onToast?.('সব ডিভাইসে অর্ডার সিঙ্ক করতে Admin Gmail (Firebase) দিয়ে কানেক্ট করুন।');
+      return;
+    }
     setSyncing(true);
     try {
-      await syncAdminOrdersFromServer(authToken);
+      await syncAdminOrdersFromServer(authToken, true);
     } finally {
       setSyncing(false);
     }
   };
 
   useEffect(() => {
-    if (!authToken) return;
+    if (!authToken || firebaseAdminConnected) return;
     let active = true;
     const poll = async () => {
       if (!active) return;
       await syncAdminOrdersFromServer(authToken);
     };
     void poll();
+    const unsubPing = subscribeRealtimeEvent('ordersPing', () => {
+      void poll();
+    });
+    const handleFocus = () => {
+      void poll();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void poll();
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
     const timer = window.setInterval(() => {
       void poll();
-    }, 4000);
+    }, 10000);
     return () => {
       active = false;
+      unsubPing();
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
       window.clearInterval(timer);
     };
-  }, [authToken]);
+  }, [authToken, firebaseAdminConnected]);
 
   const [editForm, setEditForm] = useState({
     customerName: '',
@@ -420,6 +451,30 @@ export function OrdersManagementView({
 
   return (
     <div className="space-y-2.5">
+      {/* Live Cross-Device Sync Status Banner */}
+      {firebaseAdminConnected ? (
+        <div className="normal-case bg-[#ECFDF5] border border-[#10B981] text-[#065F46] rounded-xs px-3 py-1.5 text-[11px] font-bold flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" />
+          <span>
+            LIVE CLOUD SYNC ACTIVE — Mobile, Edge ও Chrome সব ব্রাউজারে অর্ডার সাথে সাথে আপডেট হচ্ছে।
+          </span>
+        </div>
+      ) : authToken ? (
+        <div className="normal-case bg-[#EFF6FF] border border-[#3B82F6] text-[#1E40AF] rounded-xs px-3 py-1.5 text-[11px] font-bold flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-[#3B82F6] shrink-0" />
+          <span>
+            SERVER LIVE SYNC ACTIVE — workers.dev সহ সকল ডিভাইসে অর্ডার সিঙ্ক করতে Admin Gmail (Firebase) দিয়ে কানেক্ট করুন।
+          </span>
+        </div>
+      ) : (
+        <div className="normal-case bg-[#FFFBEB] border border-[#F59E0B] text-[#92400E] rounded-xs px-3 py-1.5 text-[11px] font-bold flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0" />
+          <span>
+            শুধু লোকাল ডাটা দেখাচ্ছে — সব ডিভাইসে রিয়েল-টাইম অর্ডার পেতে Admin Gmail দিয়ে লগইন করুন।
+          </span>
+        </div>
+      )}
+
       {/* Compact Filter Tabs & Search Toolbar */}
       <div className="bg-white border border-[#CBD5E1] rounded-xs p-2.5 flex flex-col xl:flex-row xl:items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto">

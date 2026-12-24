@@ -28,6 +28,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -380,6 +381,10 @@ export async function signOutAdminFromFirebase(): Promise<void> {
 
 export function subscribeFirebaseAuth(callback: (user: User | null) => void): Unsubscribe {
   return onAuthStateChanged(auth, callback);
+}
+
+export function getCurrentFirebaseUser(): User | null {
+  return auth.currentUser;
 }
 
 export async function saveProductToFirestore(product: Product): Promise<boolean> {
@@ -1257,6 +1262,30 @@ export async function saveCustomerProfileToFirestore(
   }
 }
 
+function toIsoTimestamp(value: unknown, fallback: string): string {
+  if (typeof value === 'string' && value.trim()) return value;
+  if (value && typeof value === 'object' && 'toDate' in value && typeof (value as { toDate?: unknown }).toDate === 'function') {
+    try {
+      const dt = (value as { toDate: () => Date }).toDate();
+      if (dt instanceof Date && !Number.isNaN(dt.getTime())) return dt.toISOString();
+    } catch {
+      // fallback below
+    }
+  }
+  return fallback;
+}
+
+function sanitizeOrderItemImageForFirestore(raw: unknown, itemCount: number): string {
+  const str = String(raw ?? '').trim();
+  if (!str) return '';
+  if (!str.startsWith('data:')) {
+    return str.length <= 2000 ? str : '';
+  }
+  // Cap embedded data URLs strictly so even multi-item orders stay far under Firestore's 1MB limit
+  const perItemBudget = Math.max(12000, Math.floor(420000 / Math.max(1, itemCount)));
+  return str.length <= perItemBudget ? str : '';
+}
+
 // --- Firestore Orders (Live Cross-Device Sync + Strict Per-User Isolation) ---
 function mapDocToOrder(data: Record<string, unknown>): Order {
   const rawItems = Array.isArray(data.items) ? data.items : [];
@@ -1281,7 +1310,8 @@ function mapDocToOrder(data: Record<string, unknown>): Order {
     statusRaw === 'Processing' || statusRaw === 'Delivered' || statusRaw === 'Canceled'
       ? statusRaw
       : 'Pending';
-  const createdAt = typeof data.createdAt === 'string' ? data.createdAt : new Date().toISOString();
+  const createdAt = toIsoTimestamp(data.createdAt, new Date().toISOString());
+  const updatedAt = toIsoTimestamp(data.updatedAt, createdAt);
   return {
     id: String(data.id || ''),
     customerName: String(data.customerName || ''),
@@ -1300,21 +1330,23 @@ function mapDocToOrder(data: Record<string, unknown>): Order {
     status,
     items,
     note: typeof data.note === 'string' ? data.note : undefined,
+    userId: typeof data.userId === 'string' ? data.userId : undefined,
     createdAt,
-    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : createdAt,
+    updatedAt,
   };
 }
 
 function serializeOrderForFirestore(order: Order, includeOwnerUid: boolean): Record<string, unknown> {
   const docId = sanitizeFirestoreId(order.id);
-  const safeItems = (order.items || []).slice(0, 40).map((item) => {
+  const slicedItems = (order.items || []).slice(0, 40);
+  const safeItems = slicedItems.map((item) => {
     const entry: Record<string, unknown> = {
       productId: clampString(item.productId || 'item', 80),
       sku: clampString(item.sku || 'SKU', 80),
       name: clampString(item.name || 'PRODUCT', 220),
       price: Math.max(0, Math.min(100000000, Number(item.price) || 0)),
       quantity: Math.max(1, Math.min(999, Math.floor(Number(item.quantity) || 1))),
-      image: sanitizeImageForFirestore(item.image),
+      image: sanitizeOrderItemImageForFirestore(item.image, slicedItems.length),
     };
     if (item.variant) entry.variant = clampString(item.variant, 80);
     return entry;
@@ -1383,7 +1415,8 @@ export async function loadMyOrdersFromFirestore(): Promise<Order[]> {
 }
 
 export function subscribeAdminOrdersFromFirestore(
-  onUpdate: (orders: Order[]) => void
+  onUpdate: (orders: Order[]) => void,
+  onError?: (error: Error) => void
 ): Unsubscribe {
   const q = query(collection(db, 'orders'), where('id', '!=', ''), limit(250));
   return onSnapshot(
@@ -1395,7 +1428,8 @@ export function subscribeAdminOrdersFromFirestore(
       onUpdate(list);
     },
     (error) => {
-      console.warn('Firestore admin orders listener skipped:', error.message);
+      console.warn('Firestore admin orders listener error:', error.message);
+      onError?.(error);
     }
   );
 }
@@ -1406,8 +1440,11 @@ export async function updateOrderInFirestore(order: Order): Promise<boolean> {
   const path = `orders/${docId}`;
   try {
     const payload = serializeOrderForFirestore({ ...order, id: docId }, false);
+    // Preserve immutable fields (id, createdAt, userId) enforced by security rules
+    delete payload.id;
     delete payload.userId;
-    await setDoc(doc(db, 'orders', docId), payload, { merge: true });
+    delete payload.createdAt;
+    await updateDoc(doc(db, 'orders', docId), payload);
     return true;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);

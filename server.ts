@@ -653,7 +653,7 @@ async function createServer(): Promise<void> {
   // Real-time SSE client pool for instant cross-device updates across all storefront data
   const sseClients = new Set<express.Response>();
   const broadcastStoreEvent = (
-    event: 'settings' | 'products' | 'landingPages' | 'categories' | 'coupons' | 'offers',
+    event: 'settings' | 'products' | 'landingPages' | 'categories' | 'coupons' | 'offers' | 'ordersPing',
     payload: unknown
   ) => {
     if (sseClients.size === 0) return;
@@ -862,6 +862,8 @@ async function createServer(): Promise<void> {
     }
     storeDB.orders.unshift(sanitized);
     persistStoreDB();
+    // Contentless ping only — zero customer PII exposed publicly
+    broadcastStoreEvent('ordersPing', { ts: Date.now() });
     res.status(201).json({ ok: true, order: sanitized });
   });
 
@@ -1198,6 +1200,7 @@ async function createServer(): Promise<void> {
     };
     storeDB.orders[idx] = updated;
     persistStoreDB();
+    broadcastStoreEvent('ordersPing', { ts: Date.now() });
     res.json({ ok: true, order: updated });
   });
 
@@ -1205,6 +1208,7 @@ async function createServer(): Promise<void> {
     const orderId = String(req.params.id || '').trim();
     storeDB.orders = storeDB.orders.filter((o) => o.id !== orderId);
     persistStoreDB();
+    broadcastStoreEvent('ordersPing', { ts: Date.now() });
     res.json({ ok: true });
   });
 
@@ -1231,6 +1235,7 @@ async function createServer(): Promise<void> {
       return;
     }
     persistStoreDB();
+    broadcastStoreEvent('ordersPing', { ts: Date.now() });
     res.json({ ok: true, orders: storeDB.orders });
   });
 
