@@ -189,8 +189,6 @@ export async function saveLandingPagesAsync(
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
   const prev = getLandingPages();
   const nextIds = new Set(pages.map((p) => p.id));
-  persistAndEmit(pages);
-
   const changed = pages.filter((lp) => {
     const old = prev.find((x) => x.id === lp.id);
     return !old || old !== lp;
@@ -208,12 +206,13 @@ export async function saveLandingPagesAsync(
   const allSaved = savedList.length === 0 || savedList.every(Boolean);
   const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
   const cloudSynced = Boolean(touched ? metaSynced && allSaved && allDeleted : allSaved);
-  if (cloudSynced && touched) {
+  if (cloudSynced) {
     cloudLpAuthoritative = true;
     cloudLpSyncedFlag = true;
+    persistAndEmit(pages);
   }
 
-  return { cloudSynced, serverSynced };
+  return { cloudSynced, serverSynced: Boolean(serverSynced && cloudSynced) };
 }
 
 export function saveLandingPages(
