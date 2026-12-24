@@ -116,12 +116,12 @@ export function hydrateLandingPagesFromDB(): void {
       }
     });
 
-    subscribeLiveLandingPagesFromFirestore((remotePages, hasDocs) => {
+    subscribeLiveLandingPagesFromFirestore((remotePages, hasDocs, serverConfirmed) => {
       const sorted = [...remotePages].sort(
         (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
       );
       lastCloudPages = sorted;
-      if (hasDocs || cloudLpSyncedFlag) {
+      if (hasDocs || cloudLpSyncedFlag || serverConfirmed) {
         cloudLpAuthoritative = true;
         persistAndEmit(sorted);
       }
