@@ -63,9 +63,9 @@ function hydrateCategories(): void {
     }
   });
 
-  subscribeLiveCategoriesFromFirestore((remote) => {
+  subscribeLiveCategoriesFromFirestore((remote, serverConfirmed) => {
     lastCloudCategories = remote;
-    if (remote.length > 0 || cloudCategoriesSyncedFlag) {
+    if (remote.length > 0 || cloudCategoriesSyncedFlag || serverConfirmed) {
       cloudCategoriesAuthoritative = true;
       persistAndEmit(remote);
     }
