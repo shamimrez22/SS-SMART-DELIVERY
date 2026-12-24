@@ -599,11 +599,11 @@ export default function App() {
               onExplore={(cat) => navigate('shop', cat || 'all')}
             />
 
-            {/* High-Trust E-Commerce Service Bar */}
-            <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-2">
+            {/* High-Trust E-Commerce Service Bar (hidden on mobile) */}
+            <section className="hidden md:block w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-2">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
                 {[
-                  { icon: Truck, title: 'FAST DELIVERY', sub: 'NATIONWIDE 24–72 HRS' },
+                  { icon: Truck, title: 'NATIONWIDE DELIVERY', sub: 'MIN 6 DAYS (MAY ARRIVE EARLIER)' },
                   { icon: ShieldCheck, title: 'CASH ON DELIVERY', sub: 'PAY AFTER INSPECTION' },
                   { icon: RotateCcw, title: '7-DAY EASY RETURN', sub: 'HASSLE-FREE EXCHANGE' },
                   { icon: Headphones, title: '24/7 SUPPORT', sub: 'CALL & WHATSAPP HELP' },
@@ -803,6 +803,7 @@ export default function App() {
         key={customerUser?.id || 'guest'}
         open={checkoutOpen}
         items={directOrderItems ?? cart}
+        allProducts={products}
         settings={settings}
         user={userProfile}
         customerToken={customerToken}

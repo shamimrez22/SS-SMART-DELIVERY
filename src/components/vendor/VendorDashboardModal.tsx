@@ -689,6 +689,10 @@ export function VendorDashboardModal({
   });
   const [aiDescLoading, setAiDescLoading] = useState(false);
   const [aiDescError, setAiDescError] = useState('');
+  const [enableCustomDelivery, setEnableCustomDelivery] = useState(false);
+  const [extraColors, setExtraColors] = useState<
+    { id: string; colorLabel: string; image: string }[]
+  >([]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -718,6 +722,8 @@ export function VendorDashboardModal({
       careInstructions: '',
       image: '',
     });
+    setEnableCustomDelivery(false);
+    setExtraColors([]);
     setAiDescError('');
   };
 
@@ -727,6 +733,10 @@ export function VendorDashboardModal({
     const finalSell = hasDiscount
       ? Math.round(p.price * (1 - (p.discountPercent || 0) / 100))
       : p.price;
+    const hasCustomDel =
+      typeof p.dhakaDeliveryCharge === 'number' || typeof p.outsideDeliveryCharge === 'number';
+    setEnableCustomDelivery(hasCustomDel);
+    setExtraColors([]);
     setProdDraft({
       sku: p.sku,
       postId: p.postId || '',
@@ -750,6 +760,63 @@ export function VendorDashboardModal({
       image: p.image,
     });
     setAiDescError('');
+  };
+
+  const handleExtraColorImageUpload = async (
+    rowId: string,
+    e: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const optimized = await optimizeImageFile(file, {
+        maxWidth: 720,
+        maxHeight: 720,
+        quality: 0.74,
+        fitSquare: true,
+      });
+      setExtraColors((prev) =>
+        prev.map((row) => (row.id === rowId ? { ...row, image: optimized } : row))
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'COULD NOT PROCESS IMAGE.');
+    }
+    e.target.value = '';
+  };
+
+  const handleBulkColorImagesUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    let mainFilled = Boolean(prodDraft.image.trim());
+    const addedRows: { id: string; colorLabel: string; image: string }[] = [];
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      try {
+        const optimized = await optimizeImageFile(file, {
+          maxWidth: 720,
+          maxHeight: 720,
+          quality: 0.74,
+          fitSquare: true,
+        });
+        if (!mainFilled) {
+          setProdDraft((prev) => ({ ...prev, image: optimized }));
+          mainFilled = true;
+        } else {
+          addedRows.push({
+            id: `clr-${Date.now()}-${i}-${Math.floor(Math.random() * 1000)}`,
+            colorLabel: '',
+            image: optimized,
+          });
+        }
+      } catch {
+        // skip unreadable file
+      }
+    }
+    if (addedRows.length > 0) {
+      setExtraColors((prev) => [...prev, ...addedRows]);
+    }
+    showToast(`ADDED ${files.length} PHOTO(S) AS SEPARATE PRODUCT CARDS.`);
+    e.target.value = '';
   };
 
   const handleProductImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -834,11 +901,13 @@ export function VendorDashboardModal({
       .filter(Boolean);
 
     const dhakaDelNum =
+      enableCustomDelivery &&
       prodDraft.dhakaDeliveryCharge.trim() !== '' &&
       Number.isFinite(Number(prodDraft.dhakaDeliveryCharge))
         ? Math.max(0, Math.round(Number(prodDraft.dhakaDeliveryCharge)))
         : undefined;
     const outsideDelNum =
+      enableCustomDelivery &&
       prodDraft.outsideDeliveryCharge.trim() !== '' &&
       Number.isFinite(Number(prodDraft.outsideDeliveryCharge))
         ? Math.max(0, Math.round(Number(prodDraft.outsideDeliveryCharge)))
@@ -885,42 +954,67 @@ export function VendorDashboardModal({
       return null;
     }
 
-    const created: Product = {
-      id: `ss-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      sku: prodDraft.sku.trim() || `SS-${Math.floor(1000 + Math.random() * 9000)}`,
-      postId: prodDraft.postId.trim() || undefined,
-      name: prodDraft.name.trim(),
-      nameEn: prodDraft.nameEn.trim() || prodDraft.name.trim(),
-      category: prodDraft.category,
-      unit: prodDraft.unit.trim() || undefined,
-      price: computedPrice,
-      discountPercent: computedDiscount,
-      dhakaDeliveryCharge: dhakaDelNum,
-      outsideDeliveryCharge: outsideDelNum,
-      stock: stockNum,
-      material: prodDraft.material.trim() || undefined,
-      origin: prodDraft.origin.trim() || undefined,
-      variants: variants.length > 0 ? variants : undefined,
-      description: prodDraft.description.trim() || prodDraft.name.trim(),
-      descriptionEn: prodDraft.descriptionEn.trim() || undefined,
-      careInstructions: prodDraft.careInstructions.trim() || undefined,
-      image: finalImage,
-      gallery: [finalImage],
-      featured: true,
-      rating: 5,
-      reviews: [],
-      vendorId: 'v-rupgonj',
-      createdAt: new Date().toISOString(),
-    };
-    const nextList = [created, ...products];
-    void upsertProductOnServer(created, authToken).then((res) => {
-      showToast(
-        res.cloudSynced
-          ? 'Published LIVE to ALL devices & browsers!'
-          : 'Cloud sync failed. Product was not published to other devices.'
-      );
+    const baseSku = prodDraft.sku.trim() || `SS-${Math.floor(1000 + Math.random() * 9000)}`;
+    const baseName = prodDraft.name.trim();
+    const baseNameEn = prodDraft.nameEn.trim() || baseName;
+    const validExtraColors = extraColors.filter((row) => row.image.trim().length > 0);
+    const entries: { colorLabel: string; image: string }[] = [
+      { colorLabel: '', image: finalImage },
+      ...validExtraColors.map((row) => ({
+        colorLabel: row.colorLabel.trim(),
+        image: row.image.trim(),
+      })),
+    ];
+    const nowTs = Date.now();
+    const createdProducts: Product[] = entries.map((entry, idx) => {
+      const displayName = entry.colorLabel ? `${baseName} - ${entry.colorLabel}` : baseName;
+      const displayNameEn = entry.colorLabel ? `${baseNameEn} - ${entry.colorLabel}` : baseNameEn;
+      return {
+        id: `ss-${nowTs + idx}-${Math.floor(Math.random() * 1000)}`,
+        sku: idx === 0 ? baseSku : `${baseSku}-${idx + 1}`,
+        postId: prodDraft.postId.trim() || undefined,
+        name: displayName,
+        nameEn: displayNameEn,
+        category: prodDraft.category,
+        unit: prodDraft.unit.trim() || undefined,
+        price: computedPrice,
+        discountPercent: computedDiscount,
+        dhakaDeliveryCharge: dhakaDelNum,
+        outsideDeliveryCharge: outsideDelNum,
+        stock: stockNum,
+        material: prodDraft.material.trim() || undefined,
+        origin: prodDraft.origin.trim() || undefined,
+        variants: variants.length > 0 ? variants : undefined,
+        description: prodDraft.description.trim() || displayName,
+        descriptionEn: prodDraft.descriptionEn.trim() || undefined,
+        careInstructions: prodDraft.careInstructions.trim() || undefined,
+        image: entry.image,
+        gallery: [entry.image],
+        featured: true,
+        rating: 5,
+        reviews: [],
+        vendorId: 'v-rupgonj',
+        createdAt: new Date(nowTs + idx).toISOString(),
+      };
     });
-    return { saved: created, nextList };
+    const nextList = [...createdProducts, ...products];
+    void Promise.all(createdProducts.map((item) => upsertProductOnServer(item, authToken))).then(
+      (results) => {
+        const syncedCount = results.filter((r) => r.cloudSynced).length;
+        if (syncedCount === createdProducts.length) {
+          showToast(
+            createdProducts.length > 1
+              ? `Published ${createdProducts.length} separate color cards LIVE to ALL devices!`
+              : 'Published LIVE to ALL devices & browsers!'
+          );
+        } else {
+          showToast(
+            `Cloud synced ${syncedCount}/${createdProducts.length} product cards. Please check connection.`
+          );
+        }
+      }
+    );
+    return { saved: createdProducts[0], nextList };
   };
 
   const handleSaveProduct = (e: FormEvent) => {
@@ -1605,8 +1699,8 @@ export function VendorDashboardModal({
                           required
                           value={prodDraft.name}
                           onChange={(e) => setProdDraft((p) => ({ ...p, name: e.target.value }))}
-                          placeholder="E.G. RAJSHAHI FAZLI MANGO"
-                          className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                          placeholder="যেমন: প্রিমিয়াম কটন হুডি / Premium Cotton Hoodie"
+                          className="normal-case w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
                         />
                       </div>
                       <div>
@@ -1722,44 +1816,70 @@ export function VendorDashboardModal({
                           </div>
                         </div>
 
-                        {/* Per-Product Delivery Charge (0 = Free, Blank = Store Default) */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                          <div>
-                            <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
-                              DELIVERY CHARGE DHAKA - ৳ (ঢাকার ভিতরে)
-                            </label>
+                        {/* Per-Product Custom Delivery Charge Tick-Mark Toggle */}
+                        <div className="space-y-2.5">
+                          <label className="inline-flex items-center gap-2 px-3 py-2 bg-[#F8FAFC] border border-[#0F172A] rounded-xs cursor-pointer select-none hover:bg-[#ECFDF5] transition-colors">
                             <input
-                              type="number"
-                              min={0}
-                              value={prodDraft.dhakaDeliveryCharge}
-                              onChange={(e) =>
-                                setProdDraft((p) => ({
-                                  ...p,
-                                  dhakaDeliveryCharge: e.target.value,
-                                }))
-                              }
-                              placeholder={`DEFAULT: ৳${settings.dhakaDeliveryCharge} (0 = FREE)`}
-                              className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] tabular-nums focus:bg-white focus:border-[#007562] focus:outline-none"
+                              type="checkbox"
+                              checked={enableCustomDelivery}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setEnableCustomDelivery(checked);
+                                if (!checked) {
+                                  setProdDraft((p) => ({
+                                    ...p,
+                                    dhakaDeliveryCharge: '',
+                                    outsideDeliveryCharge: '',
+                                  }));
+                                }
+                              }}
+                              className="w-4 h-4 accent-[#007562] cursor-pointer"
                             />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
-                              DELIVERY CHARGE OUTSIDE - ৳ (ঢাকার বাইরে)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              value={prodDraft.outsideDeliveryCharge}
-                              onChange={(e) =>
-                                setProdDraft((p) => ({
-                                  ...p,
-                                  outsideDeliveryCharge: e.target.value,
-                                }))
-                              }
-                              placeholder={`DEFAULT: ৳${settings.outsideDeliveryCharge} (0 = FREE)`}
-                              className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] tabular-nums focus:bg-white focus:border-[#007562] focus:outline-none"
-                            />
-                          </div>
+                            <span className="text-[11px] sm:text-xs font-black text-[#0F172A]">
+                              কাস্টম ডেলিভারি চার্জ সেট করুন (টিক দিলে ইনপুট বক্স দেখাবে)
+                            </span>
+                          </label>
+
+                          {enableCustomDelivery && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-0.5">
+                              <div>
+                                <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                                  DELIVERY CHARGE DHAKA - ৳ (ঢাকার ভিতরে)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={prodDraft.dhakaDeliveryCharge}
+                                  onChange={(e) =>
+                                    setProdDraft((p) => ({
+                                      ...p,
+                                      dhakaDeliveryCharge: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={`DEFAULT: ৳${settings.dhakaDeliveryCharge} (0 = FREE)`}
+                                  className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] tabular-nums focus:bg-white focus:border-[#007562] focus:outline-none"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                                  DELIVERY CHARGE OUTSIDE - ৳ (ঢাকার বাইরে)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={prodDraft.outsideDeliveryCharge}
+                                  onChange={(e) =>
+                                    setProdDraft((p) => ({
+                                      ...p,
+                                      outsideDeliveryCharge: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={`DEFAULT: ৳${settings.outsideDeliveryCharge} (0 = FREE)`}
+                                  className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] tabular-nums focus:bg-white focus:border-[#007562] focus:outline-none"
+                                />
+                              </div>
+                            </div>
+                          )}
                         </div>
 
                         {/* Product Photo URL + Browse */}
@@ -1789,6 +1909,129 @@ export function VendorDashboardModal({
                           </div>
                         </div>
 
+                        {/* Bulk Add Same Product in Different Colors (Each shows as its own SEPARATE card!) */}
+                        {!editingProdId && (
+                          <div className="border-2 border-dashed border-[#007562] bg-[#ECFDF5]/60 rounded-xs p-3 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-[11px] sm:text-xs font-black text-[#065F46]">
+                                একই পণ্যের অন্য কালার যোগ করুন (আলাদা আলাদা কার্ডে দেখাবে)
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <label className="px-2.5 py-1 bg-[#007562] hover:bg-[#005C4D] text-white text-[10.5px] font-black rounded-xs cursor-pointer transition-colors">
+                                  <span>+ একসাথে অনেক ছবি</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    multiple
+                                    onChange={(e) => void handleBulkColorImagesUpload(e)}
+                                    className="hidden"
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExtraColors((prev) => [
+                                      ...prev,
+                                      {
+                                        id: `clr-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+                                        colorLabel: '',
+                                        image: '',
+                                      },
+                                    ])
+                                  }
+                                  className="px-2.5 py-1 bg-white hover:bg-[#0F172A] hover:text-white border border-[#0F172A] text-[#0F172A] text-[10.5px] font-black rounded-xs cursor-pointer transition-colors"
+                                >
+                                  + আরও কালার রো
+                                </button>
+                              </div>
+                            </div>
+
+                            {extraColors.length === 0 ? (
+                              <p className="text-[10.5px] font-semibold text-[#065F46]/90">
+                                দাম, সাইজ, বিবরণ সব একই রেখে শুধু ছবি/কালার আলাদা করে একসাথে অনেকগুলো আলাদা প্রোডাক্ট কার্ড তৈরি করতে উপরের বাটনে ক্লিক করুন।
+                              </p>
+                            ) : (
+                              <div className="space-y-2">
+                                {extraColors.map((row, idx) => (
+                                  <div
+                                    key={row.id}
+                                    className="bg-white border border-[#0F172A]/40 rounded-xs p-2 flex flex-col sm:flex-row sm:items-center gap-2"
+                                  >
+                                    <div className="w-11 h-11 shrink-0 border border-[#CBD5E1] bg-gray-50 flex items-center justify-center overflow-hidden rounded-xs">
+                                      {row.image ? (
+                                        <SafeImage
+                                          src={row.image}
+                                          alt={row.colorLabel || `Color ${idx + 2}`}
+                                          className="w-full h-full object-contain"
+                                        />
+                                      ) : (
+                                        <ImageIcon className="w-4 h-4 text-gray-400" />
+                                      )}
+                                    </div>
+                                    <input
+                                      type="text"
+                                      value={row.colorLabel}
+                                      onChange={(e) =>
+                                        setExtraColors((prev) =>
+                                          prev.map((item) =>
+                                            item.id === row.id
+                                              ? { ...item, colorLabel: e.target.value }
+                                              : item
+                                          )
+                                        )
+                                      }
+                                      placeholder="কালার নাম (ঐচ্ছিক, যেমন: Red / কালো)"
+                                      className="normal-case sm:w-44 h-9 px-2.5 bg-[#F8FAFC] border border-[#94A3B8] text-xs font-bold text-[#0F172A] focus:outline-none focus:border-[#007562]"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={row.image}
+                                      onChange={(e) =>
+                                        setExtraColors((prev) =>
+                                          prev.map((item) =>
+                                            item.id === row.id
+                                              ? { ...item, image: e.target.value }
+                                              : item
+                                          )
+                                        )
+                                      }
+                                      placeholder="ছবির লিংক পেস্ট করুন..."
+                                      className="normal-case flex-1 min-w-0 h-9 px-2.5 bg-[#F8FAFC] border border-[#94A3B8] text-xs font-semibold text-[#0F172A] focus:outline-none focus:border-[#007562]"
+                                    />
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <label className="h-9 px-2.5 bg-[#E2E8F0] hover:bg-[#0F172A] hover:text-white border border-[#0F172A] text-[10.5px] font-black inline-flex items-center justify-center cursor-pointer transition-colors">
+                                        <span>BROWSE</span>
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          onChange={(e) => void handleExtraColorImageUpload(row.id, e)}
+                                          className="hidden"
+                                        />
+                                      </label>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setExtraColors((prev) =>
+                                            prev.filter((item) => item.id !== row.id)
+                                          )
+                                        }
+                                        aria-label="Remove color"
+                                        className="w-9 h-9 bg-[#FEF2F2] hover:bg-[#DC2626] text-[#B91C1C] hover:text-white border border-[#EF4444] flex items-center justify-center cursor-pointer transition-colors"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                                <p className="text-[10.5px] font-black text-[#007562]">
+                                  মোট আলাদা কার্ড তৈরি হবে:{' '}
+                                  {1 + extraColors.filter((r) => r.image.trim().length > 0).length} টি
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {/* Description */}
                         <div>
                           <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -1805,35 +2048,113 @@ export function VendorDashboardModal({
                               <span>{aiDescLoading ? 'WRITING...' : 'AI WRITE'}</span>
                             </button>
                           </div>
-                          <input
-                            type="text"
+                          <textarea
+                            rows={2}
                             value={prodDraft.description}
                             onChange={(e) =>
                               setProdDraft((p) => ({ ...p, description: e.target.value }))
                             }
-                            placeholder="ADD BRIEF DETAILS OR PRODUCT BENEFITS..."
-                            className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                            placeholder="বাংলায় বা ইংরেজিতে পণ্যের বিবরণ লিখুন / Write details in Bangla or English..."
+                            className="normal-case w-full px-3 py-2 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none resize-y"
                           />
                         </div>
 
-                        {/* Product Sizes */}
-                        <div>
-                          <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
-                            PRODUCT SIZES (কমা দিয়ে সাইজ লিখুন, ঐচ্ছিক)
-                          </label>
-                          <input
-                            type="text"
-                            value={prodDraft.variantsText}
-                            onChange={(e) =>
-                              setProdDraft((p) => ({ ...p, variantsText: e.target.value }))
-                            }
-                            placeholder="E.G. S, M, L, XL OR 38, 40, 42"
-                            className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
-                          />
-                          <p className="text-[11px] font-bold text-[#8B1E2D] mt-1">
-                            আলাদা সাইজের পণ্য হলে কমা (,) দিয়ে সাইজগুলো লিখুন (যেমন: S, M, L)
-                          </p>
-                        </div>
+                        {/* Product Sizes: Checkmark Quick-Select + Comma-Separated Custom Input */}
+                        {(() => {
+                          const quickSizes = [
+                            'S',
+                            'M',
+                            'L',
+                            'XL',
+                            'XXL',
+                            '3XL',
+                            '28',
+                            '30',
+                            '32',
+                            '34',
+                            '36',
+                            '38',
+                            '40',
+                            '42',
+                            '44',
+                            'FREE SIZE',
+                          ];
+                          const parsedSizes = prodDraft.variantsText
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          const selectedLower = new Set(parsedSizes.map((s) => s.toLowerCase()));
+                          const toggleSize = (size: string) => {
+                            const lower = size.toLowerCase();
+                            const nextList = selectedLower.has(lower)
+                              ? parsedSizes.filter((s) => s.toLowerCase() !== lower)
+                              : [...parsedSizes, size];
+                            setProdDraft((p) => ({ ...p, variantsText: nextList.join(', ') }));
+                          };
+                          return (
+                            <div className="space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label className="block text-[11px] sm:text-xs font-black text-[#0F172A]">
+                                  PRODUCT SIZES (টিকমার্ক দিয়ে সিলেক্ট করুন বা কমা দিয়ে লিখুন)
+                                </label>
+                                {parsedSizes.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setProdDraft((p) => ({ ...p, variantsText: '' }))
+                                    }
+                                    className="text-[10px] font-black text-[#8B1E2D] hover:underline cursor-pointer"
+                                  >
+                                    CLEAR ALL ({parsedSizes.length})
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap gap-1.5">
+                                {quickSizes.map((size) => {
+                                  const checked = selectedLower.has(size.toLowerCase());
+                                  return (
+                                    <button
+                                      key={size}
+                                      type="button"
+                                      aria-pressed={checked}
+                                      onClick={() => toggleSize(size)}
+                                      className={`normal-case inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-extrabold border-2 rounded-xs cursor-pointer transition-colors ${
+                                        checked
+                                          ? 'bg-[#007562] text-white border-[#007562]'
+                                          : 'bg-white text-[#0F172A] border-[#94A3B8] hover:border-[#007562]'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-3.5 h-3.5 rounded-[2px] border flex items-center justify-center shrink-0 ${
+                                          checked
+                                            ? 'bg-white text-[#007562] border-white'
+                                            : 'border-[#64748B] bg-white'
+                                        }`}
+                                      >
+                                        {checked && <Check className="w-2.5 h-2.5" strokeWidth={3.5} />}
+                                      </span>
+                                      <span>{size}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <input
+                                type="text"
+                                value={prodDraft.variantsText}
+                                onChange={(e) =>
+                                  setProdDraft((p) => ({ ...p, variantsText: e.target.value }))
+                                }
+                                placeholder="অন্য সাইজ কমা দিয়ে লিখুন, যেমন: S, M, L, XL বা 38, 40, 42"
+                                className="normal-case w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
+                              />
+                              <p className="text-[11px] font-bold text-[#007562]">
+                                উপরের বক্সে টিকমার্ক দিয়ে সাইজ বাছাই করুন, অথবা নিজের মতো কমা (,) দিয়ে লিখুন।
+                              </p>
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       {/* Right Column: Live Stamp Preview Dashed Box */}

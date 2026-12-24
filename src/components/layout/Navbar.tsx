@@ -237,7 +237,7 @@ export function Navbar({
       </div>
 
       {/* Mobile Search Bar */}
-      <form onSubmit={handleSearch} className="md:hidden px-3 pb-1.5 bg-white/75 backdrop-blur-sm">
+      <form onSubmit={handleSearch} className="md:hidden px-3 pb-1.5 bg-white">
         <div className="flex h-8 border-2 border-[#F26522] rounded-sm overflow-hidden bg-white/95">
           <input
             type="text"
@@ -267,7 +267,7 @@ export function Navbar({
       </form>
 
       {/* Row 2: Clean Glossy Category Strip with Dedicated SHOP Link */}
-      <div className="bg-white/65 backdrop-blur-md border-t border-white/80 relative">
+      <div className="bg-white/95 border-t border-slate-200 relative">
         <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 h-8 flex items-center gap-3 text-[11px] sm:text-[12px]">
           <nav className="flex items-center gap-3 sm:gap-4 lg:gap-5 overflow-x-auto no-scrollbar w-full">
             {/* ALL CATEGORIES Accordion Trigger */}

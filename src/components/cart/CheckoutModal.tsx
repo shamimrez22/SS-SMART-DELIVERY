@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, CheckCircle2, FileText, Truck, X } from 'lucide-react';
 import type {
   CartItem,
@@ -6,6 +6,7 @@ import type {
   DeliveryArea,
   Order,
   PaymentMethod,
+  Product,
   SiteSettings,
   UserProfile,
 } from '../../types';
@@ -16,6 +17,7 @@ import { SafeImage } from '../common/SafeImage';
 interface CheckoutModalProps {
   open: boolean;
   items: CartItem[];
+  allProducts?: Product[];
   settings: SiteSettings;
   user: UserProfile;
   customerToken?: string | null;
@@ -28,6 +30,7 @@ interface CheckoutModalProps {
 export function CheckoutModal({
   open,
   items,
+  allProducts = [],
   settings,
   user,
   customerToken,
@@ -46,8 +49,58 @@ export function CheckoutModal({
   const [note, setNote] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
+
+  const productLookup = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of allProducts) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [allProducts]);
+
+  const itemsSignature = items.map((i) => `${i.productId}:${i.variant || ''}:${i.quantity}`).join('|');
+
+  useEffect(() => {
+    if (!open) return;
+    const initial: Record<string, string> = {};
+    items.forEach((item, idx) => {
+      const key = `${item.productId}-${idx}`;
+      const matched = productLookup.get(item.productId);
+      initial[key] = item.variant || matched?.variants?.[0] || '';
+    });
+    setSelectedVariants(initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, itemsSignature]);
 
   if (!open) return null;
+
+  const getItemKey = (item: CartItem, idx: number) => `${item.productId}-${idx}`;
+  const getItemVariant = (item: CartItem, idx: number): string => {
+    const key = getItemKey(item, idx);
+    if (Object.prototype.hasOwnProperty.call(selectedVariants, key)) {
+      return selectedVariants[key];
+    }
+    return item.variant || productLookup.get(item.productId)?.variants?.[0] || '';
+  };
+
+  const descriptionItems = items.reduce<{ id: string; name: string; desc: string; descEn: string }[]>(
+    (acc, item) => {
+      if (acc.some((x) => x.id === item.productId)) return acc;
+      const matched = productLookup.get(item.productId);
+      const desc = (matched?.description || '').trim();
+      const descEn = (matched?.descriptionEn || '').trim();
+      if (!desc && !descEn) return acc;
+      acc.push({
+        id: item.productId,
+        name: item.name,
+        desc,
+        descEn: descEn && descEn !== desc ? descEn : '',
+      });
+      return acc;
+    },
+    []
+  );
 
   const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const discountAmount =
@@ -124,15 +177,18 @@ export function CheckoutModal({
       deliveryCharge,
       total,
       note: note.trim() || undefined,
-      items: items.map((i) => ({
-        productId: i.productId,
-        sku: i.sku,
-        name: i.name,
-        variant: i.variant,
-        price: i.price,
-        quantity: i.quantity,
-        image: i.image,
-      })),
+      items: items.map((i, idx) => {
+        const chosenVariant = getItemVariant(i, idx);
+        return {
+          productId: i.productId,
+          sku: i.sku,
+          name: i.name,
+          variant: chosenVariant || undefined,
+          price: i.price,
+          quantity: i.quantity,
+          image: i.image,
+        };
+      }),
     }, customerToken);
 
     setConfirmedOrder(created);
@@ -147,7 +203,7 @@ export function CheckoutModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-[2px] overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/65 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="CHECKOUT FORM"
@@ -243,8 +299,8 @@ export function CheckoutModal({
                     required
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="E.G. NUSRAT JAHAN"
-                    className="w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
+                    placeholder="পূর্ণ নাম লিখুন / Full Name"
+                    className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
                   />
                 </div>
                 <div>
@@ -257,7 +313,7 @@ export function CheckoutModal({
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
                     placeholder="01XXXXXXXXX"
-                    className="w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm font-mono focus:border-[#F26522] focus:outline-none"
+                    className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm font-mono focus:border-[#F26522] focus:outline-none"
                   />
                 </div>
               </div>
@@ -269,8 +325,8 @@ export function CheckoutModal({
                   required
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder="DHAKA"
-                  className="w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
+                  placeholder="ঢাকা / Dhaka"
+                  className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
                 />
               </div>
 
@@ -283,8 +339,8 @@ export function CheckoutModal({
                   rows={2}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder="HOUSE, ROAD, AREA, THANA..."
-                  className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none resize-none"
+                  placeholder="বাসা, রোড, এলাকা, থানা... / House, Road, Area..."
+                  className="normal-case w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none resize-none"
                 />
               </div>
 
@@ -305,8 +361,8 @@ export function CheckoutModal({
                     }`}
                   >
                     <div className="text-xs font-extrabold">INSIDE DHAKA</div>
-                    <div className="text-xs opacity-90 tabular-nums mt-0.5">
-                      {effectiveDhakaCharge === 0 ? 'FREE DELIVERY' : formatBDT(effectiveDhakaCharge)} · 24–48 HRS
+                    <div className="text-xs opacity-90 tabular-nums mt-0.5 normal-case">
+                      {effectiveDhakaCharge === 0 ? 'FREE DELIVERY' : formatBDT(effectiveDhakaCharge)} · সর্বনিম্ন ৬ দিন (আগেও হতে পারে)
                     </div>
                   </button>
                   <button
@@ -319,8 +375,8 @@ export function CheckoutModal({
                     }`}
                   >
                     <div className="text-xs font-extrabold">OUTSIDE DHAKA</div>
-                    <div className="text-xs opacity-90 tabular-nums mt-0.5">
-                      {effectiveOutsideCharge === 0 ? 'FREE DELIVERY' : formatBDT(effectiveOutsideCharge)} · 2–4 DAYS
+                    <div className="text-xs opacity-90 tabular-nums mt-0.5 normal-case">
+                      {effectiveOutsideCharge === 0 ? 'FREE DELIVERY' : formatBDT(effectiveOutsideCharge)} · সর্বনিম্ন ৬ দিন (আগেও হতে পারে)
                     </div>
                   </button>
                 </div>
@@ -460,8 +516,8 @@ export function CheckoutModal({
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="E.G. DELIVER IN THE EVENING"
-                  className="w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
+                  placeholder="যেমন: সন্ধ্যার পর ডেলিভারি দিন / e.g. Deliver in the evening"
+                  className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
                 />
               </div>
             </div>
@@ -475,33 +531,71 @@ export function CheckoutModal({
                 </span>
               </div>
 
-              <ul className="divide-y divide-gray-100 max-h-64 overflow-y-auto pr-1">
-                {items.map((item) => (
-                  <li
-                    key={`${item.productId}-${item.variant || 'd'}`}
-                    className="py-3 first:pt-1 last:pb-1 flex items-center gap-3"
-                  >
-                    <div className="w-14 h-14 shrink-0 rounded-xs overflow-hidden border border-gray-200 bg-white p-0.5 flex items-center justify-center">
-                      <SafeImage
-                        src={item.image}
-                        alt={item.name}
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="text-xs font-extrabold text-[#0B1E40] line-clamp-2 leading-snug">
-                        {item.name}
+              <ul className="divide-y divide-gray-100 max-h-72 overflow-y-auto pr-1">
+                {items.map((item, idx) => {
+                  const itemKey = getItemKey(item, idx);
+                  const matchedProduct = productLookup.get(item.productId);
+                  const availableSizes = matchedProduct?.variants || [];
+                  const activeVariant = getItemVariant(item, idx);
+                  return (
+                    <li
+                      key={itemKey}
+                      className="py-3 first:pt-1 last:pb-1 space-y-2"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-14 h-14 shrink-0 rounded-xs overflow-hidden border border-gray-200 bg-white p-0.5 flex items-center justify-center">
+                          <SafeImage
+                            src={item.image}
+                            alt={item.name}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="normal-case text-xs font-extrabold text-[#0B1E40] line-clamp-2 leading-snug">
+                            {item.name}
+                          </div>
+                          <div className="text-[11px] font-semibold text-gray-500">
+                            QTY: {item.quantity}
+                            {activeVariant ? ` · ${activeVariant}` : ''}
+                          </div>
+                        </div>
+                        <div className="text-xs font-black text-[#0B1E40] tabular-nums shrink-0">
+                          {formatBDT(item.price * item.quantity)}
+                        </div>
                       </div>
-                      <div className="text-[11px] font-semibold text-gray-500">
-                        QTY: {item.quantity}
-                        {item.variant ? ` · ${item.variant}` : ''}
-                      </div>
-                    </div>
-                    <div className="text-xs font-black text-[#0B1E40] tabular-nums shrink-0">
-                      {formatBDT(item.price * item.quantity)}
-                    </div>
-                  </li>
-                ))}
+
+                      {availableSizes.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pl-0.5">
+                          <span className="text-[10.5px] font-extrabold text-[#0B1E40] mr-0.5">
+                            সাইজ:
+                          </span>
+                          {availableSizes.map((size) => {
+                            const selected = activeVariant === size;
+                            return (
+                              <button
+                                key={size}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedVariants((prev) => ({
+                                    ...prev,
+                                    [itemKey]: size,
+                                  }))
+                                }
+                                className={`normal-case px-2.5 py-1 text-[10.5px] font-extrabold border rounded-xs cursor-pointer transition-colors ${
+                                  selected
+                                    ? 'bg-[#007562] text-white border-[#007562]'
+                                    : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#F26522]'
+                                }`}
+                              >
+                                {size}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
 
               <div className="space-y-2 text-xs sm:text-sm pt-3 border-t border-gray-200">
@@ -533,6 +627,39 @@ export function CheckoutModal({
               >
                 অর্ডার কনফার্ম করুন · {formatBDT(total)}
               </button>
+
+              {/* Product Description directly below Confirm Order button (preserves exact Bangla or English language & case) */}
+              {descriptionItems.length > 0 && (
+                <div className="pt-3 mt-1 border-t border-gray-200 space-y-2.5">
+                  <div className="text-[11px] font-black text-[#0B1E40] tracking-wide">
+                    পণ্যের বিবরণ / DESCRIPTION
+                  </div>
+                  <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1">
+                    {descriptionItems.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className="bg-gray-50 border border-gray-200 rounded-xs p-2.5 space-y-1"
+                      >
+                        {descriptionItems.length > 1 && (
+                          <div className="normal-case text-[11px] font-extrabold text-[#0B1E40]">
+                            {entry.name}
+                          </div>
+                        )}
+                        {entry.desc && (
+                          <p className="normal-case text-xs font-medium text-gray-700 leading-relaxed whitespace-pre-line">
+                            {entry.desc}
+                          </p>
+                        )}
+                        {entry.descEn && (
+                          <p className="normal-case text-xs font-medium text-gray-600 leading-relaxed whitespace-pre-line">
+                            {entry.descEn}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </form>
         )}

@@ -465,9 +465,9 @@ export function ProductDetailPage({
 
           <div className="space-y-4 text-xs sm:text-[13px] text-gray-700 leading-relaxed w-full">
             <div className="font-extrabold text-[#0B1E40]">পণ্যের বিবরণ</div>
-            <p className="font-semibold whitespace-pre-line">{product.description}</p>
+            <p className="normal-case font-semibold whitespace-pre-line">{product.description}</p>
             {product.descriptionEn && product.descriptionEn !== product.description && (
-              <p className="text-gray-600 whitespace-pre-line">{product.descriptionEn}</p>
+              <p className="normal-case text-gray-600 whitespace-pre-line">{product.descriptionEn}</p>
             )}
 
             {/* DETAILS Block (clean plain text matching reference screenshot) */}

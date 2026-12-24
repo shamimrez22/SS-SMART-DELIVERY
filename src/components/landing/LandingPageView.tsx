@@ -545,7 +545,7 @@ export function LandingPageView({
                 )}
 
                 <div className="pt-1 space-y-2.5">
-                  <h2 className="text-lg sm:text-xl font-black text-[#0B1E40] leading-snug">
+                  <h2 className="normal-case text-lg sm:text-xl font-black text-[#0B1E40] leading-snug">
                     {displayProduct?.name || config.headline}
                   </h2>
 
@@ -560,7 +560,7 @@ export function LandingPageView({
                             key={v}
                             type="button"
                             onClick={() => setSelectedVariant(v)}
-                            className={`px-3 py-1.5 text-[11px] font-extrabold border-2 rounded-xs cursor-pointer transition-colors ${
+                            className={`normal-case px-3 py-1.5 text-[11px] font-extrabold border-2 rounded-xs cursor-pointer transition-colors ${
                               selectedVariant === v
                                 ? 'bg-[#008000] text-white border-[#008000]'
                                 : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#FF9800]'
@@ -686,8 +686,8 @@ export function LandingPageView({
                           autoComplete="name"
                           value={name}
                           onChange={(e) => setName(e.target.value)}
-                          placeholder="পূর্ণ নাম লিখুন"
-                          className="w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
+                          placeholder="পূর্ণ নাম লিখুন / Full Name"
+                          className="normal-case w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
                         />
                       </div>
                       <div>
@@ -702,7 +702,7 @@ export function LandingPageView({
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
                           placeholder="01XXXXXXXXX"
-                          className="w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-mono font-bold focus:border-[#008000] focus:outline-none"
+                          className="normal-case w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-mono font-bold focus:border-[#008000] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -717,8 +717,8 @@ export function LandingPageView({
                         autoComplete="street-address"
                         value={address}
                         onChange={(e) => setAddress(e.target.value)}
-                        placeholder="বাসা/গ্রাম, রোড, এলাকা, থানা, জেলা..."
-                        className="w-full px-3 py-2 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none resize-none"
+                        placeholder="বাসা/গ্রাম, রোড, এলাকা, থানা, জেলা... / Full Address"
+                        className="normal-case w-full px-3 py-2 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none resize-none"
                       />
                     </div>
 
@@ -733,7 +733,7 @@ export function LandingPageView({
                               key={v}
                               type="button"
                               onClick={() => setSelectedVariant(v)}
-                              className={`px-3 py-1.5 text-[11px] font-extrabold border-2 rounded-xs cursor-pointer transition-colors ${
+                              className={`normal-case px-3 py-1.5 text-[11px] font-extrabold border-2 rounded-xs cursor-pointer transition-colors ${
                                 selectedVariant === v
                                   ? 'bg-[#008000] text-white border-[#008000]'
                                   : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#FF9800]'
@@ -867,7 +867,7 @@ export function LandingPageView({
                 {shortDescription && (
                   <div className="space-y-1">
                     <p
-                      className={`text-xs sm:text-[13px] font-medium text-gray-700 leading-relaxed whitespace-pre-line ${
+                      className={`normal-case text-xs sm:text-[13px] font-medium text-gray-700 leading-relaxed whitespace-pre-line ${
                         descExpanded ? '' : 'line-clamp-3'
                       }`}
                     >
@@ -899,7 +899,7 @@ export function LandingPageView({
                 <div className="grid grid-cols-2 gap-2 text-[11px] sm:max-w-md pt-0.5">
                   <div className="p-2 rounded-xs bg-[#ECFDF5] border border-[#008000]/25 flex items-center gap-1.5 font-extrabold text-[#065F46]">
                     <Truck className="w-3.5 h-3.5 shrink-0" />
-                    <span>দ্রুত ডেলিভারি</span>
+                    <span>সর্বনিম্ন ৬ দিন (আগেও হতে পারে)</span>
                   </div>
                   <div className="p-2 rounded-xs bg-[#FFF7ED] border border-[#F59E0B]/40 flex items-center gap-1.5 font-extrabold text-[#9A3412]">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
