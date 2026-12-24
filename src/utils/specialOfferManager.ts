@@ -106,9 +106,9 @@ function hydrateOffers(): void {
     }
   });
 
-  subscribeLiveHeroSlidesFromFirestore((remoteSlides) => {
+  subscribeLiveHeroSlidesFromFirestore((remoteSlides, serverConfirmed) => {
     lastCloudSlides = remoteSlides;
-    if (remoteSlides.length > 0 || cloudOffersSyncedFlag) {
+    if (remoteSlides.length > 0 || cloudOffersSyncedFlag || serverConfirmed) {
       cloudOffersAuthoritative = true;
       persistAndEmit({ ...getSpecialOffers(), heroSlides: remoteSlides });
     }
