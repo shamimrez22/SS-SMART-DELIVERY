@@ -133,43 +133,43 @@ service cloud.firestore {
           'freeDeliveryThreshold', 'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
         ])
         && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120
-        && isOptionalString(data, 'siteNameEn', 120)
-        && isOptionalString(data, 'tagline', 200)
-        && isOptionalString(data, 'ownerName', 120)
-        && isOptionalString(data, 'phone', 40)
-        && isOptionalString(data, 'whatsapp', 40)
-        && isOptionalString(data, 'email', 160)
-        && isOptionalString(data, 'address', 300)
-        && isOptionalString(data, 'description', 1000)
-        && isOptionalString(data, 'noticeBarText', 600)
-        && isOptionalBool(data, 'showNoticeBar')
-        && isOptionalString(data, 'announcementBadge', 40)
-        && isOptionalBool(data, 'announcementTopEnabled')
-        && isOptionalString(data, 'announcementTopText', 600)
-        && isOptionalBool(data, 'announcementMiddleEnabled')
-        && isOptionalString(data, 'announcementMiddleText', 600)
-        && isOptionalBool(data, 'announcementBottomEnabled')
-        && isOptionalString(data, 'announcementBottomText', 600)
-        && isOptionalString(data, 'facebookUrl', 300)
-        && isOptionalString(data, 'instagramUrl', 300)
-        && isOptionalString(data, 'youtubeUrl', 300)
-        && isOptionalString(data, 'tiktokUrl', 300)
-        && isOptionalString(data, 'messengerUrl', 300)
-        && isOptionalString(data, 'websiteUrl', 300)
-        && isOptionalString(data, 'privacyUrl', 300)
-        && isOptionalString(data, 'termsUrl', 300)
-        && isOptionalString(data, 'refundPolicyUrl', 300)
-        && isOptionalString(data, 'shippingPolicyUrl', 300)
-        && isOptionalString(data, 'bkashNumber', 40)
-        && isOptionalString(data, 'nagadNumber', 40)
-        && isOptionalString(data, 'metaPixelId', 80)
-        && isOptionalString(data, 'primaryColor', 30)
-        && isOptionalNumber(data, 'gridCols', 2, 6)
-        && isOptionalBool(data, 'showLiveSupport')
-        && isOptionalString(data, 'courierName', 80)
-        && isOptionalNumber(data, 'freeDeliveryThreshold', 0, 10000000)
-        && isOptionalNumber(data, 'dhakaDeliveryCharge', 0, 100000)
-        && isOptionalNumber(data, 'outsideDeliveryCharge', 0, 100000)
+        && data.siteNameEn is string && data.siteNameEn.size() <= 120
+        && data.tagline is string && data.tagline.size() <= 200
+        && data.ownerName is string && data.ownerName.size() <= 120
+        && data.phone is string && data.phone.size() <= 40
+        && data.whatsapp is string && data.whatsapp.size() <= 40
+        && data.email is string && data.email.size() <= 160
+        && data.address is string && data.address.size() <= 300
+        && data.description is string && data.description.size() <= 1000
+        && data.noticeBarText is string && data.noticeBarText.size() <= 600
+        && data.showNoticeBar is bool
+        && data.announcementBadge is string && data.announcementBadge.size() <= 40
+        && data.announcementTopEnabled is bool
+        && data.announcementTopText is string && data.announcementTopText.size() <= 600
+        && data.announcementMiddleEnabled is bool
+        && data.announcementMiddleText is string && data.announcementMiddleText.size() <= 600
+        && data.announcementBottomEnabled is bool
+        && data.announcementBottomText is string && data.announcementBottomText.size() <= 600
+        && data.facebookUrl is string && data.facebookUrl.size() <= 300
+        && data.instagramUrl is string && data.instagramUrl.size() <= 300
+        && data.youtubeUrl is string && data.youtubeUrl.size() <= 300
+        && data.tiktokUrl is string && data.tiktokUrl.size() <= 300
+        && data.messengerUrl is string && data.messengerUrl.size() <= 300
+        && data.websiteUrl is string && data.websiteUrl.size() <= 300
+        && data.privacyUrl is string && data.privacyUrl.size() <= 300
+        && data.termsUrl is string && data.termsUrl.size() <= 300
+        && data.refundPolicyUrl is string && data.refundPolicyUrl.size() <= 300
+        && data.shippingPolicyUrl is string && data.shippingPolicyUrl.size() <= 300
+        && data.bkashNumber is string && data.bkashNumber.size() <= 40
+        && data.nagadNumber is string && data.nagadNumber.size() <= 40
+        && data.metaPixelId is string && data.metaPixelId.size() <= 80
+        && data.primaryColor is string && data.primaryColor.size() <= 30
+        && data.gridCols is number && data.gridCols >= 2 && data.gridCols <= 6
+        && data.showLiveSupport is bool
+        && data.courierName is string && data.courierName.size() <= 80
+        && data.freeDeliveryThreshold is number && data.freeDeliveryThreshold >= 0 && data.freeDeliveryThreshold <= 10000000
+        && data.dhakaDeliveryCharge is number && data.dhakaDeliveryCharge >= 0 && data.dhakaDeliveryCharge <= 100000
+        && data.outsideDeliveryCharge is number && data.outsideDeliveryCharge >= 0 && data.outsideDeliveryCharge <= 100000
         && data.updatedAt == request.time;
     }
 
