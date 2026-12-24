@@ -134,8 +134,6 @@ export async function saveCouponsAsync(
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
   const prev = getCoupons();
   const nextCodes = new Set(coupons.map((c) => c.code.toUpperCase()));
-  persistAndEmit(coupons);
-
   const [serverSynced, savedList, deletedList, metaSynced] = await Promise.all([
     pushCouponsToServer(coupons, authToken),
     Promise.all(coupons.map((cp) => saveCouponToFirestore(cp).catch(() => false))),
@@ -153,9 +151,10 @@ export async function saveCouponsAsync(
   if (cloudSynced) {
     cloudCouponsAuthoritative = true;
     cloudCouponsSyncedFlag = true;
+    persistAndEmit(coupons);
   }
 
-  return { cloudSynced, serverSynced };
+  return { cloudSynced, serverSynced: Boolean(serverSynced && cloudSynced) };
 }
 
 export function saveCoupons(
