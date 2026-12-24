@@ -65,7 +65,6 @@ import { getOrders, saveOrders, syncAdminOrdersFromServer } from '../../utils/or
 import {
   deleteProductOnServer,
   pushProductsToServer,
-  saveProducts,
   upsertProductOnServer,
 } from '../../utils/productsManager';
 import { getLandingPageUrl, slugifyText } from '../../utils/scaledStore';
@@ -836,13 +835,12 @@ export function VendorDashboardModal({
         };
         return updatedProduct;
       });
-      saveProducts(nextList, authToken, { skipServerPush: true });
       if (updatedProduct) {
         void upsertProductOnServer(updatedProduct, authToken).then((res) => {
           showToast(
-            res.ok || res.cloudSynced
+            res.cloudSynced
               ? 'Product updated LIVE on ALL devices & browsers!'
-              : 'Saved on THIS browser only! Click CONNECT & SYNC above.'
+              : 'Cloud sync failed. Product was not published to other devices.'
           );
         });
         return { saved: updatedProduct, nextList };
@@ -878,12 +876,11 @@ export function VendorDashboardModal({
       createdAt: new Date().toISOString(),
     };
     const nextList = [created, ...products];
-    saveProducts(nextList, authToken, { skipServerPush: true });
     void upsertProductOnServer(created, authToken).then((res) => {
       showToast(
-        res.ok || res.cloudSynced
+        res.cloudSynced
           ? 'Published LIVE to ALL devices & browsers!'
-          : 'Saved on THIS browser only! Click CONNECT & SYNC above.'
+          : 'Cloud sync failed. Product was not published to other devices.'
       );
     });
     return { saved: created, nextList };
@@ -910,11 +907,10 @@ export function VendorDashboardModal({
       updatedProduct = { ...p, stock: Math.max(0, p.stock + delta) };
       return updatedProduct;
     });
-    saveProducts(nextList, authToken, { skipServerPush: true });
     if (updatedProduct) {
       void upsertProductOnServer(updatedProduct, authToken).then((res) => {
-        if (!res.ok) {
-          showToast('Stock saved locally — login to Live Cloud to sync all devices!');
+        if (!res.cloudSynced) {
+          showToast('Cloud sync failed. Stock was not published to other devices.');
         }
       });
     }
@@ -1972,16 +1968,11 @@ export function VendorDashboardModal({
                           <button
                             type="button"
                             onClick={async () => {
-                              saveProducts(
-                                products.filter((item) => item.id !== p.id),
-                                authToken,
-                                { skipServerPush: true }
-                              );
                               const res = await deleteProductOnServer(p.id, authToken);
                               showToast(
-                                res.ok
+                                res.cloudSynced
                                   ? 'Product removed LIVE from all devices!'
-                                  : 'Removed locally — connect Live Cloud to sync all devices!'
+                                  : 'Cloud sync failed. Product was not removed from other devices.'
                               );
                             }}
                             className="w-7 h-7 border border-[#C3C4C7] bg-white text-[#50575E] hover:text-[#D63638] hover:border-[#D63638] flex items-center justify-center cursor-pointer"
