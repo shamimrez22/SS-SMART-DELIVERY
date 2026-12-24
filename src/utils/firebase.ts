@@ -857,13 +857,18 @@ export async function syncAllStoreDataToFirestore(input: {
     throw new Error('Verified admin Google account required to sync to live cloud.');
   }
 
-  await saveSiteSettingsToFirestore(input.settings);
+  if (!(await saveSiteSettingsToFirestore(input.settings))) {
+    throw new Error('Store settings could not be saved to Firestore. No full sync was reported.');
+  }
 
   // Products: upsert all current & delete cloud docs removed locally
   const keepProductIds = new Set(input.products.map((p) => sanitizeFirestoreId(p.id)));
   let pCount = 0;
   for (const p of input.products) {
     if (await saveProductToFirestore(p)) pCount += 1;
+  }
+  if (pCount !== input.products.length) {
+    throw new Error(`Product sync incomplete: ${pCount}/${input.products.length} saved.`);
   }
   const existingProdSnap = await getDocs(
     query(collection(db, 'products'), where('id', '!=', ''), limit(250))
@@ -879,6 +884,9 @@ export async function syncAllStoreDataToFirestore(input: {
   let lpCount = 0;
   for (const lp of input.landingPages) {
     if (await saveLandingPageToFirestore(lp)) lpCount += 1;
+  }
+  if (lpCount !== input.landingPages.length) {
+    throw new Error(`Landing-page sync incomplete: ${lpCount}/${input.landingPages.length} saved.`);
   }
   const existingLpSnap = await getDocs(
     query(collection(db, 'landingPages'), where('id', '!=', ''), limit(100))
@@ -897,6 +905,9 @@ export async function syncAllStoreDataToFirestore(input: {
   for (let i = 0; i < input.categories.length; i += 1) {
     if (await saveCategoryToFirestore(input.categories[i], i)) cCount += 1;
   }
+  if (cCount !== input.categories.length) {
+    throw new Error(`Category sync incomplete: ${cCount}/${input.categories.length} saved.`);
+  }
   const existingCatSnap = await getDocs(
     query(collection(db, 'categories'), where('id', '!=', ''), limit(100))
   );
@@ -914,6 +925,9 @@ export async function syncAllStoreDataToFirestore(input: {
   for (const cp of input.coupons) {
     if (await saveCouponToFirestore(cp)) cpCount += 1;
   }
+  if (cpCount !== input.coupons.length) {
+    throw new Error(`Coupon sync incomplete: ${cpCount}/${input.coupons.length} saved.`);
+  }
   const existingCouponSnap = await getDocs(
     query(collection(db, 'coupons'), where('id', '!=', ''), limit(100))
   );
@@ -929,6 +943,9 @@ export async function syncAllStoreDataToFirestore(input: {
   for (let i = 0; i < input.offers.heroSlides.length; i += 1) {
     if (await saveHeroSlideToFirestore(input.offers.heroSlides[i], i)) sCount += 1;
   }
+  if (sCount !== input.offers.heroSlides.length) {
+    throw new Error(`Banner sync incomplete: ${sCount}/${input.offers.heroSlides.length} saved.`);
+  }
   const existingSlideSnap = await getDocs(
     query(collection(db, 'heroSlides'), where('id', '!=', ''), limit(40))
   );
@@ -938,7 +955,7 @@ export async function syncAllStoreDataToFirestore(input: {
     }
   }
 
-  await saveStoreMetaToFirestore({
+  const metaSaved = await saveStoreMetaToFirestore({
     productsSynced: true,
     landingPagesSynced: true,
     categoriesSynced: true,
@@ -952,6 +969,9 @@ export async function syncAllStoreDataToFirestore(input: {
     promoBannerTitle: input.offers.promoBannerTitle,
     promoBannerText: input.offers.promoBannerText,
   });
+  if (!metaSaved) {
+    throw new Error('Cloud sync metadata could not be saved. The full sync was not confirmed.');
+  }
 
   return {
     products: pCount,
