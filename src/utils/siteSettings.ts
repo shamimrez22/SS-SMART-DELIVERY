@@ -123,15 +123,8 @@ export async function saveSiteSettingsAsync(
   next: SiteSettings,
   authToken?: string | null
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean; error?: string }> {
-  try {
-    localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Ignore storage quota errors
-  }
-  window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: next }));
-
   let cloudError: string | undefined;
-  const [serverSynced, cloudSynced] = await Promise.all([
+  const [serverWriteCompleted, cloudSynced] = await Promise.all([
     pushSiteSettingsToServer(next, authToken),
     saveSiteSettingsToFirestore(next).catch((err) => {
       cloudError = err instanceof Error ? err.message : String(err);
@@ -140,11 +133,28 @@ export async function saveSiteSettingsAsync(
     }),
   ]);
 
-  if (cloudSynced) {
-    cloudSettingsAuthoritative = true;
+  // A browser-local update is not a successful publish. Only commit the new
+  // settings to this browser after Firestore confirms the shared cloud write.
+  if (!cloudSynced) {
+    cloudError ??=
+      'Firebase Cloud did not confirm this save. The change was not published to other devices. Check the Firebase admin sign-in and Firestore rules.';
+    return { cloudSynced: false, serverSynced: false, error: cloudError };
   }
 
-  return { cloudSynced, serverSynced, error: cloudError };
+  try {
+    localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Firestore is authoritative; local storage is only a cache.
+  }
+  window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: next }));
+  cloudSettingsAuthoritative = true;
+
+  // The Express/SSE endpoint is an optional same-process fallback, not proof
+  // of cross-device persistence. Report it only alongside a confirmed cloud write.
+  return {
+    cloudSynced: true,
+    serverSynced: Boolean(serverWriteCompleted && cloudSynced),
+  };
 }
 
 export function saveSiteSettings(next: SiteSettings, authToken?: string | null): SiteSettings {
