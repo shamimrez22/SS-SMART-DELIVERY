@@ -901,12 +901,10 @@ export function VendorDashboardModal({
   };
 
   const handleAdjustStock = (id: string, delta: number) => {
-    let updatedProduct: Product | null = null;
-    const nextList = products.map((p) => {
-      if (p.id !== id) return p;
-      updatedProduct = { ...p, stock: Math.max(0, p.stock + delta) };
-      return updatedProduct;
-    });
+    const existingProduct = products.find((p) => p.id === id);
+    const updatedProduct: Product | null = existingProduct
+      ? { ...existingProduct, stock: Math.max(0, existingProduct.stock + delta) }
+      : null;
     if (updatedProduct) {
       void upsertProductOnServer(updatedProduct, authToken).then((res) => {
         if (!res.cloudSynced) {
@@ -2454,9 +2452,11 @@ export function VendorDashboardModal({
                                 setSettingsDraft(next);
                                 const status = await saveSiteSettingsAsync(next, authToken);
                                 showToast(
-                                  status.cloudSynced || status.serverSynced
+                                  status.cloudSynced
                                     ? 'Top announcement updated LIVE on all devices!'
-                                    : 'Saved on THIS browser only — connect Live Cloud!'
+                                    : status.error
+                                      ? `Cloud sync failed: ${status.error.slice(0, 120)}`
+                                      : 'Announcement was not published to other devices.'
                                 );
                               }}
                               className="w-4 h-4 accent-[#007562] shrink-0"
@@ -2500,9 +2500,11 @@ export function VendorDashboardModal({
                                 setSettingsDraft(next);
                                 const status = await saveSiteSettingsAsync(next, authToken);
                                 showToast(
-                                  status.cloudSynced || status.serverSynced
+                                  status.cloudSynced
                                     ? 'Middle announcement updated LIVE on all devices!'
-                                    : 'Saved on THIS browser only — connect Live Cloud!'
+                                    : status.error
+                                      ? `Cloud sync failed: ${status.error.slice(0, 120)}`
+                                      : 'Announcement was not published to other devices.'
                                 );
                               }}
                               className="w-4 h-4 accent-[#007562] shrink-0"
@@ -2546,9 +2548,11 @@ export function VendorDashboardModal({
                                 setSettingsDraft(next);
                                 const status = await saveSiteSettingsAsync(next, authToken);
                                 showToast(
-                                  status.cloudSynced || status.serverSynced
+                                  status.cloudSynced
                                     ? 'Bottom announcement updated LIVE on all devices!'
-                                    : 'Saved on THIS browser only — connect Live Cloud!'
+                                    : status.error
+                                      ? `Cloud sync failed: ${status.error.slice(0, 120)}`
+                                      : 'Announcement was not published to other devices.'
                                 );
                               }}
                               className="w-4 h-4 accent-[#007562] shrink-0"
