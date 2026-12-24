@@ -670,7 +670,7 @@ export async function deleteCategoryFromFirestore(categoryId: string): Promise<b
 export function subscribeLiveCategoriesFromFirestore(
   onUpdate: (categories: Category[], serverConfirmed: boolean) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'categories'), limit(100));
+  const q = query(collection(db, 'categories'), where('id', '!=', ''), limit(100));
   return onSnapshot(
     q,
     { includeMetadataChanges: true },
@@ -740,7 +740,7 @@ export async function deleteCouponFromFirestore(code: string): Promise<boolean> 
 export function subscribeLiveCouponsFromFirestore(
   onUpdate: (coupons: CouponDefinition[], serverConfirmed: boolean) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'coupons'), limit(100));
+  const q = query(collection(db, 'coupons'), where('id', '!=', ''), limit(100));
   return onSnapshot(
     q,
     { includeMetadataChanges: true },
@@ -806,7 +806,7 @@ export async function deleteHeroSlideFromFirestore(slideId: string): Promise<boo
 export function subscribeLiveHeroSlidesFromFirestore(
   onUpdate: (slides: HeroSlide[], serverConfirmed: boolean) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'heroSlides'), limit(40));
+  const q = query(collection(db, 'heroSlides'), where('id', '!=', ''), limit(40));
   return onSnapshot(
     q,
     { includeMetadataChanges: true },
@@ -1055,7 +1055,7 @@ export function subscribeLiveProductsFromFirestore(
   onUpdate: (products: Product[], hasDocs: boolean, serverConfirmed: boolean) => void
 ): Unsubscribe {
   const path = 'products';
-  const q = query(collection(db, path), limit(250));
+  const q = query(collection(db, path), where('id', '!=', ''), limit(250));
   return onSnapshot(
     q,
     { includeMetadataChanges: true },
@@ -1078,7 +1078,7 @@ export function subscribeLiveLandingPagesFromFirestore(
   onUpdate: (pages: LandingPageConfig[], hasDocs: boolean, serverConfirmed: boolean) => void
 ): Unsubscribe {
   const path = 'landingPages';
-  const q = query(collection(db, path), limit(100));
+  const q = query(collection(db, path), where('id', '!=', ''), limit(100));
   return onSnapshot(
     q,
     { includeMetadataChanges: true },
