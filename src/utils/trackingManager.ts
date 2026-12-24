@@ -28,16 +28,74 @@ export interface TrackingSummary {
 }
 
 const LOCAL_TRACKING_KEY = 'ss-lp-tracking-v1';
+export const TRACKING_RETENTION_MS = 24 * 60 * 60 * 1000;
+const MAX_TRACKING_EVENTS = 500;
+
+export function pruneTrackingSummary(input: TrackingSummary): {
+  summary: TrackingSummary;
+  changed: boolean;
+} {
+  const cutoff = Date.now() - TRACKING_RETENTION_MS;
+  const rawEvents = Array.isArray(input.recentEvents) ? input.recentEvents : [];
+  const keptEvents = rawEvents.filter((evt) => {
+    const ts = Date.parse(evt.createdAt);
+    return Number.isFinite(ts) && ts >= cutoff;
+  });
+
+  const rebuilt: Record<string, LandingPageStat> = {};
+  // Walk oldest-to-newest so latest headline/lastActivity wins cleanly
+  for (let i = keptEvents.length - 1; i >= 0; i -= 1) {
+    const evt = keptEvents[i];
+    if (!evt.slug) continue;
+    const stat: LandingPageStat = rebuilt[evt.slug] || {
+      slug: evt.slug,
+      headline: evt.headline || evt.slug,
+      visits: 0,
+      orders: 0,
+      exits: 0,
+      revenue: 0,
+      lastActivity: evt.createdAt,
+    };
+    if (evt.headline) stat.headline = evt.headline;
+    if (evt.type === 'visit') stat.visits += 1;
+    if (evt.type === 'order') {
+      stat.orders += 1;
+      stat.revenue += Math.max(0, Number(evt.amount) || 0);
+    }
+    if (evt.type === 'exit') stat.exits += 1;
+    stat.lastActivity = evt.createdAt;
+    rebuilt[evt.slug] = stat;
+  }
+
+  const prevPageCount = input.perPage ? Object.keys(input.perPage).length : 0;
+  const nextPageCount = Object.keys(rebuilt).length;
+  const changed =
+    keptEvents.length !== rawEvents.length || prevPageCount !== nextPageCount;
+
+  return {
+    summary: { perPage: rebuilt, recentEvents: keptEvents.slice(0, MAX_TRACKING_EVENTS) },
+    changed,
+  };
+}
 
 function readLocalTracking(): TrackingSummary {
   try {
     const raw = localStorage.getItem(LOCAL_TRACKING_KEY);
     if (!raw) return { perPage: {}, recentEvents: [] };
     const parsed = JSON.parse(raw) as Partial<TrackingSummary>;
-    return {
+    const rawSummary: TrackingSummary = {
       perPage: parsed.perPage && typeof parsed.perPage === 'object' ? parsed.perPage : {},
       recentEvents: Array.isArray(parsed.recentEvents) ? parsed.recentEvents : [],
     };
+    const { summary, changed } = pruneTrackingSummary(rawSummary);
+    if (changed) {
+      try {
+        localStorage.setItem(LOCAL_TRACKING_KEY, JSON.stringify(summary));
+      } catch {
+        // ignore quota errors
+      }
+    }
+    return summary;
   } catch {
     return { perPage: {}, recentEvents: [] };
   }
@@ -52,35 +110,19 @@ function recordLocalEvent(payload: {
   try {
     const data = readLocalTracking();
     const now = new Date().toISOString();
-    const existing: LandingPageStat = data.perPage[payload.slug] || {
-      slug: payload.slug,
-      headline: payload.headline || payload.slug,
-      visits: 0,
-      orders: 0,
-      exits: 0,
-      revenue: 0,
-      lastActivity: now,
-    };
-    if (payload.headline) existing.headline = payload.headline;
-    if (payload.type === 'visit') existing.visits += 1;
-    if (payload.type === 'order') {
-      existing.orders += 1;
-      existing.revenue += Math.max(0, Number(payload.amount) || 0);
-    }
-    if (payload.type === 'exit') existing.exits += 1;
-    existing.lastActivity = now;
-
-    data.perPage[payload.slug] = existing;
-    data.recentEvents.unshift({
-      id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      slug: payload.slug,
-      headline: existing.headline,
-      type: payload.type,
-      amount: payload.type === 'order' ? Number(payload.amount) || 0 : undefined,
-      createdAt: now,
-    });
-    data.recentEvents = data.recentEvents.slice(0, 60);
-    localStorage.setItem(LOCAL_TRACKING_KEY, JSON.stringify(data));
+    const nextEvents: TrackingEventLog[] = [
+      {
+        id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        slug: payload.slug,
+        headline: payload.headline || payload.slug,
+        type: payload.type,
+        amount: payload.type === 'order' ? Math.max(0, Number(payload.amount) || 0) : undefined,
+        createdAt: now,
+      },
+      ...data.recentEvents,
+    ].slice(0, MAX_TRACKING_EVENTS);
+    const { summary } = pruneTrackingSummary({ perPage: data.perPage, recentEvents: nextEvents });
+    localStorage.setItem(LOCAL_TRACKING_KEY, JSON.stringify(summary));
   } catch {
     // ignore local quota errors
   }
@@ -132,7 +174,7 @@ export async function fetchAdminTrackingStats(authToken?: string): Promise<Track
       });
       const parsed = await readJsonSafe<{ tracking?: TrackingSummary }>(res);
       if (parsed.ok && parsed.data?.tracking) {
-        return parsed.data.tracking;
+        return pruneTrackingSummary(parsed.data.tracking).summary;
       }
     } catch {
       // fall through to local snapshot

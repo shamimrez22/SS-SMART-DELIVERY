@@ -26,7 +26,7 @@ export const PremiumCard = memo(function PremiumCard({
   const outOfStock = product.stock <= 0;
 
   return (
-    <article className="group glass-card rounded-sm overflow-hidden flex flex-col hover:border-[#F26522]/70 transition-all duration-200">
+    <article className="group glass-card rounded-sm overflow-hidden flex flex-col hover:border-[#F26522]/70 transition-all duration-200 [content-visibility:auto] [contain-intrinsic-size:auto_320px]">
       {/* Square Product Image + Top-Left Orange Discount Tag */}
       <div className="relative aspect-square w-full bg-white/95 overflow-hidden">
         <button

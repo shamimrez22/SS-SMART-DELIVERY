@@ -16,7 +16,7 @@ import {
   Youtube,
 } from 'lucide-react';
 import type { ActivePage, SiteSettings } from '../../types';
-import { sanitizePhoneForLink } from '../../utils/formatters';
+import { normalizeExternalUrl, sanitizePhoneForLink } from '../../utils/formatters';
 import { BrandLogo } from '../common/BrandLogo';
 
 interface FooterProps {
@@ -29,23 +29,23 @@ export function Footer({ settings, onNavigate, onOpenAccount }: FooterProps) {
   const year = new Date().getFullYear();
 
   const socialItems = [
-    { label: 'Facebook', url: settings.facebookUrl, icon: Facebook },
-    { label: 'Instagram', url: settings.instagramUrl, icon: Instagram },
-    { label: 'YouTube', url: settings.youtubeUrl, icon: Youtube },
-    { label: 'TikTok', url: settings.tiktokUrl, icon: Music2 },
-    { label: 'Messenger', url: settings.messengerUrl, icon: MessageCircle },
-    { label: 'Website', url: settings.websiteUrl, icon: Globe },
-  ];
-
-  const configuredSocials = socialItems.filter((item) => Boolean(item.url && item.url.trim()));
-  const displayedSocials = configuredSocials.length > 0 ? configuredSocials : socialItems.slice(0, 3);
+    { label: 'Facebook', url: normalizeExternalUrl(settings.facebookUrl), icon: Facebook },
+    { label: 'Instagram', url: normalizeExternalUrl(settings.instagramUrl), icon: Instagram },
+    { label: 'YouTube', url: normalizeExternalUrl(settings.youtubeUrl), icon: Youtube },
+    { label: 'TikTok', url: normalizeExternalUrl(settings.tiktokUrl), icon: Music2 },
+    { label: 'Messenger', url: normalizeExternalUrl(settings.messengerUrl), icon: MessageCircle },
+    { label: 'Website', url: normalizeExternalUrl(settings.websiteUrl), icon: Globe },
+  ].filter((item) => Boolean(item.url));
 
   const policyLinks = [
-    { label: 'Privacy Policy', url: settings.privacyUrl },
-    { label: 'Terms & Conditions', url: settings.termsUrl },
-    { label: 'Refund Policy', url: settings.refundPolicyUrl },
-    { label: 'Shipping Policy', url: settings.shippingPolicyUrl },
-  ].filter((item) => Boolean(item.url && item.url.trim()));
+    { label: 'Privacy Policy', url: normalizeExternalUrl(settings.privacyUrl) },
+    { label: 'Terms & Conditions', url: normalizeExternalUrl(settings.termsUrl) },
+    { label: 'Refund Policy', url: normalizeExternalUrl(settings.refundPolicyUrl) },
+    { label: 'Shipping Policy', url: normalizeExternalUrl(settings.shippingPolicyUrl) },
+  ].filter((item) => Boolean(item.url));
+
+  const safeEmail = (settings.email || '').trim();
+  const safePhoneHref = sanitizePhoneForLink(settings.phone || '');
 
   const confidenceItems = [
     {
@@ -95,59 +95,55 @@ export function Footer({ settings, onNavigate, onOpenAccount }: FooterProps) {
                 <MapPin className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" />
                 <span className="leading-tight line-clamp-2">{settings.address}</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Mail className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <a
-                  href={`mailto:${settings.email}`}
-                  className="hover:text-white transition-colors truncate"
-                >
-                  {settings.email}
-                </a>
-              </div>
-              <div className="flex items-center gap-2">
-                <Phone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <a
-                  href={`tel:${sanitizePhoneForLink(settings.phone)}`}
-                  className="font-mono hover:text-white transition-colors"
-                >
-                  {settings.phone}
-                </a>
-              </div>
+              {safeEmail && (
+                <div className="flex items-center gap-2">
+                  <Mail className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <a
+                    href={`mailto:${safeEmail}`}
+                    className="hover:text-white transition-colors truncate"
+                  >
+                    {safeEmail}
+                  </a>
+                </div>
+              )}
+              {safePhoneHref && (
+                <div className="flex items-center gap-2">
+                  <Phone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <a
+                    href={`tel:${safePhoneHref}`}
+                    className="font-mono hover:text-white transition-colors"
+                  >
+                    {settings.phone}
+                  </a>
+                </div>
+              )}
             </div>
 
-            <div className="flex items-center gap-2 pt-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Follow Us:
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {displayedSocials.map((item) => {
-                  const Icon = item.icon;
-                  const hasUrl = Boolean(item.url && item.url.trim());
-                  return hasUrl ? (
-                    <a
-                      key={item.label}
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={item.label}
-                      title={item.label}
-                      className="w-7 h-7 rounded-xs border border-white/15 bg-white/[0.03] hover:bg-emerald-500/20 hover:border-emerald-400/50 text-slate-200 hover:text-white flex items-center justify-center transition-colors"
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                    </a>
-                  ) : (
-                    <span
-                      key={item.label}
-                      aria-label={item.label}
-                      title={`${item.label} (Link not set in Admin Panel)`}
-                      className="w-7 h-7 rounded-xs border border-white/10 bg-white/[0.02] text-slate-500 flex items-center justify-center"
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                    </span>
-                  );
-                })}
+            {socialItems.length > 0 && (
+              <div className="flex items-center gap-2 pt-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Follow Us:
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {socialItems.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <a
+                        key={item.label}
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={item.label}
+                        title={item.label}
+                        className="w-7 h-7 rounded-xs border border-white/15 bg-white/[0.03] hover:bg-emerald-500/20 hover:border-emerald-400/50 text-slate-200 hover:text-white flex items-center justify-center transition-colors"
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </a>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Column 2: Shop With Confidence */}

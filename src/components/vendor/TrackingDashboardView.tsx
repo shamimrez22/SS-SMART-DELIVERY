@@ -126,7 +126,7 @@ export function TrackingDashboardView({
             <span>LANDING PAGE TRACKING (ভিজিটর, অর্ডার ও ফেরত হিসাব)</span>
           </h2>
           <p className="text-[11px] font-bold text-[#64748B] mt-0.5">
-            REAL-TIME TRACKING OF HOW MANY VISITORS ARRIVED, ORDERED, OR LEFT WITHOUT ORDERING.
+            REAL-TIME TRACKING OF HOW MANY VISITORS ARRIVED, ORDERED, OR LEFT. (২৪ ঘণ্টা পর ডাটা অটো ডিলিট হয়ে যাবে)
           </p>
         </div>
 

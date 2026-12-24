@@ -1034,6 +1034,54 @@ async function createServer(): Promise<void> {
     res.json({ ok: true, offers: storeDB.offers });
   });
 
+  const TRACKING_RETENTION_MS = 24 * 60 * 60 * 1000;
+  const MAX_TRACKING_EVENTS = 500;
+
+  function pruneServerTracking(): boolean {
+    const current = storeDB.tracking || { perPage: {}, recentEvents: [] };
+    const cutoff = Date.now() - TRACKING_RETENTION_MS;
+    const rawEvents = Array.isArray(current.recentEvents) ? current.recentEvents : [];
+    const keptEvents = rawEvents.filter((evt) => {
+      const ts = Date.parse(evt.createdAt);
+      return Number.isFinite(ts) && ts >= cutoff;
+    });
+
+    const rebuilt: Record<string, StoredTrackingStat> = {};
+    for (let i = keptEvents.length - 1; i >= 0; i -= 1) {
+      const evt = keptEvents[i];
+      if (!evt.slug) continue;
+      const stat: StoredTrackingStat = rebuilt[evt.slug] || {
+        slug: evt.slug,
+        headline: evt.headline || evt.slug,
+        visits: 0,
+        orders: 0,
+        exits: 0,
+        revenue: 0,
+        lastActivity: evt.createdAt,
+      };
+      if (evt.headline) stat.headline = evt.headline;
+      if (evt.type === 'visit') stat.visits += 1;
+      if (evt.type === 'order') {
+        stat.orders += 1;
+        stat.revenue += Math.max(0, Number(evt.amount) || 0);
+      }
+      if (evt.type === 'exit') stat.exits += 1;
+      stat.lastActivity = evt.createdAt;
+      rebuilt[evt.slug] = stat;
+    }
+
+    const prevPageCount = current.perPage ? Object.keys(current.perPage).length : 0;
+    const changed =
+      keptEvents.length !== rawEvents.length ||
+      prevPageCount !== Object.keys(rebuilt).length;
+
+    storeDB.tracking = {
+      perPage: rebuilt,
+      recentEvents: keptEvents.slice(0, MAX_TRACKING_EVENTS),
+    };
+    return changed;
+  }
+
   // Landing page visitor / order / exit tracking (supports sendBeacon text/plain)
   app.post(
     '/api/tracking/event',
@@ -1064,42 +1112,25 @@ async function createServer(): Promise<void> {
       }
 
       const now = new Date().toISOString();
-      const existing: StoredTrackingStat = storeDB.tracking.perPage[slug] || {
-        slug,
-        headline,
-        visits: 0,
-        orders: 0,
-        exits: 0,
-        revenue: 0,
-        lastActivity: now,
-      };
-      if (headline) existing.headline = headline;
       const amount = type === 'order' ? Math.max(0, Number(body.amount) || 0) : 0;
-
-      if (type === 'visit') existing.visits += 1;
-      if (type === 'order') {
-        existing.orders += 1;
-        existing.revenue += amount;
-      }
-      if (type === 'exit') existing.exits += 1;
-      existing.lastActivity = now;
-
-      storeDB.tracking.perPage[slug] = existing;
       storeDB.tracking.recentEvents.unshift({
         id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         slug,
-        headline: existing.headline,
+        headline: headline || slug,
         type,
         amount: type === 'order' ? amount : undefined,
         createdAt: now,
       });
-      storeDB.tracking.recentEvents = storeDB.tracking.recentEvents.slice(0, 100);
+      pruneServerTracking();
       persistStoreDB();
       res.json({ ok: true });
     }
   );
 
   app.get('/api/admin/tracking', requireAdminAuth, (_req, res) => {
+    if (pruneServerTracking()) {
+      persistStoreDB();
+    }
     res.json({ tracking: storeDB.tracking || { perPage: {}, recentEvents: [] } });
   });
 

@@ -73,12 +73,19 @@ export function LandingPageView({
   const [address, setAddress] = useState('');
   const [area, setArea] = useState<DeliveryArea>('dhaka');
   const [qty, setQty] = useState(1);
-  const displayProduct = activeProductOverride || product;
-  const isUsingOverride = Boolean(
-    activeProductOverride && activeProductOverride.id !== product?.id
+  const effectiveMainProduct = useMemo(
+    () => product || allProducts.find((p) => p.id === config.productId),
+    [product, allProducts, config.productId]
   );
-  const [selectedVariant, setSelectedVariant] = useState(product?.variants?.[0] || '');
+  const displayProduct = activeProductOverride || effectiveMainProduct;
+  const isUsingOverride = Boolean(
+    activeProductOverride && activeProductOverride.id !== effectiveMainProduct?.id
+  );
+  const [selectedVariant, setSelectedVariant] = useState(
+    () => displayProduct?.variants?.[0] || ''
+  );
   const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [descExpanded, setDescExpanded] = useState(false);
   const [confirmed, setConfirmed] = useState<Order | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -154,6 +161,7 @@ export function LandingPageView({
   useEffect(() => {
     setSelectedVariant(displayProduct?.variants?.[0] || '');
     setActiveImageIdx(0);
+    setDescExpanded(false);
   }, [displayProduct?.id, displayProduct?.variants]);
 
   const galleryImages = useMemo(() => {
@@ -179,11 +187,13 @@ export function LandingPageView({
     displayProduct?.image ||
     '';
 
-  // Auto-resolve main product even on fresh live load before prop sync settles
-  const effectiveMainProduct = useMemo(
-    () => product || allProducts.find((p) => p.id === config.productId),
-    [product, allProducts, config.productId]
-  );
+  const shortDescription = (
+    displayProduct?.description ||
+    displayProduct?.descriptionEn ||
+    (!isUsingOverride ? config.subheadline : '') ||
+    ''
+  ).trim();
+  const isLongDescription = shortDescription.length > 180;
 
   // Related products under the landing page:
   // ALWAYS auto-shows minimum 4 (up to 8) products from the same category without manual picking.
@@ -534,10 +544,34 @@ export function LandingPageView({
                   </div>
                 )}
 
-                <div className="pt-1">
+                <div className="pt-1 space-y-2.5">
                   <h2 className="text-lg sm:text-xl font-black text-[#0B1E40] leading-snug">
                     {displayProduct?.name || config.headline}
                   </h2>
+
+                  {displayProduct?.variants && displayProduct.variants.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-extrabold text-[#0B1E40]">
+                        সাইজ / ভ্যারিয়েন্ট নির্বাচন করুন:
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {displayProduct.variants.map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            onClick={() => setSelectedVariant(v)}
+                            className={`px-3 py-1.5 text-[11px] font-extrabold border-2 rounded-xs cursor-pointer transition-colors ${
+                              selectedVariant === v
+                                ? 'bg-[#008000] text-white border-[#008000]'
+                                : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#FF9800]'
+                            }`}
+                          >
+                            {v}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -810,6 +844,70 @@ export function LandingPageView({
                 )}
               </div>
             </div>
+
+            {/* Compact Product Description & Key Info — Directly Below Order Information */}
+            <div className="mt-4 pt-4 border-t border-gray-200">
+              <div className="bg-[#FAFAFA] border border-gray-200 rounded-xs p-3.5 sm:p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs sm:text-sm font-black text-[#0B1E40]">
+                    পণ্যের সংক্ষিপ্ত বিবরণ
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] font-bold text-gray-600">
+                    {displayProduct?.sku && (
+                      <span className="font-mono font-extrabold text-[#008000]">
+                        SKU: {displayProduct.sku}
+                      </span>
+                    )}
+                    {displayProduct?.unit && <span>ইউনিট: {displayProduct.unit}</span>}
+                    {displayProduct?.material && <span>উপাদান: {displayProduct.material}</span>}
+                    {displayProduct?.origin && <span>উৎস: {displayProduct.origin}</span>}
+                  </div>
+                </div>
+
+                {shortDescription && (
+                  <div className="space-y-1">
+                    <p
+                      className={`text-xs sm:text-[13px] font-medium text-gray-700 leading-relaxed whitespace-pre-line ${
+                        descExpanded ? '' : 'line-clamp-3'
+                      }`}
+                    >
+                      {shortDescription}
+                    </p>
+                    {isLongDescription && (
+                      <button
+                        type="button"
+                        onClick={() => setDescExpanded((prev) => !prev)}
+                        className="text-[11px] font-extrabold text-[#008000] hover:text-[#E65100] cursor-pointer"
+                      >
+                        {descExpanded ? 'কম দেখুন ▲' : 'আরও দেখুন ▼'}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {config.highlights.length > 0 && (
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 text-[11.5px] font-bold text-gray-700 pt-0.5">
+                    {config.highlights.map((item, i) => (
+                      <li key={i} className="flex items-start gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#008000] shrink-0 mt-0.5" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 text-[11px] sm:max-w-md pt-0.5">
+                  <div className="p-2 rounded-xs bg-[#ECFDF5] border border-[#008000]/25 flex items-center gap-1.5 font-extrabold text-[#065F46]">
+                    <Truck className="w-3.5 h-3.5 shrink-0" />
+                    <span>দ্রুত ডেলিভারি</span>
+                  </div>
+                  <div className="p-2 rounded-xs bg-[#FFF7ED] border border-[#F59E0B]/40 flex items-center gap-1.5 font-extrabold text-[#9A3412]">
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>দেখে টাকা পরিশোধ</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -858,8 +956,15 @@ export function LandingPageView({
                       )}
                     </div>
                     <div className="p-2.5 flex-1 flex flex-col justify-between gap-1.5 border-t border-gray-100">
-                      <div className="text-[11.5px] sm:text-xs font-extrabold text-[#0B1E40] line-clamp-2 leading-snug">
-                        {rp.name}
+                      <div className="space-y-1">
+                        <div className="text-[11.5px] sm:text-xs font-extrabold text-[#0B1E40] line-clamp-2 leading-snug">
+                          {rp.name}
+                        </div>
+                        {rp.variants && rp.variants.length > 0 && (
+                          <div className="text-[10px] font-bold text-gray-500 truncate">
+                            সাইজ: {rp.variants.slice(0, 5).join(', ')}
+                          </div>
+                        )}
                       </div>
                       <div className="space-y-1.5">
                         <div className="flex items-baseline gap-1.5 flex-wrap">
@@ -889,46 +994,6 @@ export function LandingPageView({
         </section>
       )}
 
-      {/* Product Details, Highlights & Trust Badges — placed at the very bottom */}
-      <section className="w-full px-3 sm:px-6 lg:px-8 pt-2 pb-2">
-        <div className="w-full max-w-6xl mx-auto">
-          <div className="bg-white border border-gray-200 rounded-xs p-4 sm:p-5 shadow-2xs space-y-3">
-            {displayProduct?.sku && (
-              <div className="text-[11px] font-extrabold text-[#008000] font-mono">
-                SKU: {displayProduct.sku}
-              </div>
-            )}
-
-            {config.subheadline && (
-              <p className="text-xs sm:text-sm font-medium text-gray-600 leading-relaxed">
-                {config.subheadline}
-              </p>
-            )}
-
-            {config.highlights.length > 0 && (
-              <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs font-bold text-gray-700 pt-0.5">
-                {config.highlights.map((item, i) => (
-                  <li key={i} className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#008000] shrink-0 mt-0.5" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <div className="grid grid-cols-2 gap-2 text-[11px] sm:max-w-md pt-1">
-              <div className="p-2 rounded-xs bg-[#ECFDF5] border border-[#008000]/25 flex items-center gap-1.5 font-extrabold text-[#065F46]">
-                <Truck className="w-3.5 h-3.5 shrink-0" />
-                <span>দ্রুত ডেলিভারি</span>
-              </div>
-              <div className="p-2 rounded-xs bg-[#FFF7ED] border border-[#F59E0B]/40 flex items-center gap-1.5 font-extrabold text-[#9A3412]">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>দেখে টাকা পরিশোধ</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
       {/* Minimal Single-Line Footer inside Standalone Landing Page */}
       <footer className="w-full pt-5 pb-2 px-4 text-center text-[11px] font-semibold text-gray-500">

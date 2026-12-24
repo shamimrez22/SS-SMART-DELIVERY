@@ -50,6 +50,26 @@ export function isSafeUrl(url: string | undefined): boolean {
   }
 }
 
+export function normalizeExternalUrl(url: string | undefined): string {
+  if (!url) return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return '';
+  if (trimmed.startsWith('/')) return trimmed;
+  const withScheme = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(trimmed)
+      ? `https://${trimmed}`
+      : '';
+  if (!withScheme) return '';
+  try {
+    const parsed = new URL(withScheme);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
 export function sanitizePhoneForLink(phone: string): string {
   return phone.replace(/[^\d+]/g, '');
 }

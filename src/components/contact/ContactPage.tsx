@@ -36,40 +36,46 @@ export function ContactPage({ settings }: ContactPageProps) {
           </p>
 
           <div className="space-y-3 pt-2">
-            <a
-              href={`tel:${sanitizePhoneForLink(settings.phone)}`}
-              className="flex items-start gap-3.5 bg-white border border-gray-200 rounded-sm p-4 hover:border-[#F26522] transition-colors"
-            >
-              <Phone className="w-5 h-5 text-[#F26522] mt-0.5 shrink-0" />
-              <div>
-                <div className="text-xs font-bold text-gray-500">PHONE NUMBER</div>
-                <div className="font-mono text-sm font-extrabold text-[#0B1E40] mt-0.5">{settings.phone}</div>
-              </div>
-            </a>
+            {sanitizePhoneForLink(settings.phone || '') && (
+              <a
+                href={`tel:${sanitizePhoneForLink(settings.phone)}`}
+                className="flex items-start gap-3.5 bg-white border border-gray-200 rounded-sm p-4 hover:border-[#F26522] transition-colors"
+              >
+                <Phone className="w-5 h-5 text-[#F26522] mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-xs font-bold text-gray-500">PHONE NUMBER</div>
+                  <div className="font-mono text-sm font-extrabold text-[#0B1E40] mt-0.5">{settings.phone}</div>
+                </div>
+              </a>
+            )}
 
-            <a
-              href={`https://wa.me/${sanitizePhoneForWhatsApp(settings.whatsapp)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-start gap-3.5 bg-white border border-gray-200 rounded-sm p-4 hover:border-[#25D366] transition-colors"
-            >
-              <MessageCircle className="w-5 h-5 text-[#25D366] mt-0.5 shrink-0" />
-              <div>
-                <div className="text-xs font-bold text-gray-500">WHATSAPP</div>
-                <div className="text-sm font-extrabold text-[#0B1E40] mt-0.5">START DIRECT CHAT</div>
-              </div>
-            </a>
+            {sanitizePhoneForWhatsApp(settings.whatsapp || '') && (
+              <a
+                href={`https://wa.me/${sanitizePhoneForWhatsApp(settings.whatsapp)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-start gap-3.5 bg-white border border-gray-200 rounded-sm p-4 hover:border-[#25D366] transition-colors"
+              >
+                <MessageCircle className="w-5 h-5 text-[#25D366] mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-xs font-bold text-gray-500">WHATSAPP</div>
+                  <div className="text-sm font-extrabold text-[#0B1E40] mt-0.5">START DIRECT CHAT</div>
+                </div>
+              </a>
+            )}
 
-            <a
-              href={`mailto:${settings.email}`}
-              className="flex items-start gap-3.5 bg-white border border-gray-200 rounded-sm p-4 hover:border-[#F26522] transition-colors"
-            >
-              <Mail className="w-5 h-5 text-[#F26522] mt-0.5 shrink-0" />
-              <div>
-                <div className="text-xs font-bold text-gray-500">EMAIL</div>
-                <div className="text-sm font-extrabold text-[#0B1E40] mt-0.5 break-all">{settings.email}</div>
-              </div>
-            </a>
+            {(settings.email || '').trim() && (
+              <a
+                href={`mailto:${settings.email.trim()}`}
+                className="flex items-start gap-3.5 bg-white border border-gray-200 rounded-sm p-4 hover:border-[#F26522] transition-colors"
+              >
+                <Mail className="w-5 h-5 text-[#F26522] mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-xs font-bold text-gray-500">EMAIL</div>
+                  <div className="text-sm font-extrabold text-[#0B1E40] mt-0.5 break-all">{settings.email}</div>
+                </div>
+              </a>
+            )}
 
             <div className="flex items-start gap-3.5 bg-white border border-gray-200 rounded-sm p-4">
               <MapPin className="w-5 h-5 text-[#F26522] mt-0.5 shrink-0" />
