@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Headphones, RotateCcw, ShieldCheck, Truck } from 'lucide-react';
 import { AboutPage } from './components/about/AboutPage';
 import { AIChatBot } from './components/ai/AIChatBot';
@@ -311,47 +311,309 @@ export default function App() {
     setTimeout(() => setFeedbackToast(''), 2200);
   }, []);
 
-  const updateUrlParam = (key: string, value: string | null) => {
+  type HistoryNavState = {
+    btNav: true;
+    page: ActivePage;
+    category: string;
+    search: string;
+    productSku: string | null;
+    productId: string | null;
+    lpSlug: string | null;
+    lpId: string | null;
+    btOverlay?: boolean;
+  };
+
+  const buildHistoryUrl = useCallback(
+    (page: ActivePage, lpSlug: string | null, productSku: string | null) => {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('lp');
+        url.searchParams.delete('product');
+        if (page === 'landing' && lpSlug) url.searchParams.set('lp', lpSlug);
+        if (page === 'product' && productSku) url.searchParams.set('product', productSku);
+        return url.toString();
+      } catch {
+        return window.location.href;
+      }
+    },
+    []
+  );
+
+  const pushNavHistory = useCallback(
+    (next: {
+      page: ActivePage;
+      category?: string;
+      search?: string;
+      productSku?: string | null;
+      productId?: string | null;
+      lpSlug?: string | null;
+      lpId?: string | null;
+    }) => {
+      try {
+        const state: HistoryNavState = {
+          btNav: true,
+          page: next.page,
+          category: next.category ?? 'all',
+          search: next.search ?? '',
+          productSku: next.productSku ?? null,
+          productId: next.productId ?? null,
+          lpSlug: next.lpSlug ?? null,
+          lpId: next.lpId ?? null,
+        };
+        const cur = window.history.state as Partial<HistoryNavState> | null;
+        if (
+          cur?.btNav &&
+          !cur.btOverlay &&
+          cur.page === state.page &&
+          cur.category === state.category &&
+          cur.search === state.search &&
+          cur.productSku === state.productSku &&
+          cur.lpSlug === state.lpSlug
+        ) {
+          return;
+        }
+        window.history.pushState(
+          state,
+          '',
+          buildHistoryUrl(state.page, state.lpSlug, state.productSku)
+        );
+      } catch {
+        // Ignore history API restrictions in embedded frames
+      }
+    },
+    [buildHistoryUrl]
+  );
+
+  const overlaysStateRef = useRef({
+    invoiceOrder: false,
+    checkoutOpen: false,
+    cartOpen: false,
+    wishlistOpen: false,
+    accountOpen: false,
+    adminOpen: false,
+    offerModalOpen: false,
+  });
+  overlaysStateRef.current = {
+    invoiceOrder: Boolean(invoiceOrder),
+    checkoutOpen,
+    cartOpen,
+    wishlistOpen,
+    accountOpen,
+    adminOpen,
+    offerModalOpen,
+  };
+
+  const landingPagesRef = useRef(landingPages);
+  landingPagesRef.current = landingPages;
+  const productsRef = useRef(products);
+  productsRef.current = products;
+
+  const historyInitializedRef = useRef(false);
+  const lastOverlayOpenRef = useRef(false);
+
+  // Seed browser history so direct ?lp= or ?product= links step back to the main website (home)
+  useEffect(() => {
+    if (historyInitializedRef.current) return;
+    historyInitializedRef.current = true;
     try {
-      const url = new URL(window.location.href);
-      if (value) url.searchParams.set(key, value);
-      else url.searchParams.delete(key);
-      window.history.replaceState({}, '', url.toString());
+      const params = new URLSearchParams(window.location.search);
+      const lpSlug = params.get('lp');
+      const prodSku = params.get('product');
+      const homeState: HistoryNavState = {
+        btNav: true,
+        page: 'home',
+        category: 'all',
+        search: '',
+        productSku: null,
+        productId: null,
+        lpSlug: null,
+        lpId: null,
+      };
+      if (lpSlug || prodSku) {
+        const homeUrl = buildHistoryUrl('home', null, null);
+        window.history.replaceState(homeState, '', homeUrl);
+        const targetState: HistoryNavState = lpSlug
+          ? {
+              ...homeState,
+              page: 'landing',
+              lpSlug,
+              lpId: activeLandingId,
+            }
+          : {
+              ...homeState,
+              page: 'product',
+              productSku: prodSku,
+              productId: activeProductId,
+            };
+        window.history.pushState(
+          targetState,
+          '',
+          buildHistoryUrl(targetState.page, targetState.lpSlug, targetState.productSku)
+        );
+      } else {
+        window.history.replaceState(homeState, '', buildHistoryUrl('home', null, null));
+      }
     } catch {
       // Ignore history API restrictions in embedded frames
     }
-  };
-
-  const navigate = useCallback((page: ActivePage, category = 'all') => {
-    if (page !== 'landing') updateUrlParam('lp', null);
-    if (page !== 'product') updateUrlParam('product', null);
-    if (page === 'shop') {
-      setShopCategory(category);
-      if (category !== 'all') {
-        setSubmittedSearch('');
-        setHeaderSearch('');
-      }
-    }
-    setActivePage(page);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Push a history entry when opening a drawer/modal so mobile Back closes it first
+  const anyOverlayOpen =
+    Boolean(invoiceOrder) ||
+    checkoutOpen ||
+    cartOpen ||
+    wishlistOpen ||
+    accountOpen ||
+    adminOpen ||
+    offerModalOpen;
+
+  useEffect(() => {
+    if (anyOverlayOpen && !lastOverlayOpenRef.current) {
+      try {
+        const cur = (window.history.state as Partial<HistoryNavState> | null) || {};
+        if (!cur.btOverlay) {
+          window.history.pushState(
+            { ...cur, btNav: true, btOverlay: true },
+            '',
+            window.location.href
+          );
+        }
+      } catch {
+        // Ignore history API restrictions in embedded frames
+      }
+    }
+    lastOverlayOpenRef.current = anyOverlayOpen;
+  }, [anyOverlayOpen]);
+
+  // Handle mobile/browser Back button: close open overlay first, otherwise step back page by page
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const ov = overlaysStateRef.current;
+      if (ov.invoiceOrder) {
+        setInvoiceOrder(null);
+        return;
+      }
+      if (ov.checkoutOpen) {
+        setCheckoutOpen(false);
+        return;
+      }
+      if (ov.cartOpen) {
+        setCartOpen(false);
+        return;
+      }
+      if (ov.wishlistOpen) {
+        setWishlistOpen(false);
+        return;
+      }
+      if (ov.accountOpen) {
+        setAccountOpen(false);
+        return;
+      }
+      if (ov.adminOpen) {
+        setAdminOpen(false);
+        return;
+      }
+      if (ov.offerModalOpen) {
+        setOfferModalOpen(false);
+        return;
+      }
+
+      const state = event.state as Partial<HistoryNavState> | null;
+      if (state?.btNav) {
+        const nextPage: ActivePage = state.page || 'home';
+        if (nextPage === 'landing') {
+          const hit = state.lpId
+            ? landingPagesRef.current.find((lp) => lp.id === state.lpId)
+            : state.lpSlug
+              ? landingPagesRef.current.find(
+                  (lp) => lp.slug.toLowerCase() === state.lpSlug!.toLowerCase()
+                )
+              : null;
+          if (hit) setActiveLandingId(hit.id);
+        } else if (nextPage === 'product') {
+          const hit = state.productId
+            ? productsRef.current.find((p) => p.id === state.productId)
+            : state.productSku
+              ? productsRef.current.find(
+                  (p) => p.sku.toLowerCase() === state.productSku!.toLowerCase()
+                )
+              : null;
+          if (hit) setActiveProductId(hit.id);
+        } else if (nextPage === 'shop') {
+          setShopCategory(state.category || 'all');
+          setHeaderSearch(state.search || '');
+          setSubmittedSearch(state.search || '');
+        }
+        setActivePage(nextPage);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        return;
+      }
+
+      // Fallback: inspect URL query parameters
+      const params = new URLSearchParams(window.location.search);
+      const lpSlug = params.get('lp');
+      const prodSku = params.get('product');
+      if (lpSlug) {
+        const hit = landingPagesRef.current.find(
+          (lp) => lp.slug.toLowerCase() === lpSlug.toLowerCase()
+        );
+        if (hit) setActiveLandingId(hit.id);
+        setActivePage('landing');
+      } else if (prodSku) {
+        const hit = productsRef.current.find(
+          (p) => p.sku.toLowerCase() === prodSku.toLowerCase()
+        );
+        if (hit) setActiveProductId(hit.id);
+        setActivePage('product');
+      } else {
+        setActivePage('home');
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigate = useCallback(
+    (page: ActivePage, category = 'all') => {
+      let nextSearch = submittedSearch;
+      if (page === 'shop') {
+        setShopCategory(category);
+        if (category !== 'all') {
+          setSubmittedSearch('');
+          setHeaderSearch('');
+          nextSearch = '';
+        }
+      }
+      setActivePage(page);
+      pushNavHistory({
+        page,
+        category: page === 'shop' ? category : 'all',
+        search: page === 'shop' ? nextSearch : '',
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [pushNavHistory, submittedSearch]
+  );
+
   const handleHeaderSearchSubmit = (q: string) => {
-    updateUrlParam('lp', null);
-    updateUrlParam('product', null);
-    setSubmittedSearch(q.trim());
+    const clean = q.trim();
+    setSubmittedSearch(clean);
     setShopCategory('all');
     setActivePage('shop');
+    pushNavHistory({ page: 'shop', category: 'all', search: clean });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSelectSubcategory = (categorySlug: string, subcategoryName: string) => {
-    updateUrlParam('lp', null);
-    updateUrlParam('product', null);
     setShopCategory(categorySlug);
     setHeaderSearch(subcategoryName);
     setSubmittedSearch(subcategoryName);
     setActivePage('shop');
+    pushNavHistory({ page: 'shop', category: categorySlug, search: subcategoryName });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -359,20 +621,29 @@ export default function App() {
     const target = landingPages.find((lp) => lp.id === pageId);
     setActiveLandingId(pageId);
     setAdminOpen(false);
-    updateUrlParam('product', null);
     setActivePage('landing');
-    if (target) updateUrlParam('lp', target.slug);
+    pushNavHistory({
+      page: 'landing',
+      lpSlug: target?.slug || null,
+      lpId: pageId,
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleOpenProduct = useCallback((prod: Product) => {
-    updateUrlParam('lp', null);
-    updateUrlParam('product', prod.sku);
-    setActiveProductId(prod.id);
-    setActivePage('product');
-    setRecentlyViewedIds((prev) => [prod.id, ...prev.filter((id) => id !== prod.id)].slice(0, 12));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const handleOpenProduct = useCallback(
+    (prod: Product) => {
+      setActiveProductId(prod.id);
+      setActivePage('product');
+      setRecentlyViewedIds((prev) => [prod.id, ...prev.filter((id) => id !== prod.id)].slice(0, 12));
+      pushNavHistory({
+        page: 'product',
+        productSku: prod.sku,
+        productId: prod.id,
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [pushNavHistory]
+  );
 
   const handleAddToCart = useCallback(
     (product: Product, quantity = 1, variant?: string) => {

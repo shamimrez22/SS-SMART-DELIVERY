@@ -47,7 +47,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
       >
         {/* Horizontal sliding carousel track — sleek compact height, full edge-to-edge width */}
         <div
-          className="flex transition-transform duration-700 ease-in-out will-change-transform w-full h-[155px] sm:h-[240px] md:h-[300px] lg:h-[375px] xl:h-[405px]"
+          className="flex transition-transform duration-700 ease-in-out will-change-transform w-full h-[120px] sm:h-[240px] md:h-[300px] lg:h-[375px] xl:h-[405px]"
           style={{
             transform: `translateX(-${current * 100}%)`,
           }}
@@ -85,9 +85,9 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                   className="absolute inset-0 bg-[radial-gradient(circle_at_72%_48%,rgba(255,244,180,0.52),transparent_56%)] pointer-events-none"
                 />
 
-                <div className="relative z-10 w-full grid grid-cols-12 items-center gap-2 sm:gap-5 lg:gap-6 px-3 sm:px-8 md:px-10 lg:px-14 py-2 sm:py-4 md:py-5 lg:py-7">
+                <div className="relative z-10 w-full grid grid-cols-12 items-center gap-1.5 sm:gap-5 lg:gap-6 px-2.5 sm:px-8 md:px-10 lg:px-14 py-1.5 sm:py-4 md:py-5 lg:py-7">
                   {/* Left Promotional Copy */}
-                  <div className="col-span-7 flex flex-col items-start text-left space-y-1 sm:space-y-1.5 lg:space-y-2.5 min-w-0">
+                  <div className="col-span-7 flex flex-col items-start text-left space-y-0.5 sm:space-y-1.5 lg:space-y-2.5 min-w-0">
                     {slide.kicker && (
                       <span className="inline-block px-1.5 sm:px-2.5 lg:px-3 py-[2px] sm:py-1 rounded-xs sm:rounded-sm bg-black/25 text-[#FFF8DC] max-sm:text-[6px] sm:text-[10px] lg:text-xs font-extrabold tracking-wider leading-tight">
                         {slide.kicker}
@@ -131,9 +131,9 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                   </div>
 
                   {/* Right Product Showcase Collage (Visible on Mobile, Tablet & PC) */}
-                  <div className="col-span-5 flex items-center sm:items-end justify-end relative h-[112px] sm:h-[185px] md:h-[235px] lg:h-[290px] xl:h-[310px]">
+                  <div className="col-span-5 flex items-center sm:items-end justify-end relative h-[88px] sm:h-[185px] md:h-[235px] lg:h-[290px] xl:h-[310px]">
                     {partnerSlide && safeSlides.length > 1 && (
-                      <div className="w-[54px] h-[54px] sm:w-28 sm:h-28 md:w-36 md:h-36 lg:w-44 lg:h-44 xl:w-48 xl:h-48 rounded sm:rounded-lg overflow-hidden border sm:border-2 border-yellow-200/80 shadow-md lg:shadow-xl bg-white p-1 rotate-[-6deg] translate-x-2.5 translate-y-1 sm:translate-x-4 md:translate-x-5 lg:translate-x-6 lg:translate-y-2 shrink-0 flex items-center justify-center">
+                      <div className="w-[44px] h-[44px] sm:w-28 sm:h-28 md:w-36 md:h-36 lg:w-44 lg:h-44 xl:w-48 xl:h-48 rounded sm:rounded-lg overflow-hidden border sm:border-2 border-yellow-200/80 shadow-md lg:shadow-xl bg-white p-0.5 sm:p-1 rotate-[-6deg] translate-x-2 translate-y-0.5 sm:translate-x-4 md:translate-x-5 lg:translate-x-6 lg:translate-y-2 shrink-0 flex items-center justify-center">
                         <SafeImage
                           src={partnerSlide.image}
                           alt={partnerSlide.title}
@@ -141,7 +141,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                         />
                       </div>
                     )}
-                    <div className="w-[80px] h-[80px] sm:w-36 sm:h-36 md:w-48 md:h-48 lg:w-56 lg:h-56 xl:w-64 xl:h-64 rounded-md sm:rounded-xl overflow-hidden border-2 sm:border-[3px] lg:border-4 border-[#FFE8A3] shadow-lg lg:shadow-2xl bg-white p-1 sm:p-1.5 z-10 shrink-0 flex items-center justify-center">
+                    <div className="w-[66px] h-[66px] sm:w-36 sm:h-36 md:w-48 md:h-48 lg:w-56 lg:h-56 xl:w-64 xl:h-64 rounded-md sm:rounded-xl overflow-hidden border-2 sm:border-[3px] lg:border-4 border-[#FFE8A3] shadow-lg lg:shadow-2xl bg-white p-0.5 sm:p-1.5 z-10 shrink-0 flex items-center justify-center">
                       <SafeImage
                         src={slide.image}
                         alt={slide.title}
@@ -177,7 +177,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
 
             {/* Bottom Center Pagination Dots */}
             <div
-              className="absolute bottom-1.5 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 sm:gap-2"
+              className="absolute bottom-1 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 sm:gap-2"
               role="tablist"
               aria-label="Banner slides"
             >
