@@ -101,14 +101,14 @@ function hydrateOffers(): void {
           typeof meta.promoBannerText === 'string' ? meta.promoBannerText : current.promoBannerText,
       });
     }
-    if (cloudOffersSyncedFlag && lastCloudSlides && lastCloudSlides.length > 0) {
+    if (cloudOffersSyncedFlag && lastCloudSlides !== null) {
       persistAndEmit({ ...getSpecialOffers(), heroSlides: lastCloudSlides });
     }
   });
 
   subscribeLiveHeroSlidesFromFirestore((remoteSlides) => {
     lastCloudSlides = remoteSlides;
-    if (remoteSlides.length > 0) {
+    if (remoteSlides.length > 0 || cloudOffersSyncedFlag) {
       cloudOffersAuthoritative = true;
       persistAndEmit({ ...getSpecialOffers(), heroSlides: remoteSlides });
     }
@@ -176,8 +176,6 @@ export async function saveSpecialOffersAsync(
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
   const prev = getSpecialOffers();
   const nextIds = new Set(next.heroSlides.map((s) => s.id));
-  persistAndEmit(next);
-
   const serverPromise = pushOffersToServer(next, authToken);
 
   const slideSaveResults = Promise.all(
@@ -199,7 +197,7 @@ export async function saveSpecialOffersAsync(
     promoBannerText: next.promoBannerText,
   }).catch(() => false);
 
-  const [serverSynced, savedSlides, , metaSynced] = await Promise.all([
+  const [serverSynced, savedSlides, deletedSlides, metaSynced] = await Promise.all([
     serverPromise,
     slideSaveResults,
     slideDeleteResults,
@@ -207,13 +205,15 @@ export async function saveSpecialOffersAsync(
   ]);
 
   const allSlidesSaved = savedSlides.length === 0 || savedSlides.every(Boolean);
-  const cloudSynced = Boolean(metaSynced && allSlidesSaved);
+  const allSlidesDeleted = deletedSlides.length === 0 || deletedSlides.every(Boolean);
+  const cloudSynced = Boolean(metaSynced && allSlidesSaved && allSlidesDeleted);
   if (cloudSynced) {
     cloudOffersAuthoritative = true;
     cloudOffersSyncedFlag = true;
+    persistAndEmit(next);
   }
 
-  return { cloudSynced, serverSynced };
+  return { cloudSynced, serverSynced: Boolean(serverSynced && cloudSynced) };
 }
 
 export function saveSpecialOffers(
