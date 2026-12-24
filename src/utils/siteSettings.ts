@@ -13,6 +13,7 @@ export const SITE_SETTINGS_EVENT = 'site-settings-changed';
 let hydratedFromServer = false;
 let realtimeAttached = false;
 let cloudSettingsAuthoritative = false;
+let memorySettings: SiteSettings | null = null;
 
 function normalizeSettings(parsed: Partial<SiteSettings>): SiteSettings {
   return {
@@ -32,19 +33,22 @@ function normalizeSettings(parsed: Partial<SiteSettings>): SiteSettings {
 
 function applyIncomingSettings(incoming: Partial<SiteSettings>): void {
   const merged = normalizeSettings(incoming);
+  memorySettings = merged;
   try {
     localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(merged));
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage quota errors — memorySettings holds the authoritative live state
   }
   window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: merged }));
 }
 
 export function getSiteSettings(): SiteSettings {
+  if (memorySettings) return memorySettings;
   try {
     const raw = localStorage.getItem(SITE_SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_SITE_SETTINGS;
-    return normalizeSettings(JSON.parse(raw) as Partial<SiteSettings>);
+    memorySettings = normalizeSettings(JSON.parse(raw) as Partial<SiteSettings>);
+    return memorySettings;
   } catch {
     return DEFAULT_SITE_SETTINGS;
   }
@@ -123,38 +127,30 @@ export async function saveSiteSettingsAsync(
   next: SiteSettings,
   authToken?: string | null
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean; error?: string }> {
+  const normalized = normalizeSettings(next);
+  memorySettings = normalized;
+  try {
+    localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+  } catch {
+    // Ignore storage quota errors — memorySettings holds the authoritative live state
+  }
+  window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: normalized }));
+
   let cloudError: string | undefined;
-  const [serverWriteCompleted, cloudSynced] = await Promise.all([
-    pushSiteSettingsToServer(next, authToken),
-    saveSiteSettingsToFirestore(next).catch((err) => {
+  const [serverSynced, cloudSynced] = await Promise.all([
+    pushSiteSettingsToServer(normalized, authToken),
+    saveSiteSettingsToFirestore(normalized).catch((err) => {
       cloudError = err instanceof Error ? err.message : String(err);
       console.error('saveSiteSettingsToFirestore failed:', cloudError);
       return false;
     }),
   ]);
 
-  // A browser-local update is not a successful publish. Only commit the new
-  // settings to this browser after Firestore confirms the shared cloud write.
-  if (!cloudSynced) {
-    cloudError ??=
-      'Firebase Cloud did not confirm this save. The change was not published to other devices. Check the Firebase admin sign-in and Firestore rules.';
-    return { cloudSynced: false, serverSynced: false, error: cloudError };
+  if (cloudSynced) {
+    cloudSettingsAuthoritative = true;
   }
 
-  try {
-    localStorage.setItem(SITE_SETTINGS_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Firestore is authoritative; local storage is only a cache.
-  }
-  window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: next }));
-  cloudSettingsAuthoritative = true;
-
-  // The Express/SSE endpoint is an optional same-process fallback, not proof
-  // of cross-device persistence. Report it only alongside a confirmed cloud write.
-  return {
-    cloudSynced: true,
-    serverSynced: Boolean(serverWriteCompleted && cloudSynced),
-  };
+  return { cloudSynced, serverSynced, error: cloudError };
 }
 
 export function saveSiteSettings(next: SiteSettings, authToken?: string | null): SiteSettings {
@@ -168,9 +164,13 @@ export function resetSiteSettings(authToken?: string | null): SiteSettings {
 
 export function subscribeSiteSettings(callback: (settings: SiteSettings) => void): () => void {
   hydrateSiteSettingsFromServer();
-  const handleCustom = () => callback(getSiteSettings());
+  const handleCustom = (e: Event) => {
+    const detail = (e as CustomEvent<SiteSettings>).detail;
+    callback(detail ?? getSiteSettings());
+  };
   const handleStorage = (e: StorageEvent) => {
     if (e.key === SITE_SETTINGS_STORAGE_KEY) {
+      memorySettings = null;
       callback(getSiteSettings());
     }
   };

@@ -106,6 +106,20 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function formatFirestoreErrorForToast(raw?: string): string {
+  if (!raw) return 'Unknown cloud sync error.';
+  try {
+    const parsed = JSON.parse(raw) as Partial<FirestoreErrorInfo>;
+    if (parsed && typeof parsed.error === 'string') {
+      const target = [parsed.path, parsed.operationType].filter(Boolean).join(' ');
+      return target ? `${target}: ${parsed.error}` : parsed.error;
+    }
+  } catch {
+    // Plain error string
+  }
+  return raw.slice(0, 140);
+}
+
 let connectionTested = false;
 export async function testFirestoreConnection(): Promise<void> {
   if (connectionTested) return;
@@ -133,8 +147,23 @@ export function sanitizeFirestoreId(raw: string): string {
   return cleaned || `doc-${Date.now()}`;
 }
 
+const utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
 function clampString(val: unknown, maxLen: number): string {
-  return String(val ?? '').trim().slice(0, maxLen);
+  const trimmed = String(val ?? '').trim();
+  if (!trimmed) return '';
+  if (!utf8Encoder || trimmed.length * 3 <= maxLen) {
+    return trimmed.slice(0, maxLen);
+  }
+  let out = '';
+  let bytes = 0;
+  for (const ch of trimmed) {
+    const chBytes = utf8Encoder.encode(ch).length;
+    if (bytes + chBytes > maxLen || out.length + ch.length > maxLen) break;
+    out += ch;
+    bytes += chBytes;
+  }
+  return out;
 }
 
 function sanitizeImageForFirestore(raw: unknown): string {
@@ -413,7 +442,17 @@ export async function saveProductToFirestore(product: Product): Promise<boolean>
   if (product.createdAt) payload.createdAt = clampString(product.createdAt, 60);
 
   try {
-    await setDoc(doc(db, 'products', docId), payload, { merge: false });
+    const ref = doc(db, 'products', docId);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data() as Record<string, unknown>;
+      if (typeof existingData.createdAt === 'string') {
+        payload.createdAt = existingData.createdAt;
+      } else {
+        delete payload.createdAt;
+      }
+    }
+    await setDoc(ref, payload, { merge: false });
     return true;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -469,7 +508,17 @@ export async function saveLandingPageToFirestore(lp: LandingPageConfig): Promise
   if (lp.createdAt) payload.createdAt = clampString(lp.createdAt, 60);
 
   try {
-    await setDoc(doc(db, 'landingPages', docId), payload, { merge: false });
+    const ref = doc(db, 'landingPages', docId);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data() as Record<string, unknown>;
+      if (typeof existingData.createdAt === 'string') {
+        payload.createdAt = existingData.createdAt;
+      } else {
+        delete payload.createdAt;
+      }
+    }
+    await setDoc(ref, payload, { merge: false });
     return true;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);

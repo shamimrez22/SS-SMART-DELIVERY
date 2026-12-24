@@ -33,7 +33,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { STORE_IMAGES } from '../../data/mockData';
+import { DEFAULT_SITE_SETTINGS, STORE_IMAGES } from '../../data/mockData';
 import type {
   Category,
   CouponDefinition,
@@ -52,7 +52,6 @@ import { optimizeImageFile } from '../../utils/imageOptimizer';
 import {
   ensureUniqueLandingSlug,
   pushLandingPagesToServer,
-  saveLandingPages,
   saveLandingPagesAsync,
 } from '../../utils/landingPagesManager';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
@@ -71,6 +70,7 @@ import { getLandingPageUrl, slugifyText } from '../../utils/scaledStore';
 import {
   ADMIN_FIREBASE_EMAIL,
   checkSiteSettingsDocExists,
+  formatFirestoreErrorForToast,
   hasFirebasePasswordProvider,
   isVerifiedFirebaseAdmin,
   signInAdminWithGoogle,
@@ -82,7 +82,6 @@ import {
 } from '../../utils/firebase';
 import {
   getSiteSettings,
-  resetSiteSettings,
   saveSiteSettingsAsync,
   SITE_SETTINGS_STORAGE_KEY,
 } from '../../utils/siteSettings';
@@ -167,6 +166,34 @@ export function VendorDashboardModal({
   const [categoriesDraft, setCategoriesDraft] = useState<Category[]>(categories);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [offersDraft, setOffersDraft] = useState<SpecialOfferSettings>(offers);
+
+  // Keep admin panel drafts synced in real time when another browser/device updates Firestore
+  const settingsKeyRef = useRef(JSON.stringify(settings));
+  useEffect(() => {
+    const nextKey = JSON.stringify(settings);
+    if (nextKey !== settingsKeyRef.current) {
+      settingsKeyRef.current = nextKey;
+      setSettingsDraft(settings);
+    }
+  }, [settings]);
+
+  const categoriesKeyRef = useRef(JSON.stringify(categories));
+  useEffect(() => {
+    const nextKey = JSON.stringify(categories);
+    if (nextKey !== categoriesKeyRef.current) {
+      categoriesKeyRef.current = nextKey;
+      setCategoriesDraft(categories);
+    }
+  }, [categories]);
+
+  const offersKeyRef = useRef(JSON.stringify(offers));
+  useEffect(() => {
+    const nextKey = JSON.stringify(offers);
+    if (nextKey !== offersKeyRef.current) {
+      offersKeyRef.current = nextKey;
+      setOffersDraft(offers);
+    }
+  }, [offers]);
 
   // Admin Login Credentials update form state
   const [credCurrentPassword, setCredCurrentPassword] = useState('');
@@ -471,11 +498,16 @@ export function VendorDashboardModal({
         updated,
         ...landingPages.filter((lp) => lp.id !== existing.id),
       ];
-      saveLandingPages(nextPages, authToken);
       setSection('landing');
       setLpPage(1);
-      showToast(`Landing page synced & saved! /?lp=${updated.slug}`);
       if (openFbModal) setFbPostTarget(updated);
+      void saveLandingPagesAsync(nextPages, authToken).then((status) => {
+        showToast(
+          status.cloudSynced || status.serverSynced
+            ? `Landing page synced LIVE everywhere! /?lp=${updated.slug}`
+            : 'Landing page saved locally — connect Live Cloud to sync all devices!'
+        );
+      });
       return updated;
     }
 
@@ -499,11 +531,16 @@ export function VendorDashboardModal({
       active: true,
       createdAt: new Date().toISOString(),
     };
-    saveLandingPages([created, ...landingPages], authToken);
     setSection('landing');
     setLpPage(1);
-    showToast(`Full Landing Page saved! Link: /?lp=${uniqueSlug}`);
     if (openFbModal) setFbPostTarget(created);
+    void saveLandingPagesAsync([created, ...landingPages], authToken).then((status) => {
+      showToast(
+        status.cloudSynced || status.serverSynced
+          ? `Full Landing Page LIVE everywhere! Link: /?lp=${uniqueSlug}`
+          : 'Landing page saved locally — connect Live Cloud to sync all devices!'
+      );
+    });
     return created;
   };
 
@@ -1156,11 +1193,15 @@ export function VendorDashboardModal({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      await restoreFullStoreBackup(file);
+      const res = await restoreFullStoreBackup(file, authToken);
       setSettingsDraft(getSiteSettings());
       setCategoriesDraft(getCategories());
       setOffersDraft(getSpecialOffers());
-      showToast('Full store backup restored live!');
+      showToast(
+        res.cloudSynced
+          ? 'Full store backup restored LIVE to all devices!'
+          : 'Backup restored locally — connect Live Cloud to sync all devices!'
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Invalid backup file.');
     }
@@ -1448,10 +1489,12 @@ export function VendorDashboardModal({
           </div>
         </header>
 
-        {!liveSyncReady && (
+        {!firebaseAdminConnected && (
           <div className="bg-[#FEF3C7] border-b border-[#F59E0B] text-[#78350F] px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs font-extrabold shrink-0">
             <span className="leading-snug">
-              ⚠️ এই হোস্টিংয়ে ব্যাকএন্ড সার্ভার চালু নেই — এখন পরিবর্তনগুলো শুধু এই ব্রাউজারে সেভ হচ্ছে। সব ডিভাইস ও ব্রাউজারে সাথে সাথে আপডেট দেখাতে কানেক্ট করুন।
+              {hasServerSession
+                ? '⚠️ গ্লোবাল লাইভ ক্লাউড কানেক্টেড নয় — সব ব্রাউজার, মোবাইল ও ডোমেইনে সেকেন্ডে আপডেট পাঠাতে একবার কানেক্ট করুন।'
+                : '⚠️ এই হোস্টিংয়ে ব্যাকএন্ড সার্ভার চালু নেই — এখন পরিবর্তনগুলো শুধু এই ব্রাউজারে সেভ হচ্ছে। সব ডিভাইস ও ব্রাউজারে সাথে সাথে আপডেট দেখাতে কানেক্ট করুন।'}
             </span>
             <button
               type="button"
@@ -2257,7 +2300,9 @@ export function VendorDashboardModal({
                               showToast(
                                 status.cloudSynced || status.serverSynced
                                   ? `Theme color synced LIVE to all devices!`
-                                  : 'Saved on THIS browser only — connect Live Cloud!'
+                                  : status.error
+                                    ? `Cloud sync failed: ${formatFirestoreErrorForToast(status.error)}`
+                                    : 'Saved on THIS browser only — connect Live Cloud!'
                               );
                             }}
                             className={`flex items-center gap-2 px-3 py-2 border-2 text-xs font-bold cursor-pointer ${
@@ -2288,7 +2333,9 @@ export function VendorDashboardModal({
                             showToast(
                               status.cloudSynced || status.serverSynced
                                 ? `${cols}-column layout synced LIVE to all devices!`
-                                : 'Saved on THIS browser only — connect Live Cloud!'
+                                : status.error
+                                  ? `Cloud sync failed: ${formatFirestoreErrorForToast(status.error)}`
+                                  : 'Saved on THIS browser only — connect Live Cloud!'
                             );
                           }}
                           className={`px-4 py-2 border-2 text-xs font-bold cursor-pointer ${
@@ -2318,7 +2365,9 @@ export function VendorDashboardModal({
                             showToast(
                               status.cloudSynced || status.serverSynced
                                 ? 'Top bar updated LIVE on all devices!'
-                                : 'Saved on THIS browser only — connect Live Cloud!'
+                                : status.error
+                                  ? `Cloud sync failed: ${formatFirestoreErrorForToast(status.error)}`
+                                  : 'Saved on THIS browser only — connect Live Cloud!'
                             );
                           }}
                           className="w-4 h-4 accent-[#007562]"
@@ -2336,7 +2385,9 @@ export function VendorDashboardModal({
                             showToast(
                               status.cloudSynced || status.serverSynced
                                 ? 'Live support toggle updated LIVE on all devices!'
-                                : 'Saved on THIS browser only — connect Live Cloud!'
+                                : status.error
+                                  ? `Cloud sync failed: ${formatFirestoreErrorForToast(status.error)}`
+                                  : 'Saved on THIS browser only — connect Live Cloud!'
                             );
                           }}
                           className="w-4 h-4 accent-[#007562]"
@@ -2374,10 +2425,13 @@ export function VendorDashboardModal({
                           sStatus.serverSynced ||
                           oStatus.cloudSynced ||
                           oStatus.serverSynced;
+                        const firstError = sStatus.error || oStatus.error;
                         showToast(
                           synced
                             ? 'Theme & layout synced LIVE to all browsers!'
-                            : 'Saved on THIS browser only — connect Live Cloud!'
+                            : firstError
+                              ? `Cloud sync failed: ${formatFirestoreErrorForToast(firstError)}`
+                              : 'Saved on THIS browser only — connect Live Cloud!'
                         );
                       }}
                       className="w-full mt-4 py-2.5 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-bold cursor-pointer"
@@ -2455,7 +2509,7 @@ export function VendorDashboardModal({
                                   status.cloudSynced
                                     ? 'Top announcement updated LIVE on all devices!'
                                     : status.error
-                                      ? `Cloud sync failed: ${status.error.slice(0, 120)}`
+                                      ? `Cloud sync failed: ${formatFirestoreErrorForToast(status.error)}`
                                       : 'Announcement was not published to other devices.'
                                 );
                               }}
@@ -2503,7 +2557,7 @@ export function VendorDashboardModal({
                                   status.cloudSynced
                                     ? 'Middle announcement updated LIVE on all devices!'
                                     : status.error
-                                      ? `Cloud sync failed: ${status.error.slice(0, 120)}`
+                                      ? `Cloud sync failed: ${formatFirestoreErrorForToast(status.error)}`
                                       : 'Announcement was not published to other devices.'
                                 );
                               }}
@@ -2551,7 +2605,7 @@ export function VendorDashboardModal({
                                   status.cloudSynced
                                     ? 'Bottom announcement updated LIVE on all devices!'
                                     : status.error
-                                      ? `Cloud sync failed: ${status.error.slice(0, 120)}`
+                                      ? `Cloud sync failed: ${formatFirestoreErrorForToast(status.error)}`
                                       : 'Announcement was not published to other devices.'
                                 );
                               }}
@@ -2585,7 +2639,7 @@ export function VendorDashboardModal({
                             status.cloudSynced || status.serverSynced
                               ? 'Notice bars synced LIVE to all browsers!'
                               : status.error
-                                ? `Cloud sync failed: ${status.error.slice(0, 120)}`
+                                ? `Cloud sync failed: ${formatFirestoreErrorForToast(status.error)}`
                                 : 'Notice bars saved on THIS browser only — connect Live Cloud!'
                           );
                         }}
@@ -2609,7 +2663,9 @@ export function VendorDashboardModal({
                     showToast(
                       status.cloudSynced || status.serverSynced
                         ? 'Store settings synced LIVE to all browsers!'
-                        : 'Settings saved on THIS browser only — connect Live Cloud!'
+                        : status.error
+                          ? `Cloud sync failed: ${formatFirestoreErrorForToast(status.error)}`
+                          : 'Settings saved on THIS browser only — connect Live Cloud!'
                     );
                   }}
                   className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start"
@@ -2904,13 +2960,17 @@ export function VendorDashboardModal({
                           <button
                             type="button"
                             onClick={async () => {
-                              const restored = resetSiteSettings(authToken);
-                              setSettingsDraft(restored);
-                              const status = await saveSiteSettingsAsync(restored, authToken);
+                              setSettingsDraft(DEFAULT_SITE_SETTINGS);
+                              const status = await saveSiteSettingsAsync(
+                                DEFAULT_SITE_SETTINGS,
+                                authToken
+                              );
                               showToast(
                                 status.cloudSynced || status.serverSynced
                                   ? 'Reset to defaults LIVE on all devices!'
-                                  : 'Reset locally — connect Live Cloud to sync all devices!'
+                                  : status.error
+                                    ? `Cloud sync failed: ${formatFirestoreErrorForToast(status.error)}`
+                                    : 'Reset locally — connect Live Cloud to sync all devices!'
                               );
                             }}
                             className="w-full py-2 border border-[#C3C4C7] bg-[#F6F7F7] text-xs font-bold text-[#50575E] hover:bg-[#F0F0F1] cursor-pointer"

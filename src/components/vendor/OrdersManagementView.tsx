@@ -22,6 +22,10 @@ import type {
   SiteSettings,
 } from '../../types';
 import {
+  deleteOrderFromFirestore,
+  updateOrderInFirestore,
+} from '../../utils/firebase';
+import {
   formatBDT,
   getDiscountedPrice,
   sanitizePhoneForLink,
@@ -267,9 +271,15 @@ export function OrdersManagementView({
     const ids = [...selectedIds];
     const set = new Set(ids);
     const now = new Date().toISOString();
-    saveOrders(
-      orders.map((o) => (set.has(o.id) ? { ...o, status: nextStatus, updatedAt: now } : o))
+    const updatedOrders = orders.map((o) =>
+      set.has(o.id) ? { ...o, status: nextStatus, updatedAt: now } : o
     );
+    saveOrders(updatedOrders);
+    updatedOrders
+      .filter((o) => set.has(o.id))
+      .forEach((o) => {
+        void updateOrderInFirestore(o).catch(() => {});
+      });
     void bulkOrdersOnServer(ids, 'status', authToken, nextStatus);
     setSelectedIds([]);
   };
@@ -279,6 +289,9 @@ export function OrdersManagementView({
     const ids = [...selectedIds];
     const set = new Set(ids);
     saveOrders(orders.filter((o) => !set.has(o.id)));
+    ids.forEach((id) => {
+      void deleteOrderFromFirestore(id).catch(() => {});
+    });
     void bulkOrdersOnServer(ids, 'delete', authToken);
     setSelectedIds([]);
   };

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { Category, HeroSlide, SpecialOfferSettings } from '../../types';
 import { BANNER_GRADIENT_PRESETS, resolveBannerGradientCss } from '../../utils/bannerPresets';
+import { formatFirestoreErrorForToast } from '../../utils/firebase';
 import { optimizeImageFile } from '../../utils/imageOptimizer';
 import { saveSpecialOffersAsync } from '../../utils/specialOfferManager';
 import { SafeImage } from '../common/SafeImage';
@@ -120,7 +121,11 @@ export function SliderGalleryManager({
           : 'NEW BANNER PUBLISHED LIVE EVERYWHERE!'
       );
     } else {
-      onToast('SAVED LOCALLY — LOGIN TO LIVE CLOUD/SERVER TO SYNC ALL DEVICES.');
+      onToast(
+        status.error
+          ? `CLOUD SYNC FAILED: ${formatFirestoreErrorForToast(status.error)}`
+          : 'SAVED LOCALLY — LOGIN TO LIVE CLOUD/SERVER TO SYNC ALL DEVICES.'
+      );
     }
   };
 
@@ -154,7 +159,11 @@ export function SliderGalleryManager({
     if (status.cloudSynced || status.serverSynced) {
       onToast('BANNER REMOVED & SYNCED LIVE EVERYWHERE!');
     } else {
-      onToast('SAVED LOCALLY — LOGIN TO LIVE CLOUD/SERVER TO SYNC ALL DEVICES.');
+      onToast(
+        status.error
+          ? `CLOUD SYNC FAILED: ${formatFirestoreErrorForToast(status.error)}`
+          : 'SAVED LOCALLY — LOGIN TO LIVE CLOUD/SERVER TO SYNC ALL DEVICES.'
+      );
     }
   };
 
@@ -168,7 +177,11 @@ export function SliderGalleryManager({
     onChangeOffers(nextOffers);
     const status = await saveSpecialOffersAsync(nextOffers, authToken);
     if (!status.cloudSynced && !status.serverSynced) {
-      onToast('SAVED LOCALLY — LOGIN TO LIVE CLOUD/SERVER TO SYNC ALL DEVICES.');
+      onToast(
+        status.error
+          ? `CLOUD SYNC FAILED: ${formatFirestoreErrorForToast(status.error)}`
+          : 'SAVED LOCALLY — LOGIN TO LIVE CLOUD/SERVER TO SYNC ALL DEVICES.'
+      );
     }
   };
 

@@ -1,10 +1,11 @@
-import { getCategories, saveCategories } from './categoryManager';
-import { getCoupons, saveCoupons } from './couponsManager';
-import { getLandingPages, saveLandingPages } from './landingPagesManager';
+import { getCategories, saveCategoriesAsync } from './categoryManager';
+import { getCoupons, saveCouponsAsync } from './couponsManager';
+import { saveProductToFirestore, saveStoreMetaToFirestore } from './firebase';
+import { getLandingPages, saveLandingPagesAsync } from './landingPagesManager';
 import { getOrders, saveOrders } from './ordersManager';
 import { getProducts, saveProducts } from './productsManager';
-import { getSiteSettings, saveSiteSettings } from './siteSettings';
-import { getSpecialOffers, saveSpecialOffers } from './specialOfferManager';
+import { getSiteSettings, saveSiteSettingsAsync } from './siteSettings';
+import { getSpecialOffers, saveSpecialOffersAsync } from './specialOfferManager';
 
 export function exportFullStoreBackup(): void {
   const snapshot = {
@@ -30,31 +31,68 @@ export function exportFullStoreBackup(): void {
   URL.revokeObjectURL(url);
 }
 
-export async function restoreFullStoreBackup(file: File): Promise<void> {
+export async function restoreFullStoreBackup(
+  file: File,
+  authToken?: string | null
+): Promise<{ cloudSynced: boolean }> {
   const text = await file.text();
   const parsed = JSON.parse(text) as Record<string, unknown>;
   if (!parsed || typeof parsed !== 'object') {
     throw new Error('Invalid backup JSON file.');
   }
+  const tasks: Promise<boolean>[] = [];
+
   if (parsed.settings && typeof parsed.settings === 'object') {
-    saveSiteSettings(parsed.settings as ReturnType<typeof getSiteSettings>);
+    tasks.push(
+      saveSiteSettingsAsync(parsed.settings as ReturnType<typeof getSiteSettings>, authToken).then(
+        (r) => r.cloudSynced || r.serverSynced
+      )
+    );
   }
   if (Array.isArray(parsed.products)) {
-    saveProducts(parsed.products as ReturnType<typeof getProducts>);
+    const prods = parsed.products as ReturnType<typeof getProducts>;
+    saveProducts(prods, authToken);
+    tasks.push(
+      Promise.all(prods.map((p) => saveProductToFirestore(p).catch(() => false))).then(async (res) => {
+        const ok = res.length === 0 || res.every(Boolean);
+        if (ok) await saveStoreMetaToFirestore({ productsSynced: true }).catch(() => false);
+        return ok;
+      })
+    );
   }
   if (Array.isArray(parsed.categories)) {
-    saveCategories(parsed.categories as ReturnType<typeof getCategories>);
+    tasks.push(
+      saveCategoriesAsync(parsed.categories as ReturnType<typeof getCategories>, authToken).then(
+        (r) => r.cloudSynced || r.serverSynced
+      )
+    );
   }
   if (Array.isArray(parsed.orders)) {
     saveOrders(parsed.orders as ReturnType<typeof getOrders>);
   }
   if (Array.isArray(parsed.coupons)) {
-    saveCoupons(parsed.coupons as ReturnType<typeof getCoupons>);
+    tasks.push(
+      saveCouponsAsync(parsed.coupons as ReturnType<typeof getCoupons>, authToken).then(
+        (r) => r.cloudSynced || r.serverSynced
+      )
+    );
   }
   if (parsed.offers && typeof parsed.offers === 'object') {
-    saveSpecialOffers(parsed.offers as ReturnType<typeof getSpecialOffers>);
+    tasks.push(
+      saveSpecialOffersAsync(parsed.offers as ReturnType<typeof getSpecialOffers>, authToken).then(
+        (r) => r.cloudSynced || r.serverSynced
+      )
+    );
   }
   if (Array.isArray(parsed.landingPages)) {
-    saveLandingPages(parsed.landingPages as ReturnType<typeof getLandingPages>);
+    tasks.push(
+      saveLandingPagesAsync(
+        parsed.landingPages as ReturnType<typeof getLandingPages>,
+        authToken
+      ).then((r) => r.cloudSynced || r.serverSynced)
+    );
   }
+
+  const results = await Promise.all(tasks);
+  return { cloudSynced: results.length === 0 || results.every(Boolean) };
 }

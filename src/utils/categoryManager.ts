@@ -18,12 +18,14 @@ let hydratedFromServer = false;
 let cloudCategoriesAuthoritative = false;
 let cloudCategoriesSyncedFlag = false;
 let lastCloudCategories: Category[] | null = null;
+let memoryCategories: Category[] | null = null;
 
 function persistAndEmit(next: Category[]): void {
+  memoryCategories = next;
   try {
     localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(next));
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage quota errors — memoryCategories holds the live state
   }
   window.dispatchEvent(new CustomEvent(CATEGORIES_UPDATED_EVENT, { detail: next }));
 }
@@ -110,17 +112,19 @@ async function pushCategoriesToServer(
 }
 
 export function getCategories(): Category[] {
+  if (memoryCategories) return memoryCategories;
   try {
     const raw = localStorage.getItem(CATEGORIES_STORAGE_KEY);
     if (!raw) return DEFAULT_CATEGORIES;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return DEFAULT_CATEGORIES;
     if (parsed.length === 0) return cloudCategoriesSyncedFlag ? [] : DEFAULT_CATEGORIES;
-    return (parsed as Category[]).map((cat) => {
+    memoryCategories = (parsed as Category[]).map((cat) => {
       if (cat.subcategories && cat.subcategories.length > 0) return cat;
       const fallback = DEFAULT_CATEGORIES.find((d) => d.id === cat.id || d.slug === cat.slug);
       return fallback?.subcategories ? { ...cat, subcategories: fallback.subcategories } : cat;
     });
+    return memoryCategories;
   } catch {
     return DEFAULT_CATEGORIES;
   }
@@ -168,9 +172,13 @@ export function resetCategories(authToken?: string | null): Category[] {
 
 export function subscribeCategories(callback: (categories: Category[]) => void): () => void {
   hydrateCategories();
-  const handleCustom = () => callback(getCategories());
+  const handleCustom = (e: Event) => {
+    const detail = (e as CustomEvent<Category[]>).detail;
+    callback(Array.isArray(detail) ? detail : getCategories());
+  };
   const handleStorage = (e: StorageEvent) => {
     if (e.key === CATEGORIES_STORAGE_KEY) {
+      memoryCategories = null;
       callback(getCategories());
     }
   };

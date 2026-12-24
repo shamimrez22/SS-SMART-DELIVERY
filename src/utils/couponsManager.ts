@@ -23,12 +23,14 @@ let hydratedFromServer = false;
 let cloudCouponsAuthoritative = false;
 let cloudCouponsSyncedFlag = false;
 let lastCloudCoupons: CouponDefinition[] | null = null;
+let memoryCoupons: CouponDefinition[] | null = null;
 
 function persistAndEmit(next: CouponDefinition[]): void {
+  memoryCoupons = next;
   try {
     localStorage.setItem(COUPONS_STORAGE_KEY, JSON.stringify(next));
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage quota errors — memoryCoupons holds the live state
   }
   window.dispatchEvent(new CustomEvent(COUPONS_UPDATED_EVENT, { detail: next }));
 }
@@ -115,14 +117,17 @@ async function pushCouponsToServer(
 }
 
 export function getCoupons(): CouponDefinition[] {
+  if (memoryCoupons) return memoryCoupons;
   try {
     const raw = localStorage.getItem(COUPONS_STORAGE_KEY);
     if (!raw) return DEFAULT_COUPONS_WITH_STATUS;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return DEFAULT_COUPONS_WITH_STATUS;
-    return parsed.length > 0 || cloudCouponsSyncedFlag
-      ? (parsed as CouponDefinition[])
-      : DEFAULT_COUPONS_WITH_STATUS;
+    memoryCoupons =
+      parsed.length > 0 || cloudCouponsSyncedFlag
+        ? (parsed as CouponDefinition[])
+        : DEFAULT_COUPONS_WITH_STATUS;
+    return memoryCoupons;
   } catch {
     return DEFAULT_COUPONS_WITH_STATUS;
   }
@@ -167,9 +172,13 @@ export function saveCoupons(
 
 export function subscribeCoupons(callback: (coupons: CouponDefinition[]) => void): () => void {
   hydrateCoupons();
-  const handleCustom = () => callback(getCoupons());
+  const handleCustom = (e: Event) => {
+    const detail = (e as CustomEvent<CouponDefinition[]>).detail;
+    callback(Array.isArray(detail) ? detail : getCoupons());
+  };
   const handleStorage = (e: StorageEvent) => {
     if (e.key === COUPONS_STORAGE_KEY) {
+      memoryCoupons = null;
       callback(getCoupons());
     }
   };
