@@ -120,7 +120,7 @@ export function getCategories(): Category[] {
     if (!Array.isArray(parsed)) return DEFAULT_CATEGORIES;
     if (parsed.length === 0) return cloudCategoriesSyncedFlag ? [] : DEFAULT_CATEGORIES;
     memoryCategories = (parsed as Category[]).map((cat) => {
-      if (cat.subcategories && cat.subcategories.length > 0) return cat;
+      if (Array.isArray(cat.subcategories)) return cat;
       const fallback = DEFAULT_CATEGORIES.find((d) => d.id === cat.id || d.slug === cat.slug);
       return fallback?.subcategories ? { ...cat, subcategories: fallback.subcategories } : cat;
     });

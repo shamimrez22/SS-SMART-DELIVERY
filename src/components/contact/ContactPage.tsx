@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import type { SiteSettings } from '../../types';
+import { trackFbContact } from '../../utils/facebookPixel';
 import { sanitizePhoneForLink, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 
 interface ContactPageProps {
@@ -16,6 +17,7 @@ export function ContactPage({ settings }: ContactPageProps) {
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !message.trim()) return;
+    trackFbContact('ContactForm');
     setSent(true);
     setName('');
     setPhone('');
@@ -39,6 +41,7 @@ export function ContactPage({ settings }: ContactPageProps) {
             {sanitizePhoneForLink(settings.phone || '') && (
               <a
                 href={`tel:${sanitizePhoneForLink(settings.phone)}`}
+                onClick={() => trackFbContact('Phone')}
                 className="flex items-start gap-3.5 bg-white border border-gray-200 rounded-sm p-4 hover:border-[#F26522] transition-colors"
               >
                 <Phone className="w-5 h-5 text-[#F26522] mt-0.5 shrink-0" />
@@ -54,6 +57,7 @@ export function ContactPage({ settings }: ContactPageProps) {
                 href={`https://wa.me/${sanitizePhoneForWhatsApp(settings.whatsapp)}`}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackFbContact('WhatsApp')}
                 className="flex items-start gap-3.5 bg-white border border-gray-200 rounded-sm p-4 hover:border-[#25D366] transition-colors"
               >
                 <MessageCircle className="w-5 h-5 text-[#25D366] mt-0.5 shrink-0" />
@@ -67,6 +71,7 @@ export function ContactPage({ settings }: ContactPageProps) {
             {(settings.email || '').trim() && (
               <a
                 href={`mailto:${settings.email.trim()}`}
+                onClick={() => trackFbContact('Email')}
                 className="flex items-start gap-3.5 bg-white border border-gray-200 rounded-sm p-4 hover:border-[#F26522] transition-colors"
               >
                 <Mail className="w-5 h-5 text-[#F26522] mt-0.5 shrink-0" />

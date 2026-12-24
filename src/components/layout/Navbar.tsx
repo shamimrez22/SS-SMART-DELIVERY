@@ -124,12 +124,16 @@ export function Navbar({
           <button
             type="button"
             onClick={() => onNavigate('home')}
-            className={`hidden sm:inline-flex items-center gap-1.5 text-xs font-bold tracking-wide uppercase whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-              activePage === 'home' ? 'text-[#F26522]' : 'text-[#0B1E40] hover:text-[#F26522]'
+            aria-label="HOME"
+            title="HOME"
+            className={`inline-flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-0 py-1 sm:py-0 rounded-xs border sm:border-0 text-xs font-bold tracking-wide uppercase whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              activePage === 'home'
+                ? 'text-[#F26522] border-[#F26522]/40 bg-orange-50 sm:bg-transparent'
+                : 'text-[#0B1E40] border-gray-200 hover:text-[#F26522]'
             }`}
           >
             <Home className="w-4 h-4" strokeWidth={2.2} />
-            <span>HOME</span>
+            <span className="hidden sm:inline">HOME</span>
           </button>
 
           <button

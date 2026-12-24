@@ -17,6 +17,7 @@ import type {
   Product,
   SiteSettings,
 } from '../../types';
+import { trackFbContact, trackFbPurchase, trackFbViewContent } from '../../utils/facebookPixel';
 import { formatBDT, sanitizePhoneForLink, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
 import { getLandingPageUrl } from '../../utils/scaledStore';
@@ -120,6 +121,12 @@ export function LandingPageView({
         headline: config.headline,
         type: 'visit',
         sessionId: sessionIdRef.current,
+      });
+      trackFbViewContent({
+        id: product?.id || config.productId,
+        name: product?.name || config.headline,
+        price: config.offerPrice,
+        category: product?.category,
       });
     }
 
@@ -366,6 +373,14 @@ export function LandingPageView({
       type: 'order',
       amount: total,
       sessionId: sessionIdRef.current,
+    });
+    trackFbPurchase({
+      orderId: created.id,
+      total: created.total,
+      items: created.items.map((item) => ({
+        productId: item.productId,
+        quantity: item.quantity,
+      })),
     });
     setConfirmed(created);
   };
@@ -995,28 +1010,68 @@ export function LandingPageView({
       )}
 
 
-      {/* Minimal Single-Line Footer inside Standalone Landing Page */}
-      <footer className="w-full pt-5 pb-2 px-4 text-center text-[11px] font-semibold text-gray-500">
-        © {new Date().getFullYear()} {settings.siteName} · HELPLINE:{' '}
-        <a
-          href={`tel:${sanitizePhoneForLink(settings.phone)}`}
-          className="font-mono font-bold text-[#008000] hover:underline"
-        >
-          {settings.phone}
-        </a>
+      {/* Minimal Footer with WhatsApp Support inside Standalone Landing Page */}
+      <footer className="w-full pt-5 pb-2 px-4 text-center space-y-2.5">
+        {sanitizePhoneForWhatsApp(settings.whatsapp || settings.phone || '') && (
+          <div>
+            <a
+              href={`https://wa.me/${sanitizePhoneForWhatsApp(
+                settings.whatsapp || settings.phone || ''
+              )}?text=${encodeURIComponent(
+                `Assalamu Alaikum! "${displayProduct?.name || config.headline}" (${formatBDT(
+                  total
+                )}) অর্ডার করতে চাই।`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => trackFbContact('WhatsAppLandingFooter')}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#25D366] hover:bg-[#1EB857] text-white text-xs sm:text-sm font-extrabold shadow-md transition-colors normal-case"
+            >
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
+              <span>WhatsApp-এ সরাসরি অর্ডার / কথা বলুন</span>
+            </a>
+          </div>
+        )}
+        <p className="text-[11px] font-semibold text-gray-500">
+          © {new Date().getFullYear()} {settings.siteName} · HELPLINE:{' '}
+          <a
+            href={`tel:${sanitizePhoneForLink(settings.phone)}`}
+            className="font-mono font-bold text-[#008000] hover:underline"
+          >
+            {settings.phone}
+          </a>
+        </p>
       </footer>
 
       {/* Sticky Mobile Bottom Order CTA */}
       {!confirmed && (
-        <div className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t-2 border-[#008000] px-3 py-2 shadow-2xl flex items-center justify-between gap-3">
-          <div className="leading-tight">
+        <div className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t-2 border-[#008000] px-3 py-2 shadow-2xl flex items-center justify-between gap-2">
+          <div className="leading-tight shrink-0">
             <div className="text-[10px] font-bold text-gray-500">মোট মূল্য</div>
             <div className="text-base font-black text-[#E65100] tabular-nums">{formatBDT(total)}</div>
           </div>
+          {sanitizePhoneForWhatsApp(settings.whatsapp || settings.phone || '') && (
+            <a
+              href={`https://wa.me/${sanitizePhoneForWhatsApp(
+                settings.whatsapp || settings.phone || ''
+              )}?text=${encodeURIComponent(
+                `Assalamu Alaikum! "${displayProduct?.name || config.headline}" (${formatBDT(
+                  total
+                )}) অর্ডার করতে চাই।`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => trackFbContact('WhatsAppLandingSticky')}
+              aria-label="WhatsApp-এ অর্ডার করুন"
+              className="h-10 w-10 shrink-0 rounded-xs bg-[#25D366] hover:bg-[#1EB857] text-white flex items-center justify-center shadow-md"
+            >
+              <WhatsAppIcon className="w-5 h-5" />
+            </a>
+          )}
           <button
             type="button"
             onClick={focusOrderForm}
-            className="flex-1 max-w-[210px] h-10 bg-[#FF9800] hover:bg-[#E68900] text-white text-xs font-black rounded-xs shadow-md cursor-pointer"
+            className="flex-1 max-w-[190px] h-10 bg-[#FF9800] hover:bg-[#E68900] text-white text-xs font-black rounded-xs shadow-md cursor-pointer"
           >
             অর্ডার করতে চাই (COD)
           </button>

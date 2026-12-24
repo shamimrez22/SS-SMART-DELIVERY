@@ -10,9 +10,11 @@ import type {
   SiteSettings,
   UserProfile,
 } from '../../types';
-import { formatBDT } from '../../utils/formatters';
+import { trackFbContact, trackFbPurchase } from '../../utils/facebookPixel';
+import { formatBDT, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
 import { SafeImage } from '../common/SafeImage';
+import { WhatsAppIcon } from '../common/WhatsAppButton';
 
 interface CheckoutModalProps {
   open: boolean;
@@ -191,6 +193,14 @@ export function CheckoutModal({
       }),
     }, customerToken);
 
+    trackFbPurchase({
+      orderId: created.id,
+      total: created.total,
+      items: created.items.map((item) => ({
+        productId: item.productId,
+        quantity: item.quantity,
+      })),
+    });
     setConfirmedOrder(created);
     onOrderConfirmed(created);
   };
@@ -262,6 +272,22 @@ export function CheckoutModal({
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              {sanitizePhoneForWhatsApp(settings.whatsapp || settings.phone || '') && (
+                <a
+                  href={`https://wa.me/${sanitizePhoneForWhatsApp(
+                    settings.whatsapp || settings.phone || ''
+                  )}?text=${encodeURIComponent(
+                    `Assalamu Alaikum! আমি একটি অর্ডার করেছি।\nOrder ID: ${confirmedOrder.id}\nনাম: ${confirmedOrder.customerName}\nমোট: ${formatBDT(confirmedOrder.total)}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackFbContact('WhatsAppOrderConfirmed')}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#25D366] hover:bg-[#1EB857] text-white rounded-sm font-extrabold text-sm transition-colors normal-case"
+                >
+                  <WhatsAppIcon className="w-4 h-4 shrink-0" />
+                  <span>WhatsApp-এ কনফার্ম করুন</span>
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => onOpenInvoice(confirmedOrder)}
@@ -627,6 +653,28 @@ export function CheckoutModal({
               >
                 অর্ডার কনফার্ম করুন · {formatBDT(total)}
               </button>
+
+              {sanitizePhoneForWhatsApp(settings.whatsapp || settings.phone || '') && (
+                <a
+                  href={`https://wa.me/${sanitizePhoneForWhatsApp(
+                    settings.whatsapp || settings.phone || ''
+                  )}?text=${encodeURIComponent(
+                    `Assalamu Alaikum! আমি অর্ডার করতে চাই:\n${items
+                      .map(
+                        (i, idx) =>
+                          `• ${i.name}${getItemVariant(i, idx) ? ` (সাইজ: ${getItemVariant(i, idx)})` : ''} x${i.quantity} - ${formatBDT(i.price * i.quantity)}`
+                      )
+                      .join('\n')}\nমোট: ${formatBDT(total)}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackFbContact('WhatsAppCheckout')}
+                  className="w-full py-2.5 bg-[#25D366] hover:bg-[#1EB857] text-white rounded-xs font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors normal-case"
+                >
+                  <WhatsAppIcon className="w-4 h-4 shrink-0" />
+                  <span>WhatsApp-এ অর্ডার / যোগাযোগ করুন</span>
+                </a>
+              )}
 
               {/* Product Description directly below Confirm Order button (preserves exact Bangla or English language & case) */}
               {descriptionItems.length > 0 && (

@@ -250,7 +250,11 @@
         "shippingPolicyUrl": { "type": "string", "maxLength": 300 },
         "bkashNumber": { "type": "string", "maxLength": 40 },
         "nagadNumber": { "type": "string", "maxLength": 40 },
+        "metaPixelEnabled": { "type": "boolean" },
         "metaPixelId": { "type": "string", "maxLength": 80 },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "seoKeywords": { "type": "string", "maxLength": 600 },
+        "seoDescription": { "type": "string", "maxLength": 500 },
         "primaryColor": {
           "type": "string",
           "maxLength": 30

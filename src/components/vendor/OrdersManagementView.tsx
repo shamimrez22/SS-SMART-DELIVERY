@@ -13,6 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import type {
   DeliveryArea,
   Order,
@@ -122,6 +123,22 @@ export function OrdersManagementView({
   const [deletingOrder, setDeletingOrder] = useState<Order | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [hoveredQr, setHoveredQr] = useState<{
+    order: Order;
+    left: number;
+    top: number;
+  } | null>(null);
+
+  const openQrPreview = (order: Order, el: HTMLElement) => {
+    const rect = el.getBoundingClientRect();
+    const cardW = 220;
+    const cardH = 268;
+    const rawLeft = rect.left + rect.width / 2 - cardW / 2;
+    const left = Math.max(12, Math.min(window.innerWidth - cardW - 12, rawLeft));
+    const showAbove = rect.bottom + cardH + 12 > window.innerHeight && rect.top > cardH + 12;
+    const top = showAbove ? rect.top - cardH - 10 : Math.min(window.innerHeight - cardH - 12, rect.bottom + 10);
+    setHoveredQr({ order, left, top });
+  };
 
   const handleManualSync = async () => {
     if (syncing) return;
@@ -818,7 +835,11 @@ export function OrdersManagementView({
                           <button
                             type="button"
                             onClick={() => onOpenInvoice(order)}
-                            title="VIEW QR & INVOICE"
+                            onMouseEnter={(e) => openQrPreview(order, e.currentTarget)}
+                            onMouseLeave={() => setHoveredQr(null)}
+                            onFocus={(e) => openQrPreview(order, e.currentTarget)}
+                            onBlur={() => setHoveredQr(null)}
+                            title="Hover for Phone QR · Click for Invoice"
                             className="w-6.5 h-6.5 rounded-xs bg-[#0F172A] hover:bg-[#1E293B] text-white flex items-center justify-center cursor-pointer transition-colors"
                           >
                             <QrCode className="w-3.5 h-3.5" strokeWidth={2.2} />
@@ -1257,6 +1278,33 @@ export function OrdersManagementView({
                 DELETE
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Enlarged Hover QR Code Popover — scan with mobile camera to dial customer phone */}
+      {hoveredQr && sanitizePhoneForLink(hoveredQr.order.customerPhone) && (
+        <div
+          className="fixed z-[90] w-[220px] bg-white border-2 border-[#0F172A] rounded-md shadow-2xl p-3 text-center pointer-events-none"
+          style={{ left: hoveredQr.left, top: hoveredQr.top }}
+        >
+          <div className="bg-white p-1.5 rounded-xs border border-gray-200 inline-flex items-center justify-center">
+            <QRCodeSVG
+              value={`tel:${sanitizePhoneForLink(hoveredQr.order.customerPhone)}`}
+              size={168}
+              level="M"
+              bgColor="#FFFFFF"
+              fgColor="#0F172A"
+            />
+          </div>
+          <div className="mt-2 normal-case text-xs font-extrabold text-[#0F172A] truncate">
+            {hoveredQr.order.customerName}
+          </div>
+          <div className="font-mono text-sm font-black text-[#007562] leading-tight mt-0.5">
+            {hoveredQr.order.customerPhone}
+          </div>
+          <div className="normal-case text-[10px] font-bold text-[#64748B] mt-1">
+            মোবাইলে স্ক্যান করলেই কল নম্বর আসবে
           </div>
         </div>
       )}

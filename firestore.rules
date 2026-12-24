@@ -128,7 +128,8 @@ service cloud.firestore {
           'announcementBottomEnabled', 'announcementBottomText',
           'facebookUrl', 'instagramUrl', 'youtubeUrl', 'tiktokUrl', 'messengerUrl', 'websiteUrl',
           'privacyUrl', 'termsUrl', 'refundPolicyUrl', 'shippingPolicyUrl',
-          'bkashNumber', 'nagadNumber', 'metaPixelId',
+          'bkashNumber', 'nagadNumber', 'metaPixelEnabled', 'metaPixelId',
+          'seoTitle', 'seoKeywords', 'seoDescription',
           'primaryColor', 'gridCols', 'showLiveSupport', 'courierName',
           'freeDeliveryThreshold', 'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
         ])
@@ -162,7 +163,11 @@ service cloud.firestore {
         && data.shippingPolicyUrl is string && data.shippingPolicyUrl.size() <= 300
         && data.bkashNumber is string && data.bkashNumber.size() <= 40
         && data.nagadNumber is string && data.nagadNumber.size() <= 40
+        && isOptionalBool(data, 'metaPixelEnabled')
         && data.metaPixelId is string && data.metaPixelId.size() <= 80
+        && isOptionalString(data, 'seoTitle', 160)
+        && isOptionalString(data, 'seoKeywords', 600)
+        && isOptionalString(data, 'seoDescription', 500)
         && data.primaryColor is string && data.primaryColor.size() <= 30
         && data.gridCols is number && data.gridCols >= 2 && data.gridCols <= 6
         && data.showLiveSupport is bool
@@ -341,7 +346,8 @@ service cloud.firestore {
           'announcementBottomEnabled', 'announcementBottomText',
           'facebookUrl', 'instagramUrl', 'youtubeUrl', 'tiktokUrl', 'messengerUrl', 'websiteUrl',
           'privacyUrl', 'termsUrl', 'refundPolicyUrl', 'shippingPolicyUrl',
-          'bkashNumber', 'nagadNumber', 'metaPixelId',
+          'bkashNumber', 'nagadNumber', 'metaPixelEnabled', 'metaPixelId',
+          'seoTitle', 'seoKeywords', 'seoDescription',
           'primaryColor', 'gridCols', 'showLiveSupport', 'courierName',
           'freeDeliveryThreshold', 'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
         ])

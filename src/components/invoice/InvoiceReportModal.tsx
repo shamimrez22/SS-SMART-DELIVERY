@@ -2,8 +2,9 @@ import { useRef, useState } from 'react';
 import { Download, Loader2, Printer, X } from 'lucide-react';
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
+import { QRCodeSVG } from 'qrcode.react';
 import type { Order, SiteSettings } from '../../types';
-import { formatBDT, formatDateBn } from '../../utils/formatters';
+import { formatBDT, formatDateBn, sanitizePhoneForLink } from '../../utils/formatters';
 import { BrandLogo } from '../common/BrandLogo';
 
 interface InvoiceReportModalProps {
@@ -12,56 +13,15 @@ interface InvoiceReportModalProps {
   onClose: () => void;
 }
 
-// Deterministic crisp SVG QR-style matrix generated from Order ID
+// Real scannable QR code (encodes customer phone tel: link for instant mobile scan)
 function OrderQrMatrix({ value }: { value: string }) {
-  const size = 15;
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i++) {
-    hash ^= value.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const cells: boolean[][] = [];
-  for (let r = 0; r < size; r++) {
-    const row: boolean[] = [];
-    for (let c = 0; c < size; c++) {
-      const inFinder =
-        (r < 4 && c < 4) ||
-        (r < 4 && c >= size - 4) ||
-        (r >= size - 4 && c < 4);
-      if (inFinder) {
-        const lr = r < 4 ? r : r - (size - 4);
-        const lc = c < 4 ? c : c - (size - 4);
-        row.push(
-          lr === 0 ||
-            lr === 3 ||
-            lc === 0 ||
-            lc === 3 ||
-            (lr === 1 && lc === 1) ||
-            (lr === 2 && lc === 2)
-        );
-      } else {
-        hash ^= r * 31 + c * 17 + value.charCodeAt((r + c) % value.length);
-        hash = Math.imul(hash, 16777619);
-        row.push(Math.abs(hash) % 10 > 4);
-      }
-    }
-    cells.push(row);
-  }
-
   return (
-    <svg
-      width={68}
-      height={68}
-      viewBox={`0 0 ${size} ${size}`}
-      className="border border-gray-900 bg-white p-1"
+    <div
+      className="border border-gray-900 bg-white p-1 inline-flex items-center justify-center"
       aria-label={`Order QR ${value}`}
     >
-      {cells.map((row, r) =>
-        row.map((filled, c) =>
-          filled ? <rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#0F172A" /> : null
-        )
-      )}
-    </svg>
+      <QRCodeSVG value={value} size={74} level="M" bgColor="#FFFFFF" fgColor="#0F172A" />
+    </div>
   );
 }
 
@@ -293,7 +253,13 @@ export function InvoiceReportModal({ order, settings, onClose }: InvoiceReportMo
               </p>
             </div>
             <div className="flex flex-col items-end gap-2 shrink-0">
-              <OrderQrMatrix value={order.id} />
+              <OrderQrMatrix
+                value={
+                  sanitizePhoneForLink(order.customerPhone)
+                    ? `tel:${sanitizePhoneForLink(order.customerPhone)}`
+                    : order.id
+                }
+              />
               <div className="text-right">
                 <div className="text-[11px] font-bold text-gray-500">INVOICE NO</div>
                 <div className="font-mono text-sm font-extrabold">{order.id}</div>

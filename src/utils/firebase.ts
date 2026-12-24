@@ -579,7 +579,11 @@ export async function saveSiteSettingsToFirestore(settings: SiteSettings): Promi
     shippingPolicyUrl: clampString(settings.shippingPolicyUrl, 300),
     bkashNumber: clampString(settings.bkashNumber, 40),
     nagadNumber: clampString(settings.nagadNumber, 40),
-    metaPixelId: clampString(settings.metaPixelId, 80),
+    metaPixelEnabled: Boolean(settings.metaPixelEnabled),
+    metaPixelId: clampString(String(settings.metaPixelId || '').replace(/[^\d]/g, ''), 80),
+    seoTitle: clampString(settings.seoTitle, 160),
+    seoKeywords: clampString(settings.seoKeywords, 600),
+    seoDescription: clampString(settings.seoDescription, 500),
     primaryColor: clampString(settings.primaryColor, 30),
     gridCols: Math.max(2, Math.min(6, Math.round(Number(settings.gridCols) || 6))),
     showLiveSupport: settings.showLiveSupport !== false,
@@ -699,9 +703,7 @@ export async function saveCategoryToFirestore(
     const safePromo = sanitizeImageForFirestore(cat.promoBanner);
     if (safePromo) payload.promoBanner = safePromo;
   }
-  if (cat.subcategories?.length) {
-    payload.subcategories = sanitizeStringList(cat.subcategories, 30, 80);
-  }
+  payload.subcategories = sanitizeStringList(cat.subcategories || [], 30, 80);
   try {
     await setDoc(doc(db, 'categories', docId), payload, { merge: false });
     return true;

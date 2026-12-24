@@ -28,6 +28,19 @@ function normalizeSettings(parsed: Partial<SiteSettings>): SiteSettings {
     freeDeliveryThreshold: Number.isFinite(Number(parsed.freeDeliveryThreshold))
       ? Number(parsed.freeDeliveryThreshold)
       : DEFAULT_SITE_SETTINGS.freeDeliveryThreshold,
+    metaPixelEnabled: Boolean(parsed.metaPixelEnabled),
+    seoTitle:
+      typeof parsed.seoTitle === 'string' && parsed.seoTitle.trim()
+        ? parsed.seoTitle
+        : DEFAULT_SITE_SETTINGS.seoTitle,
+    seoKeywords:
+      typeof parsed.seoKeywords === 'string' && parsed.seoKeywords.trim()
+        ? parsed.seoKeywords
+        : DEFAULT_SITE_SETTINGS.seoKeywords,
+    seoDescription:
+      typeof parsed.seoDescription === 'string' && parsed.seoDescription.trim()
+        ? parsed.seoDescription
+        : DEFAULT_SITE_SETTINGS.seoDescription,
   };
 }
 

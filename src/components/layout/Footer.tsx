@@ -16,8 +16,14 @@ import {
   Youtube,
 } from 'lucide-react';
 import type { ActivePage, SiteSettings } from '../../types';
-import { normalizeExternalUrl, sanitizePhoneForLink } from '../../utils/formatters';
+import { trackFbContact } from '../../utils/facebookPixel';
+import {
+  normalizeExternalUrl,
+  sanitizePhoneForLink,
+  sanitizePhoneForWhatsApp,
+} from '../../utils/formatters';
 import { BrandLogo } from '../common/BrandLogo';
+import { WhatsAppIcon } from '../common/WhatsAppButton';
 
 interface FooterProps {
   settings: SiteSettings;
@@ -46,6 +52,7 @@ export function Footer({ settings, onNavigate, onOpenAccount }: FooterProps) {
 
   const safeEmail = (settings.email || '').trim();
   const safePhoneHref = sanitizePhoneForLink(settings.phone || '');
+  const safeWhatsAppHref = sanitizePhoneForWhatsApp(settings.whatsapp || settings.phone || '');
 
   const confidenceItems = [
     {
@@ -114,6 +121,22 @@ export function Footer({ settings, onNavigate, onOpenAccount }: FooterProps) {
                     className="font-mono hover:text-white transition-colors"
                   >
                     {settings.phone}
+                  </a>
+                </div>
+              )}
+              {safeWhatsAppHref && (
+                <div className="pt-1.5">
+                  <a
+                    href={`https://wa.me/${safeWhatsAppHref}?text=${encodeURIComponent(
+                      `Assalamu Alaikum! ${settings.siteName} থেকে যোগাযোগ করছি।`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => trackFbContact('WhatsAppFooter')}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xs bg-[#25D366] hover:bg-[#1EB857] text-white text-[11px] font-extrabold transition-colors normal-case"
+                  >
+                    <WhatsAppIcon className="w-4 h-4 shrink-0" />
+                    <span>WhatsApp-এ মেসেজ করুন</span>
                   </a>
                 </div>
               )}

@@ -11,6 +11,7 @@ import { CartDrawer } from './components/cart/CartDrawer';
 import { CheckoutModal } from './components/cart/CheckoutModal';
 import { AnnouncementNoticeBar } from './components/common/AnnouncementNoticeBar';
 import { PaginationBar } from './components/common/PaginationBar';
+import { FloatingWhatsAppButton } from './components/common/WhatsAppButton';
 import { ContactPage } from './components/contact/ContactPage';
 import { InvoiceReportModal } from './components/invoice/InvoiceReportModal';
 import { LandingPageView } from './components/landing/LandingPageView';
@@ -49,6 +50,12 @@ import { getDiscountedPrice } from './utils/formatters';
 import { getLandingPages, subscribeLandingPages } from './utils/landingPagesManager';
 import { getOrders, subscribeOrders } from './utils/ordersManager';
 import { addProductReview, getProducts, subscribeProducts } from './utils/productsManager';
+import {
+  syncFacebookPixel,
+  trackFbAddToCart,
+  trackFbPageView,
+  trackFbViewContent,
+} from './utils/facebookPixel';
 import { getSiteSettings, subscribeSiteSettings } from './utils/siteSettings';
 import { getSpecialOffers, subscribeSpecialOffers } from './utils/specialOfferManager';
 
@@ -270,13 +277,53 @@ export default function App() {
   }, [products, activeProductId]);
 
   useEffect(() => {
-    document.title = `${settings.siteName} — ${settings.siteNameEn}`;
-  }, [settings.siteName, settings.siteNameEn]);
+    const title = (settings.seoTitle || '').trim() || `${settings.siteName} — ${settings.siteNameEn}`;
+    const desc = (settings.seoDescription || '').trim() || settings.description || '';
+    const keywords = (settings.seoKeywords || '').trim();
+    document.title = title;
+
+    const upsertMeta = (selector: string, attrs: Record<string, string>, content: string) => {
+      if (!content) return;
+      let el = document.querySelector(selector) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        Object.entries(attrs).forEach(([k, v]) => el!.setAttribute(k, v));
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    upsertMeta('meta[name="description"]', { name: 'description' }, desc);
+    upsertMeta('meta[name="keywords"]', { name: 'keywords' }, keywords);
+    upsertMeta('meta[property="og:title"]', { property: 'og:title' }, title);
+    upsertMeta('meta[property="og:description"]', { property: 'og:description' }, desc);
+  }, [
+    settings.seoTitle,
+    settings.seoKeywords,
+    settings.seoDescription,
+    settings.siteName,
+    settings.siteNameEn,
+    settings.description,
+  ]);
 
   useEffect(() => {
     const brandColor = settings.primaryColor || '#F26522';
     document.documentElement.style.setProperty('--color-market-orange', brandColor);
   }, [settings.primaryColor]);
+
+  // Dynamically load/initialize Meta (Facebook) Pixel when activated in Admin Settings
+  useEffect(() => {
+    syncFacebookPixel(Boolean(settings.metaPixelEnabled), settings.metaPixelId);
+  }, [settings.metaPixelEnabled, settings.metaPixelId]);
+
+  const firstPageViewRef = useRef(true);
+  useEffect(() => {
+    if (firstPageViewRef.current) {
+      firstPageViewRef.current = false;
+      return;
+    }
+    trackFbPageView();
+  }, [activePage]);
 
   useEffect(() => {
     try {
@@ -635,6 +682,12 @@ export default function App() {
       setActiveProductId(prod.id);
       setActivePage('product');
       setRecentlyViewedIds((prev) => [prod.id, ...prev.filter((id) => id !== prod.id)].slice(0, 12));
+      trackFbViewContent({
+        id: prod.id,
+        name: prod.name,
+        price: getDiscountedPrice(prod.price, prod.discountPercent),
+        category: prod.category,
+      });
       pushNavHistory({
         page: 'product',
         productSku: prod.sku,
@@ -679,6 +732,12 @@ export default function App() {
           },
         ];
       });
+      trackFbAddToCart({
+        id: product.id,
+        name: product.name,
+        price: finalPrice,
+        quantity,
+      });
       showToast(`ADDED "${product.name}" TO CART`);
     },
     [showToast]
@@ -687,6 +746,12 @@ export default function App() {
   const handleDirectOrder = useCallback((product: Product, quantity = 1, variant?: string) => {
     const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
     const chosenVariant = variant || product.variants?.[0];
+    trackFbAddToCart({
+      id: product.id,
+      name: product.name,
+      price: finalPrice,
+      quantity,
+    });
     setDirectOrderItems([
       {
         productId: product.id,
@@ -1138,6 +1203,11 @@ export default function App() {
       {!isStandaloneLanding && settings.showLiveSupport !== false && (
         <AIChatBot products={products} settings={settings} />
       )}
+
+      <FloatingWhatsAppButton
+        settings={settings}
+        raiseAboveSupport={!isStandaloneLanding && settings.showLiveSupport !== false}
+      />
     </div>
   );
 }

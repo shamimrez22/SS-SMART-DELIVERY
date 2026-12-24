@@ -160,7 +160,11 @@ export interface SiteSettings {
   // Monetization, Verification & Theme options
   bkashNumber?: string;
   nagadNumber?: string;
+  metaPixelEnabled?: boolean;
   metaPixelId?: string;
+  seoTitle?: string;
+  seoKeywords?: string;
+  seoDescription?: string;
   primaryColor?: string;
   gridCols?: StoreGridColumns;
   showLiveSupport?: boolean;

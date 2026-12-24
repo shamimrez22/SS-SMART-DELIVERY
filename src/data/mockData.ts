@@ -57,6 +57,13 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   termsUrl: '',
   refundPolicyUrl: '',
   shippingPolicyUrl: '',
+  metaPixelEnabled: false,
+  metaPixelId: '',
+  seoTitle: 'SS SMART DELIVERY — Best Online Shopping Store in Bangladesh',
+  seoKeywords:
+    'online shopping bd, ss smart delivery, ss smart delivery bangladesh, buy clothes online bd, export quality fashion bd, kids and adult fashion, smart gadgets bd, electronics bangladesh, home decor bd, cash on delivery bangladesh',
+  seoDescription:
+    'Shop premium fashion for all ages, smart gadgets, electronics & home decor at SS SMART DELIVERY. Enjoy export quality, 100% cotton fabrics, color guarantee & Cash on Delivery across Bangladesh!',
 };
 
 export const COUPONS: CouponDefinition[] = [

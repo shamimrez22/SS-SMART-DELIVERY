@@ -171,6 +171,7 @@ export function VendorDashboardModal({
   const [settingsDraft, setSettingsDraft] = useState<SiteSettings>(settings);
   const [categoriesDraft, setCategoriesDraft] = useState<Category[]>(categories);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [subCategoryInputs, setSubCategoryInputs] = useState<Record<string, string>>({});
   const [offersDraft, setOffersDraft] = useState<SpecialOfferSettings>(offers);
 
   // Keep admin panel drafts synced in real time when another browser/device updates Firestore
@@ -1095,6 +1096,59 @@ export function VendorDashboardModal({
       status.cloudSynced || status.serverSynced
         ? `Category "${cleanName}" synced LIVE to all browsers!`
         : `Category "${cleanName}" saved on THIS browser only — connect Live Cloud!`
+    );
+  };
+
+  const handleAddSubcategory = async (catId: string) => {
+    const raw = (subCategoryInputs[catId] || '').trim();
+    if (!raw) {
+      showToast('সাব-ক্যাটাগরির নাম লিখুন।');
+      return;
+    }
+    const items = raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (items.length === 0) return;
+
+    const next = categoriesDraft.map((c) => {
+      if (c.id !== catId) return c;
+      const existing = Array.isArray(c.subcategories) ? c.subcategories : [];
+      const seen = new Set(existing.map((s) => s.toLowerCase()));
+      const merged = [...existing];
+      for (const item of items) {
+        if (merged.length >= 30) break;
+        const key = item.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(item);
+        }
+      }
+      return { ...c, subcategories: merged };
+    });
+
+    setCategoriesDraft(next);
+    setSubCategoryInputs((prev) => ({ ...prev, [catId]: '' }));
+    const status = await saveCategoriesAsync(next, authToken);
+    showToast(
+      status.cloudSynced || status.serverSynced
+        ? 'সাব-ক্যাটাগরি লাইভ আপডেট হয়েছে!'
+        : 'সাব-ক্যাটাগরি সেভ হয়েছে — সব ডিভাইসে সিঙ্ক করতে Live Cloud কানেক্ট করুন!'
+    );
+  };
+
+  const handleRemoveSubcategory = async (catId: string, subIndex: number) => {
+    const next = categoriesDraft.map((c) => {
+      if (c.id !== catId) return c;
+      const existing = Array.isArray(c.subcategories) ? c.subcategories : [];
+      return { ...c, subcategories: existing.filter((_, i) => i !== subIndex) };
+    });
+    setCategoriesDraft(next);
+    const status = await saveCategoriesAsync(next, authToken);
+    showToast(
+      status.cloudSynced || status.serverSynced
+        ? 'সাব-ক্যাটাগরি ডিলিট হয়ে লাইভ আপডেট হয়েছে!'
+        : 'সাব-ক্যাটাগরি ডিলিট হয়েছে (লোকাল)!'
     );
   };
 
@@ -2563,54 +2617,119 @@ export function VendorDashboardModal({
                       NO CATEGORIES YET. ADD A CATEGORY NAME ABOVE.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                      {categoriesDraft.map((cat, idx) => (
-                        <div
-                          key={cat.id}
-                          className="flex items-center gap-2 p-2 border border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#007562] transition-colors"
-                        >
-                          <span className="w-7 h-7 bg-[#0F172A] text-white text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums">
-                            {idx + 1}
-                          </span>
-                          <input
-                            type="text"
-                            value={cat.name}
-                            onChange={(e) =>
-                              setCategoriesDraft((prev) =>
-                                prev.map((c) =>
-                                  c.id === cat.id
-                                    ? {
-                                        ...c,
-                                        name: e.target.value,
-                                        nameEn: e.target.value,
-                                        slug: e.target.value,
-                                      }
-                                    : c
-                                )
-                              )
-                            }
-                            placeholder="CATEGORY NAME"
-                            className="flex-1 min-w-0 h-9 px-2.5 border border-[#94A3B8] bg-white text-xs font-extrabold focus:border-[#007562] focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const next = categoriesDraft.filter((c) => c.id !== cat.id);
-                              setCategoriesDraft(next);
-                              const status = await saveCategoriesAsync(next, authToken);
-                              showToast(
-                                status.cloudSynced || status.serverSynced
-                                  ? 'Category deleted LIVE from all devices!'
-                                  : 'Deleted locally — connect Live Cloud to sync all devices!'
-                              );
-                            }}
-                            aria-label={`Delete ${cat.name}`}
-                            className="w-9 h-9 flex items-center justify-center text-[#DC2626] hover:bg-[#FEE2E2] border border-transparent hover:border-[#FCA5A5] cursor-pointer shrink-0 transition-colors"
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                      {categoriesDraft.map((cat, idx) => {
+                        const subs = Array.isArray(cat.subcategories) ? cat.subcategories : [];
+                        return (
+                          <div
+                            key={cat.id}
+                            className="p-2.5 border border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#007562] transition-colors space-y-2.5 rounded-xs"
                           >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      ))}
+                            {/* Category row */}
+                            <div className="flex items-center gap-2">
+                              <span className="w-7 h-7 bg-[#0F172A] text-white text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums">
+                                {idx + 1}
+                              </span>
+                              <input
+                                type="text"
+                                value={cat.name}
+                                onChange={(e) =>
+                                  setCategoriesDraft((prev) =>
+                                    prev.map((c) =>
+                                      c.id === cat.id
+                                        ? {
+                                            ...c,
+                                            name: e.target.value,
+                                            nameEn: e.target.value,
+                                            slug: e.target.value,
+                                          }
+                                        : c
+                                    )
+                                  )
+                                }
+                                placeholder="CATEGORY NAME"
+                                className="normal-case flex-1 min-w-0 h-9 px-2.5 border border-[#94A3B8] bg-white text-xs font-extrabold focus:border-[#007562] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const next = categoriesDraft.filter((c) => c.id !== cat.id);
+                                  setCategoriesDraft(next);
+                                  const status = await saveCategoriesAsync(next, authToken);
+                                  showToast(
+                                    status.cloudSynced || status.serverSynced
+                                      ? 'Category deleted LIVE from all devices!'
+                                      : 'Deleted locally — connect Live Cloud to sync all devices!'
+                                  );
+                                }}
+                                aria-label={`Delete ${cat.name}`}
+                                className="w-9 h-9 flex items-center justify-center text-[#DC2626] hover:bg-[#FEE2E2] border border-transparent hover:border-[#FCA5A5] cursor-pointer shrink-0 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+
+                            {/* Subcategories under this category */}
+                            <div className="border-t border-[#E2E8F0] pt-2 pl-9 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-extrabold text-[#475569] uppercase tracking-wider">
+                                  Subcategories ({subs.length}/30)
+                                </span>
+                              </div>
+
+                              {subs.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {subs.map((sub, subIdx) => (
+                                    <span
+                                      key={`${cat.id}-sub-${subIdx}-${sub}`}
+                                      className="normal-case inline-flex items-center gap-1 px-2 py-0.5 rounded-xs bg-white border border-[#94A3B8] text-[11px] font-bold text-[#0F172A]"
+                                    >
+                                      <span>{sub}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleRemoveSubcategory(cat.id, subIdx)}
+                                        aria-label={`Remove ${sub}`}
+                                        className="text-[#DC2626] hover:bg-[#FEE2E2] rounded-full p-0.5 cursor-pointer"
+                                      >
+                                        <X className="w-3 h-3" strokeWidth={2.8} />
+                                      </button>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={subCategoryInputs[cat.id] || ''}
+                                  onChange={(e) =>
+                                    setSubCategoryInputs((prev) => ({
+                                      ...prev,
+                                      [cat.id]: e.target.value,
+                                    }))
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      void handleAddSubcategory(cat.id);
+                                    }
+                                  }}
+                                  placeholder="সাব-ক্যাটাগরি (কমা দিয়ে একাধিক)..."
+                                  className="normal-case flex-1 min-w-0 h-8 px-2 border border-[#CBD5E1] bg-white text-[11px] font-semibold focus:border-[#007562] focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => void handleAddSubcategory(cat.id)}
+                                  className="h-8 px-2.5 bg-[#007562] hover:bg-[#005C4D] text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 rounded-xs"
+                                >
+                                  <Plus className="w-3 h-3" strokeWidth={3} />
+                                  <span>ADD</span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </WpMetaBox>
@@ -3218,8 +3337,167 @@ export function VendorDashboardModal({
                       </div>
                     </WpMetaBox>
 
+                    {/* Facebook Pixel Setup Card */}
+                    <div className="bg-white border border-[#DCDCDE] rounded-sm p-4 sm:p-5 space-y-4">
+                      <div className="flex items-start gap-3">
+                        <div className="w-8 h-8 rounded-full bg-[#1877F2] text-white flex items-center justify-center shrink-0 mt-0.5">
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="currentColor"
+                            className="w-5 h-5"
+                            aria-hidden="true"
+                          >
+                            <path d="M13.5 22v-8.2h2.75l.41-3.2H13.5V8.56c0-.93.26-1.56 1.59-1.56h1.7V4.14c-.3-.04-1.3-.14-2.47-.14-2.45 0-4.12 1.5-4.12 4.24v2.36H7.45v3.2h2.75V22h3.3z" />
+                          </svg>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-base font-extrabold text-[#0F172A] normal-case leading-tight">
+                              Facebook Pixel Setup
+                            </h3>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                settingsDraft.metaPixelEnabled
+                                  ? 'bg-[#DCFCE7] text-[#166534]'
+                                  : 'bg-[#F1F5F9] text-[#64748B]'
+                              }`}
+                            >
+                              {settingsDraft.metaPixelEnabled ? 'ACTIVE' : 'OFF'}
+                            </span>
+                          </div>
+                          <p className="text-xs font-medium text-[#64748B] normal-case mt-0.5 leading-relaxed">
+                            Enable dynamic event tracking (ViewContent, AddToCart, Purchase, Contact) for marketing funnels.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="border-t border-[#E2E8F0] pt-4 flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <div className="text-sm font-extrabold text-[#0F172A] normal-case">
+                            Activate Facebook Pixel
+                          </div>
+                          <div className="text-xs font-medium text-[#64748B] normal-case mt-0.5">
+                            Fires conversion events dynamically on user actions.
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={Boolean(settingsDraft.metaPixelEnabled)}
+                          aria-label="Activate Facebook Pixel"
+                          onClick={() =>
+                            setSettingsDraft((s) => ({
+                              ...s,
+                              metaPixelEnabled: !s.metaPixelEnabled,
+                            }))
+                          }
+                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                            settingsDraft.metaPixelEnabled ? 'bg-[#1877F2]' : 'bg-[#CBD5E1]'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                              settingsDraft.metaPixelEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      <div className="pt-1 text-xs">
+                        <label className="block font-bold text-[#1D2327] normal-case mb-1">
+                          Facebook Pixel ID
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={settingsDraft.metaPixelId || ''}
+                          onChange={(e) =>
+                            setSettingsDraft((s) => ({
+                              ...s,
+                              metaPixelId: e.target.value.replace(/[^\d]/g, ''),
+                            }))
+                          }
+                          placeholder="123456789012345"
+                          className="normal-case w-full sm:max-w-sm h-9 px-3 border border-[#8C8F94] rounded-xs bg-white font-mono text-sm focus:border-[#1877F2] focus:outline-none"
+                        />
+                        <p className="mt-1.5 text-[11px] font-medium text-[#64748B] normal-case">
+                          Auto-fires: PageView · ViewContent · AddToCart · Purchase · Contact
+                          {settingsDraft.metaPixelEnabled && !settingsDraft.metaPixelId?.trim() && (
+                            <span className="ml-2 text-[#B45309] font-bold">
+                              (Pixel ID দিয়ে Save Settings Live ক্লিক করুন)
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* E-Commerce SEO & Meta Data Card */}
+                    <div className="bg-white border border-[#DCDCDE] rounded-sm p-4 sm:p-5 space-y-4">
+                      <div className="border-b border-[#E2E8F0] pb-3">
+                        <h3 className="text-base font-extrabold text-[#0F172A] normal-case leading-tight">
+                          E-Commerce SEO &amp; Meta Data
+                        </h3>
+                        <p className="text-xs font-medium text-[#64748B] normal-case mt-0.5 leading-relaxed">
+                          Define dynamic SEO tags for your store to rank better on Google and social media.
+                        </p>
+                      </div>
+
+                      <div className="space-y-4 text-xs">
+                        <div>
+                          <label className="block font-extrabold text-[#1D2327] mb-1.5">
+                            STORE META TITLE *
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={160}
+                            value={settingsDraft.seoTitle || ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, seoTitle: e.target.value }))
+                            }
+                            placeholder="Best Online Shopping Store in Bangladesh"
+                            className="normal-case w-full h-10 px-3 border border-[#CBD5E1] rounded-sm bg-white text-sm font-medium text-[#0F172A] focus:border-[#007562] focus:outline-none"
+                          />
+                          <p className="mt-1 text-[11px] font-medium text-[#64748B] normal-case">
+                            This title overrides the default site name in the browser tab and search engines.
+                          </p>
+                        </div>
+
+                        <div>
+                          <label className="block font-extrabold text-[#1D2327] mb-1.5">
+                            META KEYWORDS
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={600}
+                            value={settingsDraft.seoKeywords || ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, seoKeywords: e.target.value }))
+                            }
+                            placeholder="online shopping bd, ss smart delivery, buy clothes online bd..."
+                            className="normal-case w-full h-10 px-3 border border-[#CBD5E1] rounded-sm bg-white text-sm font-medium text-[#0F172A] focus:border-[#007562] focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block font-extrabold text-[#1D2327] mb-1.5">
+                            META DESCRIPTION
+                          </label>
+                          <textarea
+                            rows={3}
+                            maxLength={500}
+                            value={settingsDraft.seoDescription || ''}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({ ...s, seoDescription: e.target.value }))
+                            }
+                            placeholder="Shop premium fashion for all ages, smart gadgets, electronics & home decor..."
+                            className="normal-case w-full px-3 py-2.5 border border-[#CBD5E1] rounded-sm bg-white text-sm font-medium text-[#0F172A] leading-relaxed focus:border-[#007562] focus:outline-none resize-y"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
                     <WpMetaBox title="PAYMENTS, COURIER & TRACKING">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-xs">
                         <div>
                           <label className="block font-bold text-[#1D2327] mb-1">BKASH MERCHANT NO.</label>
                           <input
@@ -3248,16 +3526,6 @@ export function VendorDashboardModal({
                             onChange={(e) => setSettingsDraft((s) => ({ ...s, courierName: e.target.value }))}
                             placeholder="STEADFAST / PATHAO / REDX"
                             className="w-full h-9 px-3 border border-[#8C8F94] bg-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-bold text-[#1D2327] mb-1">META PIXEL ID</label>
-                          <input
-                            type="text"
-                            value={settingsDraft.metaPixelId || ''}
-                            onChange={(e) => setSettingsDraft((s) => ({ ...s, metaPixelId: e.target.value }))}
-                            placeholder="123456789012345"
-                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white font-mono"
                           />
                         </div>
                       </div>

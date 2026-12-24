@@ -11,13 +11,11 @@ import type {
 } from '../../types';
 import {
   ADMIN_FIREBASE_EMAIL,
-  getCurrentFirebaseUser,
   isVerifiedFirebaseAdmin,
   sendAdminPasswordReset,
   signInAdminWithEmailPassword,
   signInAdminWithGoogle,
   signOutAdminFromFirebase,
-  subscribeFirebaseAuth,
 } from '../../utils/firebase';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import { VendorDashboardModal } from './VendorDashboardModal';
@@ -61,6 +59,7 @@ export function VendorHub({
   const [resetting, setResetting] = useState(false);
   const tokenRef = useRef<string | null>(null);
   const pendingSignOutRef = useRef<Promise<void> | null>(null);
+  const hasOpenedRef = useRef(false);
   tokenRef.current = authToken;
 
   const clearAndRevokeSession = () => {
@@ -87,20 +86,15 @@ export function VendorHub({
     pendingSignOutRef.current = p;
   };
 
-  // Auto-restore verified Admin Gmail session so owner doesn't have to re-login every time
+  // Every time the Admin Panel opens or closes (including mobile Back), force a fresh sign-in
   useEffect(() => {
-    const syncVerifiedAdmin = (user: ReturnType<typeof getCurrentFirebaseUser>) => {
-      if (isVerifiedFirebaseAdmin(user)) {
-        setFirebaseAdminSession(true);
-        setAdminUsername(user?.email || ADMIN_FIREBASE_EMAIL);
-      } else {
-        setFirebaseAdminSession(false);
-      }
-    };
-    syncVerifiedAdmin(getCurrentFirebaseUser());
-    const unsub = subscribeFirebaseAuth(syncVerifiedAdmin);
-    return unsub;
-  }, []);
+    if (open) {
+      hasOpenedRef.current = true;
+      clearAndRevokeSession();
+    } else if (hasOpenedRef.current) {
+      clearAndRevokeSession();
+    }
+  }, [open]);
 
   if (!open) return null;
 
@@ -109,9 +103,7 @@ export function VendorHub({
   };
 
   const handleClose = () => {
-    setErrorMsg('');
-    setInfoMsg('');
-    setPasswordInput('');
+    clearAndRevokeSession();
     onClose();
   };
 
