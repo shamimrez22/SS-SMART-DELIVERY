@@ -68,9 +68,9 @@ function hydrateCoupons(): void {
     }
   });
 
-  subscribeLiveCouponsFromFirestore((remote) => {
+  subscribeLiveCouponsFromFirestore((remote, serverConfirmed) => {
     lastCloudCoupons = remote;
-    if (remote.length > 0 || cloudCouponsSyncedFlag) {
+    if (remote.length > 0 || cloudCouponsSyncedFlag || serverConfirmed) {
       cloudCouponsAuthoritative = true;
       persistAndEmit(remote);
     }
