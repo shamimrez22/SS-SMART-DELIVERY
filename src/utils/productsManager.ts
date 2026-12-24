@@ -125,12 +125,12 @@ export function hydrateProductsFromDB(): void {
     });
 
     // Real-time catalog sync from Firestore across ALL browsers & devices
-    subscribeLiveProductsFromFirestore((remoteProducts, hasDocs) => {
+    subscribeLiveProductsFromFirestore((remoteProducts, hasDocs, serverConfirmed) => {
       const sorted = [...remoteProducts].sort(
         (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
       );
       lastCloudProducts = sorted;
-      if (hasDocs || cloudProductsSyncedFlag) {
+      if (hasDocs || cloudProductsSyncedFlag || serverConfirmed) {
         cloudProductsAuthoritative = true;
         persistAndEmit(sorted);
       }
