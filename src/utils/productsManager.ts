@@ -189,7 +189,7 @@ export async function upsertProductOnServer(
     return { ok: cloudOk, cloudSynced: cloudOk };
   }
   try {
-    const res = await fetch('/api/admin/products/upsert', {
+    await fetch('/api/admin/products/upsert', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -219,7 +219,7 @@ export async function deleteProductOnServer(
     return { ok: cloudOk && metaOk, cloudSynced: cloudOk && metaOk };
   }
   try {
-    const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
+    await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
       method: 'DELETE',
       headers: {
         Authorization: `Bearer ${authToken}`,
