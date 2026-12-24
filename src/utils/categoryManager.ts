@@ -132,9 +132,7 @@ export async function saveCategoriesAsync(
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
   const prev = getCategories();
   const nextIds = new Set(categories.map((c) => c.id || c.slug));
-  persistAndEmit(categories);
-
-  const [serverSynced, savedList, , metaSynced] = await Promise.all([
+  const [serverSynced, savedList, deletedList, metaSynced] = await Promise.all([
     pushCategoriesToServer(categories, authToken),
     Promise.all(
       categories.map((cat, idx) => saveCategoryToFirestore(cat, idx).catch(() => false))
@@ -148,13 +146,15 @@ export async function saveCategoriesAsync(
   ]);
 
   const allSaved = savedList.length === 0 || savedList.every(Boolean);
-  const cloudSynced = Boolean(metaSynced && allSaved);
+  const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
+  const cloudSynced = Boolean(metaSynced && allSaved && allDeleted);
   if (cloudSynced) {
     cloudCategoriesAuthoritative = true;
     cloudCategoriesSyncedFlag = true;
+    persistAndEmit(categories);
   }
 
-  return { cloudSynced, serverSynced };
+  return { cloudSynced, serverSynced: Boolean(serverSynced && cloudSynced) };
 }
 
 export function saveCategories(categories: Category[], authToken?: string | null): Category[] {
