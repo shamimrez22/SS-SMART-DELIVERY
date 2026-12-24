@@ -296,7 +296,7 @@ service cloud.firestore {
     // 4. Collection Rules
     match /products/{productId} {
       allow get: if isValidId(productId);
-      allow list: if resource.data.id != '';
+      allow list: if true;
       allow create: if isValidId(productId) && isValidProduct(incoming()) && incoming().id == productId && isAdmin();
       allow update: if isValidId(productId) && isValidProduct(incoming())
         && incoming().id == existing().id
@@ -314,7 +314,7 @@ service cloud.firestore {
 
     match /landingPages/{landingPageId} {
       allow get: if isValidId(landingPageId);
-      allow list: if resource.data.id != '';
+      allow list: if true;
       allow create: if isValidId(landingPageId) && isValidLandingPage(incoming()) && incoming().id == landingPageId && isAdmin();
       allow update: if isValidId(landingPageId) && isValidLandingPage(incoming())
         && incoming().id == existing().id
@@ -351,7 +351,7 @@ service cloud.firestore {
 
     match /categories/{categoryId} {
       allow get: if isValidId(categoryId);
-      allow list: if resource.data.id != '';
+      allow list: if true;
       allow create: if isValidId(categoryId) && isValidCategory(incoming()) && incoming().id == categoryId && isAdmin();
       allow update: if isValidId(categoryId) && isValidCategory(incoming())
         && incoming().id == existing().id
@@ -365,7 +365,7 @@ service cloud.firestore {
 
     match /coupons/{couponId} {
       allow get: if isValidId(couponId);
-      allow list: if resource.data.id != '';
+      allow list: if true;
       allow create: if isValidId(couponId) && isValidCoupon(incoming()) && incoming().id == couponId && isAdmin();
       allow update: if isValidId(couponId) && isValidCoupon(incoming())
         && incoming().id == existing().id
@@ -378,7 +378,7 @@ service cloud.firestore {
 
     match /heroSlides/{slideId} {
       allow get: if isValidId(slideId);
-      allow list: if resource.data.id != '';
+      allow list: if true;
       allow create: if isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == slideId && isAdmin();
       allow update: if isValidId(slideId) && isValidHeroSlide(incoming())
         && incoming().id == existing().id
