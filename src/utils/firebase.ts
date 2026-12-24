@@ -668,11 +668,12 @@ export async function deleteCategoryFromFirestore(categoryId: string): Promise<b
 }
 
 export function subscribeLiveCategoriesFromFirestore(
-  onUpdate: (categories: Category[]) => void
+  onUpdate: (categories: Category[], serverConfirmed: boolean) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'categories'), where('id', '!=', ''), limit(100));
+  const q = query(collection(db, 'categories'), limit(100));
   return onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snap) => {
       const list = snap.docs
         .map((d) => {
@@ -695,10 +696,10 @@ export function subscribeLiveCategoriesFromFirestore(
         })
         .sort((a, b) => a.sortOrder - b.sortOrder)
         .map((x) => x.cat);
-      onUpdate(list);
+      onUpdate(list, !snap.metadata.fromCache);
     },
     (error) => {
-      console.warn('Firestore categories live listener skipped:', error.message);
+      console.error('Firestore categories live listener failed:', error.code, error.message);
     }
   );
 }
@@ -737,11 +738,12 @@ export async function deleteCouponFromFirestore(code: string): Promise<boolean> 
 }
 
 export function subscribeLiveCouponsFromFirestore(
-  onUpdate: (coupons: CouponDefinition[]) => void
+  onUpdate: (coupons: CouponDefinition[], serverConfirmed: boolean) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'coupons'), where('id', '!=', ''), limit(100));
+  const q = query(collection(db, 'coupons'), limit(100));
   return onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snap) => {
       const list: CouponDefinition[] = snap.docs.map((d) => {
         const data = d.data() as Record<string, unknown>;
@@ -754,10 +756,10 @@ export function subscribeLiveCouponsFromFirestore(
           active: data.active !== false,
         };
       });
-      onUpdate(list);
+      onUpdate(list, !snap.metadata.fromCache);
     },
     (error) => {
-      console.warn('Firestore coupons live listener skipped:', error.message);
+      console.error('Firestore coupons live listener failed:', error.code, error.message);
     }
   );
 }
@@ -802,11 +804,12 @@ export async function deleteHeroSlideFromFirestore(slideId: string): Promise<boo
 }
 
 export function subscribeLiveHeroSlidesFromFirestore(
-  onUpdate: (slides: HeroSlide[]) => void
+  onUpdate: (slides: HeroSlide[], serverConfirmed: boolean) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'heroSlides'), where('id', '!=', ''), limit(40));
+  const q = query(collection(db, 'heroSlides'), limit(40));
   return onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snap) => {
       const list = snap.docs
         .map((d) => {
@@ -831,10 +834,10 @@ export function subscribeLiveHeroSlidesFromFirestore(
         })
         .sort((a, b) => a.sortOrder - b.sortOrder)
         .map((x) => x.slide);
-      onUpdate(list);
+      onUpdate(list, !snap.metadata.fromCache);
     },
     (error) => {
-      console.warn('Firestore heroSlides live listener skipped:', error.message);
+      console.error('Firestore heroSlides live listener failed:', error.code, error.message);
     }
   );
 }
@@ -1049,39 +1052,47 @@ export async function loadProductsFromFirestore(): Promise<Product[]> {
 }
 
 export function subscribeLiveProductsFromFirestore(
-  onUpdate: (products: Product[], hasDocs: boolean) => void
+  onUpdate: (products: Product[], hasDocs: boolean, serverConfirmed: boolean) => void
 ): Unsubscribe {
   const path = 'products';
-  const q = query(collection(db, path), where('id', '!=', ''), limit(250));
+  const q = query(collection(db, path), limit(250));
   return onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snap) => {
       onUpdate(
-        snap.docs.map((d) => mapDocToProduct(d.data() as Record<string, unknown>)),
-        !snap.empty
+        snap.docs
+          .map((d) => mapDocToProduct(d.data() as Record<string, unknown>))
+          .filter((product) => Boolean(product.id)),
+        !snap.empty,
+        !snap.metadata.fromCache
       );
     },
     (error) => {
-      console.warn('Firestore products live listener skipped:', error.message);
+      console.error('Firestore products live listener failed:', error.code, error.message);
     }
   );
 }
 
 export function subscribeLiveLandingPagesFromFirestore(
-  onUpdate: (pages: LandingPageConfig[], hasDocs: boolean) => void
+  onUpdate: (pages: LandingPageConfig[], hasDocs: boolean, serverConfirmed: boolean) => void
 ): Unsubscribe {
   const path = 'landingPages';
-  const q = query(collection(db, path), where('id', '!=', ''), limit(100));
+  const q = query(collection(db, path), limit(100));
   return onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snap) => {
       onUpdate(
-        snap.docs.map((d) => mapDocToLandingPage(d.data() as Record<string, unknown>)),
-        !snap.empty
+        snap.docs
+          .map((d) => mapDocToLandingPage(d.data() as Record<string, unknown>))
+          .filter((page) => Boolean(page.id)),
+        !snap.empty,
+        !snap.metadata.fromCache
       );
     },
     (error) => {
-      console.warn('Firestore landingPages live listener skipped:', error.message);
+      console.error('Firestore landingPages live listener failed:', error.code, error.message);
     }
   );
 }
