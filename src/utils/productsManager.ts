@@ -179,14 +179,17 @@ export async function upsertProductOnServer(
   product: Product,
   authToken?: string | null
 ): Promise<{ ok: boolean; cloudSynced: boolean }> {
-  const cloudOk = await saveProductToFirestore(product).catch(() => false);
-  if (cloudOk) {
+  const cloudWriteOk = await saveProductToFirestore(product).catch(() => false);
+  const metaWriteOk = cloudWriteOk
+    ? await saveStoreMetaToFirestore({ productsSynced: true }).catch(() => false)
+    : false;
+  const cloudSynced = cloudWriteOk && metaWriteOk;
+  if (cloudSynced) {
     cloudProductsAuthoritative = true;
     cloudProductsSyncedFlag = true;
-    await saveStoreMetaToFirestore({ productsSynced: true }).catch(() => false);
   }
   if (!authToken || authToken === LOCAL_ADMIN_TOKEN) {
-    return { ok: cloudOk, cloudSynced: cloudOk };
+    return { ok: cloudSynced, cloudSynced };
   }
   try {
     await fetch('/api/admin/products/upsert', {
@@ -197,9 +200,9 @@ export async function upsertProductOnServer(
       },
       body: JSON.stringify({ product }),
     });
-    return { ok: cloudOk, cloudSynced: cloudOk };
+    return { ok: cloudSynced, cloudSynced };
   } catch {
-    return { ok: cloudOk, cloudSynced: cloudOk };
+    return { ok: cloudSynced, cloudSynced };
   }
 }
 
