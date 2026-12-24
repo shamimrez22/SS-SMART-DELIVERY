@@ -10,6 +10,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
+import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
 import type {
   DeliveryArea,
   LandingPageConfig,
@@ -86,7 +87,6 @@ export function LandingPageView({
     () => displayProduct?.variants?.[0] || ''
   );
   const [activeImageIdx, setActiveImageIdx] = useState(0);
-  const [descExpanded, setDescExpanded] = useState(false);
   const [confirmed, setConfirmed] = useState<Order | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -168,7 +168,6 @@ export function LandingPageView({
   useEffect(() => {
     setSelectedVariant(displayProduct?.variants?.[0] || '');
     setActiveImageIdx(0);
-    setDescExpanded(false);
   }, [displayProduct?.id, displayProduct?.variants]);
 
   const galleryImages = useMemo(() => {
@@ -194,13 +193,12 @@ export function LandingPageView({
     displayProduct?.image ||
     '';
 
-  const shortDescription = (
+  const productDescription = (
     displayProduct?.description ||
     displayProduct?.descriptionEn ||
     (!isUsingOverride ? config.subheadline : '') ||
     ''
   ).trim();
-  const isLongDescription = shortDescription.length > 180;
 
   // Related products under the landing page:
   // ALWAYS auto-shows minimum 4 (up to 8) products from the same category without manual picking.
@@ -860,12 +858,12 @@ export function LandingPageView({
               </div>
             </div>
 
-            {/* Compact Product Description & Key Info — Directly Below Order Information */}
+            {/* Full Product Description — Directly Below Order Information */}
             <div className="mt-4 pt-4 border-t border-gray-200">
-              <div className="bg-[#FAFAFA] border border-gray-200 rounded-xs p-3.5 sm:p-4 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="bg-[#FAFAFA] border border-gray-200 rounded-xs p-3.5 sm:p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
                   <h3 className="text-xs sm:text-sm font-black text-[#0B1E40]">
-                    পণ্যের সংক্ষিপ্ত বিবরণ
+                    পণ্যের বিবরণ
                   </h3>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] font-bold text-gray-600">
                     {displayProduct?.sku && (
@@ -879,39 +877,17 @@ export function LandingPageView({
                   </div>
                 </div>
 
-                {shortDescription && (
-                  <div className="space-y-1">
-                    <p
-                      className={`normal-case text-xs sm:text-[13px] font-medium text-gray-700 leading-relaxed whitespace-pre-line ${
-                        descExpanded ? '' : 'line-clamp-3'
-                      }`}
-                    >
-                      {shortDescription}
-                    </p>
-                    {isLongDescription && (
-                      <button
-                        type="button"
-                        onClick={() => setDescExpanded((prev) => !prev)}
-                        className="text-[11px] font-extrabold text-[#008000] hover:text-[#E65100] cursor-pointer"
-                      >
-                        {descExpanded ? 'কম দেখুন ▲' : 'আরও দেখুন ▼'}
-                      </button>
-                    )}
-                  </div>
+                {productDescription ? (
+                  <p className="normal-case text-xs sm:text-[13.5px] font-medium text-[#1E293B] leading-relaxed whitespace-pre-line break-words">
+                    {productDescription}
+                  </p>
+                ) : (
+                  <p className="normal-case text-xs font-medium text-gray-500">
+                    এই পণ্যের বিস্তারিত বিবরণ শীঘ্রই যুক্ত করা হবে।
+                  </p>
                 )}
 
-                {config.highlights.length > 0 && (
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 text-[11.5px] font-bold text-gray-700 pt-0.5">
-                    {config.highlights.map((item, i) => (
-                      <li key={i} className="flex items-start gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#008000] shrink-0 mt-0.5" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                <div className="grid grid-cols-2 gap-2 text-[11px] sm:max-w-md pt-0.5">
+                <div className="grid grid-cols-2 gap-2 text-[11px] sm:max-w-md pt-1">
                   <div className="p-2 rounded-xs bg-[#ECFDF5] border border-[#008000]/25 flex items-center gap-1.5 font-extrabold text-[#065F46]">
                     <Truck className="w-3.5 h-3.5 shrink-0" />
                     <span>সর্বনিম্ন ৬ দিন (আগেও হতে পারে)</span>
@@ -1012,11 +988,13 @@ export function LandingPageView({
 
       {/* Minimal Footer with WhatsApp Support inside Standalone Landing Page */}
       <footer className="w-full pt-5 pb-2 px-4 text-center space-y-2.5">
-        {sanitizePhoneForWhatsApp(settings.whatsapp || settings.phone || '') && (
+        {sanitizePhoneForWhatsApp(
+          settings.whatsapp || settings.phone || DEFAULT_SITE_SETTINGS.whatsapp
+        ) && (
           <div>
             <a
               href={`https://wa.me/${sanitizePhoneForWhatsApp(
-                settings.whatsapp || settings.phone || ''
+                settings.whatsapp || settings.phone || DEFAULT_SITE_SETTINGS.whatsapp
               )}?text=${encodeURIComponent(
                 `Assalamu Alaikum! "${displayProduct?.name || config.headline}" (${formatBDT(
                   total
@@ -1050,10 +1028,12 @@ export function LandingPageView({
             <div className="text-[10px] font-bold text-gray-500">মোট মূল্য</div>
             <div className="text-base font-black text-[#E65100] tabular-nums">{formatBDT(total)}</div>
           </div>
-          {sanitizePhoneForWhatsApp(settings.whatsapp || settings.phone || '') && (
+          {sanitizePhoneForWhatsApp(
+            settings.whatsapp || settings.phone || DEFAULT_SITE_SETTINGS.whatsapp
+          ) && (
             <a
               href={`https://wa.me/${sanitizePhoneForWhatsApp(
-                settings.whatsapp || settings.phone || ''
+                settings.whatsapp || settings.phone || DEFAULT_SITE_SETTINGS.whatsapp
               )}?text=${encodeURIComponent(
                 `Assalamu Alaikum! "${displayProduct?.name || config.headline}" (${formatBDT(
                   total

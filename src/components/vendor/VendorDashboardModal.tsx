@@ -62,6 +62,7 @@ import {
 } from '../../utils/localAuth';
 import {
   applyAuthoritativeOrders,
+  hasAuthoritativeOrdersSnapshot,
   setOrdersCloudAuthoritative,
   syncAdminOrdersFromServer,
 } from '../../utils/ordersManager';
@@ -327,12 +328,23 @@ export function VendorDashboardModal({
     }
   };
 
+  // Track whether fresh server-confirmed orders are loaded so stale cached rows never flash
+  const [ordersSyncReady, setOrdersSyncReady] = useState<boolean>(() =>
+    hasAuthoritativeOrdersSnapshot()
+  );
+
   // Publish local funnels/products to server & pull latest customer orders when admin logs in
   useEffect(() => {
     if (!hasServerToken) return;
-    void syncAdminOrdersFromServer(authToken);
+    let active = true;
+    void syncAdminOrdersFromServer(authToken).finally(() => {
+      if (active) setOrdersSyncReady(true);
+    });
     if (landingPages.length > 0) void pushLandingPagesToServer(landingPages, authToken);
     if (products.length > 0) void pushProductsToServer(products, authToken);
+    return () => {
+      active = false;
+    };
     // Run once per admin login token
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authToken, hasServerToken]);
@@ -396,10 +408,16 @@ export function VendorDashboardModal({
     }
     setOrdersCloudAuthoritative(true);
     const unsub = subscribeAdminOrdersFromFirestore(
-      (remoteOrders) => {
-        applyAuthoritativeOrders(remoteOrders);
+      (remoteOrders, serverConfirmed) => {
+        if (serverConfirmed) {
+          applyAuthoritativeOrders(remoteOrders);
+          setOrdersSyncReady(true);
+        } else if (hasAuthoritativeOrdersSnapshot()) {
+          applyAuthoritativeOrders(remoteOrders);
+        }
       },
       (err) => {
+        setOrdersSyncReady(true);
         showToast(`Orders live sync error: ${formatFirestoreErrorForToast(err.message)}`);
       }
     );
@@ -1714,6 +1732,7 @@ export function VendorDashboardModal({
                   <OrdersManagementView
                     authToken={authToken}
                     firebaseAdminConnected={firebaseAdminConnected}
+                    ordersLoading={!ordersSyncReady && (firebaseAdminConnected || hasServerToken)}
                     orders={orders}
                     products={products}
                     settings={settings}

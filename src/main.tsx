@@ -1,7 +1,14 @@
+import './index.css';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
-import './index.css';
+
+declare global {
+  interface Window {
+    __btAppMounted?: boolean;
+    __btMarkMounted?: () => void;
+    __btShowBootError?: (detail: unknown) => void;
+  }
+}
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -48,8 +55,36 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <AppErrorBoundary>
-    <App />
-  </AppErrorBoundary>
-);
+function reportBootFailure(error: unknown): void {
+  const detail =
+    error instanceof Error
+      ? `${error.name}: ${error.message}`
+      : String(error || 'Failed to load application.');
+  console.error('App boot failed:', error);
+  if (typeof window.__btShowBootError === 'function') {
+    window.__btShowBootError(detail);
+    return;
+  }
+  const rootEl = document.getElementById('root');
+  if (rootEl) {
+    rootEl.textContent = `পেজটি লোড হতে সমস্যা হয়েছে: ${detail}`;
+  }
+}
+
+const rootEl = document.getElementById('root');
+if (!rootEl) {
+  reportBootFailure('Root container #root not found.');
+} else {
+  import('./App.tsx')
+    .then(({ default: App }) => {
+      createRoot(rootEl).render(
+        <AppErrorBoundary>
+          <App />
+        </AppErrorBoundary>
+      );
+      window.__btMarkMounted?.();
+    })
+    .catch((err) => {
+      reportBootFailure(err);
+    });
+}

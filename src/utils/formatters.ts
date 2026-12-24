@@ -70,12 +70,28 @@ export function normalizeExternalUrl(url: string | undefined): string {
   }
 }
 
+function normalizeBanglaDigits(value: string): string {
+  const map: Record<string, string> = {
+    '০': '0',
+    '১': '1',
+    '২': '2',
+    '৩': '3',
+    '৪': '4',
+    '৫': '5',
+    '৬': '6',
+    '৭': '7',
+    '৮': '8',
+    '৯': '9',
+  };
+  return value.replace(/[০-৯]/g, (ch) => map[ch] || ch);
+}
+
 export function sanitizePhoneForLink(phone: string): string {
-  return phone.replace(/[^\d+]/g, '');
+  return normalizeBanglaDigits(phone || '').replace(/[^\d+]/g, '');
 }
 
 export function sanitizePhoneForWhatsApp(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
+  const digits = normalizeBanglaDigits(phone || '').replace(/\D/g, '');
   if (digits.startsWith('880')) return digits;
   if (digits.startsWith('01')) return `88${digits}`;
   return digits;

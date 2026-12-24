@@ -50,6 +50,7 @@ import { SafeImage } from '../common/SafeImage';
 interface OrdersManagementViewProps {
   authToken?: string;
   firebaseAdminConnected?: boolean;
+  ordersLoading?: boolean;
   orders: Order[];
   products: Product[];
   settings: SiteSettings;
@@ -107,6 +108,7 @@ function formatOrderTimestamp(iso: string): string {
 export function OrdersManagementView({
   authToken,
   firebaseAdminConnected = false,
+  ordersLoading = false,
   orders,
   products,
   settings,
@@ -344,10 +346,11 @@ export function OrdersManagementView({
     setSelectedIds([]);
   };
 
-  const copyText = async (value: string, token: string) => {
+  const copyText = async (value: string, token: string, toastLabel?: string) => {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedToken(token);
+      if (toastLabel) onToast?.(toastLabel);
       setTimeout(() => setCopiedToken(null), 1400);
     } catch {
       try {
@@ -361,6 +364,7 @@ export function OrdersManagementView({
         const ok = document.execCommand('copy');
         document.body.removeChild(el);
         setCopiedToken(ok ? token : null);
+        if (ok && toastLabel) onToast?.(toastLabel);
         if (ok) setTimeout(() => setCopiedToken(null), 1400);
       } catch {
         setCopiedToken(null);
@@ -517,7 +521,7 @@ export function OrdersManagementView({
                   <span className="w-2 h-2 rounded-full bg-[#DC2626] animate-ping shrink-0" />
                 )}
                 <span>
-                  {tab.label} ({statusCountMap[tab.key]})
+                  {tab.label} ({ordersLoading ? '…' : statusCountMap[tab.key]})
                 </span>
               </button>
             );
@@ -636,7 +640,16 @@ export function OrdersManagementView({
             </tr>
           </thead>
           <tbody className="divide-y divide-[#CBD5E1]">
-            {visibleOrders.length === 0 ? (
+            {ordersLoading ? (
+              <tr>
+                <td colSpan={7} className="py-12 text-center">
+                  <div className="inline-flex items-center gap-2 text-xs font-extrabold text-[#007562] normal-case">
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>সর্বশেষ লাইভ অর্ডার লোড হচ্ছে...</span>
+                  </div>
+                </td>
+              </tr>
+            ) : visibleOrders.length === 0 ? (
               <tr>
                 <td colSpan={7} className="py-10 text-center text-xs font-bold text-[#475569]">
                   NO ORDERS FOUND MATCHING THIS FILTER.
@@ -699,6 +712,7 @@ export function OrdersManagementView({
                             const overflowCount = rawQty - renderCount;
                             const postId = getItemPostId(item);
                             const rows = Array.from({ length: renderCount }, (_, pieceIdx) => {
+                              const skuCopyToken = `sku-${order.id}-${itemIdx}-${pieceIdx}`;
                               const postCopyToken = `post-${order.id}-${itemIdx}-${pieceIdx}`;
                               return (
                                 <div
@@ -716,16 +730,48 @@ export function OrdersManagementView({
                                     <div className="text-[11.5px] font-extrabold text-[#0F172A] truncate max-w-[260px]">
                                       {item.name}
                                     </div>
-                                    <div className="text-[10.5px] font-bold text-[#475569] mt-0.5 truncate max-w-[260px]">
-                                      {item.variant ? `${item.variant} · ` : ''}
-                                      <span className="font-mono font-extrabold text-[#007562]">
-                                        {item.sku}
-                                      </span>
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-1 max-w-[260px]">
+                                      {item.variant && (
+                                        <span className="text-[10.5px] font-extrabold text-[#475569]">
+                                          {item.variant}
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void copyText(
+                                            item.sku,
+                                            skuCopyToken,
+                                            `SKU কপি হয়েছে: ${item.sku}`
+                                          )
+                                        }
+                                        title="COPY SKU ID"
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#6EE7B7] text-[#047857] text-[10px] font-mono font-black rounded-xs cursor-pointer transition-colors max-w-[220px]"
+                                      >
+                                        <span className="font-sans font-extrabold text-[#065F46]">
+                                          SKU:
+                                        </span>
+                                        <span className="truncate">{item.sku}</span>
+                                        {copiedToken === skuCopyToken ? (
+                                          <Check
+                                            className="w-3 h-3 text-[#059669] shrink-0"
+                                            strokeWidth={3}
+                                          />
+                                        ) : (
+                                          <Copy className="w-3 h-3 shrink-0" strokeWidth={2.2} />
+                                        )}
+                                      </button>
                                     </div>
                                     {postId && (
                                       <button
                                         type="button"
-                                        onClick={() => copyText(postId, postCopyToken)}
+                                        onClick={() =>
+                                          void copyText(
+                                            postId,
+                                            postCopyToken,
+                                            `POST ID কপি হয়েছে: ${postId}`
+                                          )
+                                        }
                                         title="COPY RESELLING / POST ID"
                                         className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#93C5FD] text-[#1D4ED8] text-[10px] font-mono font-black rounded-xs cursor-pointer transition-colors max-w-[260px]"
                                       >

@@ -15,6 +15,7 @@ import {
   Undo2,
   Youtube,
 } from 'lucide-react';
+import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
 import type { ActivePage, SiteSettings } from '../../types';
 import { trackFbContact } from '../../utils/facebookPixel';
 import {
@@ -52,7 +53,9 @@ export function Footer({ settings, onNavigate, onOpenAccount }: FooterProps) {
 
   const safeEmail = (settings.email || '').trim();
   const safePhoneHref = sanitizePhoneForLink(settings.phone || '');
-  const safeWhatsAppHref = sanitizePhoneForWhatsApp(settings.whatsapp || settings.phone || '');
+  const safeWhatsAppHref = sanitizePhoneForWhatsApp(
+    settings.whatsapp || settings.phone || DEFAULT_SITE_SETTINGS.whatsapp
+  );
 
   const confidenceItems = [
     {

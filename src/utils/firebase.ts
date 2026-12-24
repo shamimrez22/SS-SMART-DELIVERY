@@ -22,6 +22,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  getDocsFromServer,
   getFirestore,
   limit,
   onSnapshot,
@@ -1416,18 +1417,27 @@ export async function loadMyOrdersFromFirestore(): Promise<Order[]> {
   }
 }
 
+export async function fetchAdminOrdersFromFirestore(): Promise<Order[]> {
+  const q = query(collection(db, 'orders'), where('id', '!=', ''), limit(250));
+  const snap = await getDocsFromServer(q).catch(() => getDocs(q));
+  return snap.docs
+    .map((d) => mapDocToOrder(d.data() as Record<string, unknown>))
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+}
+
 export function subscribeAdminOrdersFromFirestore(
-  onUpdate: (orders: Order[]) => void,
+  onUpdate: (orders: Order[], serverConfirmed: boolean) => void,
   onError?: (error: Error) => void
 ): Unsubscribe {
   const q = query(collection(db, 'orders'), where('id', '!=', ''), limit(250));
   return onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snap) => {
       const list = snap.docs
         .map((d) => mapDocToOrder(d.data() as Record<string, unknown>))
         .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
-      onUpdate(list);
+      onUpdate(list, !snap.metadata.fromCache);
     },
     (error) => {
       console.warn('Firestore admin orders listener error:', error.message);

@@ -1,4 +1,3 @@
-import { DEFAULT_ORDERS } from '../data/mockData';
 import type { Order, OrderStatus } from '../types';
 import {
   createOrderInFirestore,
@@ -13,9 +12,21 @@ import { idbGet, idbSet, safeLocalSet } from './scaledStore';
 export const ORDERS_STORAGE_KEY = 'bt-orders-v2';
 export const ORDERS_UPDATED_EVENT = 'bt-orders-updated';
 
+const LEGACY_DEMO_ORDER_IDS = new Set([
+  'BT-2026-1042',
+  'BT-2026-1041',
+  'BT-2026-1039',
+  'BT-2026-1038',
+]);
+
+function isUntouchedDemoOrders(list: Order[]): boolean {
+  return list.length > 0 && list.every((o) => LEGACY_DEMO_ORDER_IDS.has(o.id));
+}
+
 let memoryOrders: Order[] | null = null;
 let hydratedFromIdb = false;
 let ordersCloudAuthoritative = false;
+let authoritativeOrdersLoaded = false;
 const recentLocalOrders = new Map<string, { order: Order; expiresAt: number }>();
 
 function emitOrdersUpdated(orders: Order[]): void {
@@ -49,9 +60,17 @@ function mergePendingLocal(authoritative: Order[]): Order[] {
 
 export function setOrdersCloudAuthoritative(active: boolean): void {
   ordersCloudAuthoritative = active;
+  if (!active) {
+    authoritativeOrdersLoaded = false;
+  }
+}
+
+export function hasAuthoritativeOrdersSnapshot(): boolean {
+  return authoritativeOrdersLoaded;
 }
 
 export function applyAuthoritativeOrders(remoteOrders: Order[]): Order[] {
+  authoritativeOrdersLoaded = true;
   const next = mergePendingLocal(remoteOrders);
   return saveOrders(next);
 }
@@ -60,9 +79,9 @@ export function hydrateOrdersFromDB(): void {
   if (hydratedFromIdb || typeof window === 'undefined') return;
   hydratedFromIdb = true;
   void idbGet<Order[]>(ORDERS_STORAGE_KEY).then((stored) => {
-    if (ordersCloudAuthoritative) return;
-    if (Array.isArray(stored) && stored.length > 0) {
-      if (!memoryOrders || memoryOrders === DEFAULT_ORDERS) {
+    if (ordersCloudAuthoritative || authoritativeOrdersLoaded) return;
+    if (Array.isArray(stored) && stored.length > 0 && !isUntouchedDemoOrders(stored)) {
+      if (!memoryOrders || memoryOrders.length === 0) {
         memoryOrders = sortOrdersNewest(stored);
         emitOrdersUpdated(memoryOrders);
       }
@@ -75,15 +94,19 @@ export function getOrders(): Order[] {
   try {
     const raw = localStorage.getItem(ORDERS_STORAGE_KEY);
     if (!raw) {
-      safeLocalSet(ORDERS_STORAGE_KEY, JSON.stringify(DEFAULT_ORDERS));
-      memoryOrders = DEFAULT_ORDERS;
+      memoryOrders = [];
       return memoryOrders;
     }
     const parsed = JSON.parse(raw);
-    memoryOrders = Array.isArray(parsed) ? (parsed as Order[]) : DEFAULT_ORDERS;
+    if (!Array.isArray(parsed) || isUntouchedDemoOrders(parsed as Order[])) {
+      memoryOrders = [];
+      safeLocalSet(ORDERS_STORAGE_KEY, JSON.stringify([]));
+      return memoryOrders;
+    }
+    memoryOrders = sortOrdersNewest(parsed as Order[]);
     return memoryOrders;
   } catch {
-    memoryOrders = DEFAULT_ORDERS;
+    memoryOrders = [];
     return memoryOrders;
   }
 }

@@ -11,6 +11,7 @@ import type {
 } from '../../types';
 import {
   ADMIN_FIREBASE_EMAIL,
+  fetchAdminOrdersFromFirestore,
   isVerifiedFirebaseAdmin,
   sendAdminPasswordReset,
   signInAdminWithEmailPassword,
@@ -18,6 +19,11 @@ import {
   signOutAdminFromFirebase,
 } from '../../utils/firebase';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
+import {
+  applyAuthoritativeOrders,
+  setOrdersCloudAuthoritative,
+  syncAdminOrdersFromServer,
+} from '../../utils/ordersManager';
 import { VendorDashboardModal } from './VendorDashboardModal';
 
 interface VendorHubProps {
@@ -84,6 +90,7 @@ export function VendorHub({
         if (pendingSignOutRef.current === p) pendingSignOutRef.current = null;
       });
     pendingSignOutRef.current = p;
+    setOrdersCloudAuthoritative(false);
   };
 
   // Every time the Admin Panel opens or closes (including mobile Back), force a fresh sign-in
@@ -126,11 +133,22 @@ export function VendorHub({
     }
   };
 
+  const preloadCloudOrders = async () => {
+    setOrdersCloudAuthoritative(true);
+    try {
+      const latestOrders = await fetchAdminOrdersFromFirestore();
+      applyAuthoritativeOrders(latestOrders);
+    } catch {
+      // Dashboard live listener will retry automatically and keep loading spinner until confirmed
+    }
+  };
+
   const signInViaFirebaseFallback = async (identifier: string, password: string) => {
     if (pendingSignOutRef.current) {
       await pendingSignOutRef.current;
     }
     const user = await signInAdminWithEmailPassword(identifier, password);
+    await preloadCloudOrders();
     setFirebaseAdminSession(true);
     setAdminUsername(user.email || ADMIN_FIREBASE_EMAIL);
     setEmailInput('');
@@ -152,6 +170,7 @@ export function VendorHub({
           `শুধুমাত্র অনুমোদিত অ্যাডমিন Gmail (${ADMIN_FIREBASE_EMAIL}) দিয়ে প্রবেশ করা যাবে।`
         );
       }
+      await preloadCloudOrders();
       setFirebaseAdminSession(true);
       setAdminUsername(user.email || ADMIN_FIREBASE_EMAIL);
       setEmailInput('');
@@ -199,6 +218,7 @@ export function VendorHub({
         }
         throw new Error('Username অথবা পাসওয়ার্ড সঠিক নয়।');
       }
+      await syncAdminOrdersFromServer(parsed.data.token, true);
       setAuthToken(parsed.data.token);
       setAdminUsername(parsed.data.username || identifier);
       setEmailInput('');

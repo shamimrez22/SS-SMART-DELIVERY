@@ -1,3 +1,4 @@
+import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
 import type { SiteSettings } from '../../types';
 import { trackFbContact } from '../../utils/facebookPixel';
 import { sanitizePhoneForWhatsApp } from '../../utils/formatters';
@@ -24,7 +25,9 @@ export function FloatingWhatsAppButton({
   settings,
   raiseAboveSupport = false,
 }: FloatingWhatsAppButtonProps) {
-  const waNumber = sanitizePhoneForWhatsApp(settings.whatsapp || settings.phone || '');
+  const waNumber = sanitizePhoneForWhatsApp(
+    settings.whatsapp || settings.phone || DEFAULT_SITE_SETTINGS.whatsapp
+  );
   if (!waNumber) return null;
 
   const message = encodeURIComponent(
