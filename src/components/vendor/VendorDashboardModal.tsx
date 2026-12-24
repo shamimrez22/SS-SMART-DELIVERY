@@ -1414,10 +1414,10 @@ export function VendorDashboardModal({
                 disabled={syncingFirebase}
                 title={
                   firebaseAdminConnected
-                    ? `Firebase connected (${firebaseUser?.email}). Click to sync all data now.`
+                    ? `Firebase Admin authenticated (${firebaseUser?.email}). Each global change must still be confirmed by Firestore.`
                     : hasServerSession
-                      ? 'Live Server Sync active across all browsers (no Google needed). Optional: click to also link Firebase Google backup.'
-                      : 'Connect Firebase Google Cloud for permanent cross-browser live sync'
+                      ? 'Server session active. Cross-device publishing still requires a confirmed shared-cloud save.'
+                      : 'Connect the verified Firebase Admin account for shared-cloud publishing'
                 }
                 className={`inline-flex items-center gap-1 h-8 px-2 border rounded-xs text-[10px] font-extrabold cursor-pointer shrink-0 ${
                   liveSyncReady
@@ -1430,7 +1430,7 @@ export function VendorDashboardModal({
                   {syncingFirebase
                     ? 'SYNCING...'
                     : firebaseAdminConnected
-                      ? 'FIREBASE LIVE'
+                      ? 'FIREBASE AUTH'
                       : hasServerSession
                         ? 'LIVE SYNC'
                         : 'CONNECT DB'}
