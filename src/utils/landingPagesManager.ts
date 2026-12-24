@@ -205,7 +205,9 @@ export async function saveLandingPagesAsync(
 
   const allSaved = savedList.length === 0 || savedList.every(Boolean);
   const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
-  const cloudSynced = Boolean(touched ? metaSynced && allSaved && allDeleted : allSaved);
+  const cloudSynced = touched
+    ? Boolean(metaSynced && allSaved && allDeleted)
+    : cloudLpSyncedFlag;
   if (cloudSynced) {
     cloudLpAuthoritative = true;
     cloudLpSyncedFlag = true;
