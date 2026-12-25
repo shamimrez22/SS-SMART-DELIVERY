@@ -133,10 +133,10 @@ function isSafeImageSrc(raw: unknown): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
   if (
-    trimmed.startsWith('/') ||
+    /^\/(?!\/)/.test(trimmed) ||
     trimmed.startsWith('https://') ||
     trimmed.startsWith('http://') ||
-    trimmed.startsWith('data:image/')
+    /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmed)
   ) {
     return trimmed.slice(0, 2_000_000);
   }
@@ -181,7 +181,13 @@ function sanitizeIncomingOrder(raw: unknown, forcePending = true): StoredOrder |
   const subtotal = Math.max(0, Number.isFinite(Number(o.subtotal)) ? Number(o.subtotal) : computedSubtotal);
   const discountAmount = Math.max(0, Number.isFinite(Number(o.discountAmount)) ? Number(o.discountAmount) : 0);
   const deliveryCharge = Math.max(0, Number.isFinite(Number(o.deliveryCharge)) ? Number(o.deliveryCharge) : 0);
-  const total = Math.max(0, subtotal - discountAmount + deliveryCharge);
+  const rawTotal = Number(o.total);
+  const discountedTotal = Math.max(0, subtotal - discountAmount + deliveryCharge);
+  const preDiscountedTotal = Math.max(0, subtotal + deliveryCharge);
+  const total =
+    Number.isFinite(rawTotal) && Math.abs(rawTotal - preDiscountedTotal) < 0.01
+      ? preDiscountedTotal
+      : discountedTotal;
 
   const area = VALID_AREAS.has(o.deliveryArea as DeliveryArea) ? (o.deliveryArea as DeliveryArea) : 'dhaka';
   const payment = VALID_PAYMENTS.has(o.paymentMethod as PaymentMethod)
@@ -330,7 +336,7 @@ function persistStoreDB(): void {
   persistTimer = setTimeout(() => {
     persistTimer = null;
     void flushStoreDB();
-  }, 150);
+  }, 20);
 }
 
 // Shared server-side Gemini client (never exposed to browser)
@@ -617,8 +623,44 @@ function sanitizeCatalog(raw: unknown): CatalogSummaryItem[] {
   });
 }
 
+function createRateLimiter(maxRequests: number, windowMs: number) {
+  const hits = new Map<string, { count: number; resetAt: number }>();
+  return (req: express.Request, res: express.Response, next: express.NextFunction): void => {
+    const now = Date.now();
+    if (hits.size > 5000) {
+      for (const [key, entry] of hits.entries()) {
+        if (entry.resetAt <= now) hits.delete(key);
+      }
+    }
+    const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const ip = forwarded || req.socket.remoteAddress || 'unknown';
+    const current = hits.get(ip);
+    if (!current || current.resetAt <= now) {
+      hits.set(ip, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+    if (current.count >= maxRequests) {
+      res.status(429).json({ error: 'অনেকবার চেষ্টা করা হয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।' });
+      return;
+    }
+    current.count += 1;
+    next();
+  };
+}
+
 async function createServer(): Promise<void> {
   const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+  const loginLimiter = createRateLimiter(15, 10 * 60 * 1000);
+  const customerAuthLimiter = createRateLimiter(25, 10 * 60 * 1000);
+  const orderSubmitLimiter = createRateLimiter(30, 5 * 60 * 1000);
+  const trackOrderLimiter = createRateLimiter(30, 5 * 60 * 1000);
   const standardJson = express.json({ limit: '2mb' });
   const largeJson = express.json({ limit: '25mb' });
 
@@ -710,7 +752,7 @@ async function createServer(): Promise<void> {
   });
 
   // 2B. Isolated Customer Account Auth (Sign Up, Sign In, Sign Out, Own Profile & Own Orders)
-  app.post('/api/auth/signup', standardJson, (req, res) => {
+  app.post('/api/auth/signup', customerAuthLimiter, standardJson, (req, res) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : '';
     const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 40) : '';
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().slice(0, 160) : '';
@@ -765,7 +807,7 @@ async function createServer(): Promise<void> {
     res.status(201).json({ ok: true, token, user: toPublicCustomer(user) });
   });
 
-  app.post('/api/auth/login', standardJson, (req, res) => {
+  app.post('/api/auth/login', customerAuthLimiter, standardJson, (req, res) => {
     const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!identifier || !password) {
@@ -843,7 +885,7 @@ async function createServer(): Promise<void> {
   });
 
   // 3. Public Order Submission Route (Checkout & Landing Pages from ANY browser/phone)
-  app.post('/api/orders', standardJson, (req, res) => {
+  app.post('/api/orders', orderSubmitLimiter, standardJson, (req, res) => {
     const sanitized = sanitizeIncomingOrder(req.body, true);
     if (!sanitized) {
       res.status(400).json({ error: 'PLEASE PROVIDE VALID NAME, PHONE, ADDRESS AND ITEMS.' });
@@ -868,7 +910,7 @@ async function createServer(): Promise<void> {
   });
 
   // Customer self-tracking route (strict exact ID or full 10-digit phone match)
-  app.post('/api/orders/track', standardJson, (req, res) => {
+  app.post('/api/orders/track', trackOrderLimiter, standardJson, (req, res) => {
     const raw = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
     if (!raw || raw.length < 6) {
       res.json({ orders: [] });
@@ -909,7 +951,7 @@ async function createServer(): Promise<void> {
     });
   });
 
-  app.post('/api/admin/login', standardJson, (req, res) => {
+  app.post('/api/admin/login', loginLimiter, standardJson, (req, res) => {
     const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
     const password =
       typeof req.body?.password === 'string'

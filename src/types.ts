@@ -37,6 +37,7 @@ export interface Product {
   variants?: string[];
   tags?: string[];
   featured?: boolean;
+  directToLanding?: boolean;
   rating: number;
   reviews: ProductReview[];
   vendorId: string;

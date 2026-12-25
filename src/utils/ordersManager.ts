@@ -127,10 +127,12 @@ async function postOrderToServer(order: Order, customerToken?: string | null): P
     if (customerToken) {
       headers.Authorization = `Bearer ${customerToken}`;
     }
+    const body = JSON.stringify(order);
     await fetch('/api/orders', {
       method: 'POST',
       headers,
-      body: JSON.stringify(order),
+      body,
+      keepalive: body.length < 60_000,
     });
   } catch {
     // Offline fallback: order stays persisted locally

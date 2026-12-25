@@ -94,3 +94,8 @@ export function getProductShareUrl(sku: string): string {
   if (typeof window === 'undefined') return `/?product=${encodeURIComponent(sku)}`;
   return `${window.location.origin}/?product=${encodeURIComponent(sku)}`;
 }
+
+export function getProductAutoLandingUrl(sku: string): string {
+  if (typeof window === 'undefined') return `/?product=${encodeURIComponent(sku)}&view=landing`;
+  return `${window.location.origin}/?product=${encodeURIComponent(sku)}&view=landing`;
+}

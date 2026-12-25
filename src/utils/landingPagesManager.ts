@@ -1,4 +1,4 @@
-import type { LandingPageConfig } from '../types';
+import type { LandingPageConfig, Product } from '../types';
 import {
   deleteLandingPageFromFirestore,
   saveLandingPageToFirestore,
@@ -6,6 +6,7 @@ import {
   subscribeLiveLandingPagesFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
+import { getDiscountedPrice } from './formatters';
 import { LOCAL_ADMIN_TOKEN } from './localAuth';
 import { subscribeRealtimeEvent } from './realtimeSync';
 import { idbGet, idbSet, safeLocalSet, slugifyText } from './scaledStore';
@@ -64,6 +65,38 @@ export function ensureUniqueLandingSlug(
   let counter = 2;
   while (used.has(`${base}-${counter}`)) counter += 1;
   return `${base}-${counter}`;
+}
+
+export function buildAutoLandingPageForProduct(product: Product): LandingPageConfig {
+  const offerPrice = getDiscountedPrice(product.price, product.discountPercent);
+  const hasDiscount = Boolean(product.discountPercent && product.discountPercent > 0);
+  return {
+    id: `auto-lp-${product.id}`,
+    slug: slugifyText(product.sku || product.nameEn || product.name || product.id) || product.id,
+    headline: product.name,
+    subheadline: product.description || product.descriptionEn || '',
+    productId: product.id,
+    mainImage: product.image,
+    relatedCategory: product.category,
+    offerPrice,
+    regularPrice: product.price,
+    badgeText: hasDiscount ? `${product.discountPercent}% SPECIAL DISCOUNT` : 'SPECIAL OFFER',
+    highlights: [],
+    ctaText: 'অর্ডার কনফার্ম করুন',
+    active: true,
+    createdAt: product.createdAt,
+  };
+}
+
+export function resolveProductLandingPage(
+  product: Product,
+  pages: LandingPageConfig[]
+): { config: LandingPageConfig; isAuto: boolean } {
+  const existing = pages.find((lp) => lp.productId === product.id && lp.active !== false);
+  if (existing) {
+    return { config: existing, isAuto: false };
+  }
+  return { config: buildAutoLandingPageForProduct(product), isAuto: true };
 }
 
 export function hydrateLandingPagesFromDB(): void {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ShieldCheck, Truck } from 'lucide-react';
 import type { HeroSlide } from '../../types';
 import { resolveBannerGradientCss } from '../../utils/bannerPresets';
@@ -11,31 +11,57 @@ interface HeroSectionProps {
 
 export function HeroSection({ slides, onExplore }: HeroSectionProps) {
   const [current, setCurrent] = useState(0);
+  const [prev, setPrev] = useState<number | null>(null);
+  const [animToggle, setAnimToggle] = useState(false);
   const [paused, setPaused] = useState(false);
+  const clearTimerRef = useRef<number | null>(null);
   const safeSlides = slides.length > 0 ? slides : [];
+
+  const transitionToSlide = useCallback(
+    (nextIdx: number) => {
+      if (safeSlides.length <= 1) return;
+      const normalized = ((nextIdx % safeSlides.length) + safeSlides.length) % safeSlides.length;
+      if (normalized === current) return;
+      if (clearTimerRef.current) window.clearTimeout(clearTimerRef.current);
+      setPrev(current);
+      setCurrent(normalized);
+      setAnimToggle((flag) => !flag);
+      clearTimerRef.current = window.setTimeout(() => {
+        setPrev(null);
+      }, 720);
+    },
+    [current, safeSlides.length]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (clearTimerRef.current) window.clearTimeout(clearTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (safeSlides.length <= 1 || paused) return;
-    const timer = setInterval(() => {
-      setCurrent((prev) => (prev + 1) % safeSlides.length);
+    const timer = window.setInterval(() => {
+      transitionToSlide(current + 1);
     }, 4500);
-    return () => clearInterval(timer);
-  }, [safeSlides.length, paused]);
+    return () => window.clearInterval(timer);
+  }, [safeSlides.length, paused, current, transitionToSlide]);
 
   useEffect(() => {
     if (current >= safeSlides.length && safeSlides.length > 0) {
       setCurrent(0);
+      setPrev(null);
     }
   }, [safeSlides.length, current]);
 
   if (safeSlides.length === 0) return null;
 
   const goPrev = () => {
-    setCurrent((prev) => (prev - 1 + safeSlides.length) % safeSlides.length);
+    transitionToSlide(current - 1);
   };
 
   const goNext = () => {
-    setCurrent((prev) => (prev + 1) % safeSlides.length);
+    transitionToSlide(current + 1);
   };
 
   return (
@@ -45,14 +71,23 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
       >
-        {/* Horizontal sliding carousel track — sleek compact height, full edge-to-edge width */}
-        <div
-          className="flex transition-transform duration-700 ease-in-out will-change-transform w-full h-[120px] sm:h-[240px] md:h-[300px] lg:h-[375px] xl:h-[405px]"
-          style={{
-            transform: `translateX(-${current * 100}%)`,
-          }}
-        >
+        {/* Seamless Left-to-Right Sliding Carousel — every slide always glides from LEFT to RIGHT */}
+        <div className="relative w-full overflow-hidden h-[120px] sm:h-[240px] md:h-[300px] lg:h-[375px] xl:h-[405px]">
           {safeSlides.map((slide, idx) => {
+            const isCurrent = idx === current;
+            const isPrev = idx === prev;
+            const isAnimating = prev !== null;
+            let slideClass = 'opacity-0 pointer-events-none z-0 -translate-x-full';
+            if (isCurrent) {
+              slideClass = isAnimating
+                ? `opacity-100 z-20 will-change-transform ${animToggle ? 'ss-hero-in-a' : 'ss-hero-in-b'}`
+                : 'opacity-100 z-20 translate-x-0';
+            } else if (isPrev) {
+              slideClass = `opacity-100 z-10 pointer-events-none will-change-transform ${
+                animToggle ? 'ss-hero-out-a' : 'ss-hero-out-b'
+              }`;
+            }
+
             if (slide.fullBanner) {
               return (
                 <button
@@ -60,7 +95,9 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                   type="button"
                   onClick={() => onExplore(slide.ctaCategory)}
                   aria-label={slide.title || `Banner slide ${idx + 1}`}
-                  className="relative w-full h-full shrink-0 bg-[#0B1E40] overflow-hidden cursor-pointer block focus:outline-none"
+                  aria-hidden={!isCurrent}
+                  tabIndex={isCurrent ? 0 : -1}
+                  className={`absolute inset-0 w-full h-full bg-[#0B1E40] overflow-hidden cursor-pointer block focus:outline-none ${slideClass}`}
                 >
                   <SafeImage
                     src={slide.image}
@@ -76,8 +113,9 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
             return (
               <div
                 key={slide.id}
+                aria-hidden={!isCurrent}
                 style={{ background: bannerBg }}
-                className="relative w-full h-full shrink-0 flex items-center overflow-hidden"
+                className={`absolute inset-0 w-full h-full flex items-center overflow-hidden ${slideClass}`}
               >
                 {/* Decorative warm sunburst glow */}
                 <div
@@ -119,6 +157,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                     <div className="pt-0.5 sm:pt-1">
                       <button
                         type="button"
+                        tabIndex={isCurrent ? 0 : -1}
                         onClick={() => onExplore(slide.ctaCategory)}
                         className="inline-flex items-center gap-1 sm:gap-2 px-2.5 sm:px-5 lg:px-6 py-1 sm:py-1.5 lg:py-2 rounded-full bg-gradient-to-b from-[#FF5500] to-[#C81D25] text-white font-extrabold max-sm:text-[7.5px] sm:text-xs lg:text-sm border sm:border-2 border-[#FFD700] shadow-md lg:shadow-lg hover:scale-[1.03] active:scale-[0.99] transition-transform cursor-pointer leading-none"
                       >
@@ -162,7 +201,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
               type="button"
               onClick={goPrev}
               aria-label="Previous slide"
-              className="absolute left-1 sm:left-2.5 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-9 sm:h-9 rounded-full bg-black/35 hover:bg-black/60 text-white border border-white/40 flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+              className="absolute left-1 sm:left-2.5 top-1/2 -translate-y-1/2 z-30 w-6 h-6 sm:w-9 sm:h-9 rounded-full bg-black/35 hover:bg-black/60 text-white border border-white/40 flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
             >
               <ChevronLeft className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
             </button>
@@ -170,14 +209,14 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
               type="button"
               onClick={goNext}
               aria-label="Next slide"
-              className="absolute right-1 sm:right-2.5 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-9 sm:h-9 rounded-full bg-black/35 hover:bg-black/60 text-white border border-white/40 flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+              className="absolute right-1 sm:right-2.5 top-1/2 -translate-y-1/2 z-30 w-6 h-6 sm:w-9 sm:h-9 rounded-full bg-black/35 hover:bg-black/60 text-white border border-white/40 flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
             >
               <ChevronRight className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
             </button>
 
             {/* Bottom Center Pagination Dots */}
             <div
-              className="absolute bottom-1 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 sm:gap-2"
+              className="absolute bottom-1 sm:bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 sm:gap-2"
               role="tablist"
               aria-label="Banner slides"
             >
@@ -188,7 +227,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                   role="tab"
                   aria-selected={idx === current}
                   aria-label={`Slide ${idx + 1}`}
-                  onClick={() => setCurrent(idx)}
+                  onClick={() => transitionToSlide(idx)}
                   className={`h-1.5 sm:h-2.5 rounded-full transition-all border border-white/80 cursor-pointer ${
                     idx === current
                       ? 'w-4 sm:w-7 bg-[#F26522] shadow'

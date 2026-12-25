@@ -47,7 +47,12 @@ import { extractLocalCustomerUserId, isLocalCustomerToken } from './utils/localA
 import { getCategories, subscribeCategories } from './utils/categoryManager';
 import { getCoupons, subscribeCoupons } from './utils/couponsManager';
 import { getDiscountedPrice } from './utils/formatters';
-import { getLandingPages, subscribeLandingPages } from './utils/landingPagesManager';
+import {
+  buildAutoLandingPageForProduct,
+  getLandingPages,
+  resolveProductLandingPage,
+  subscribeLandingPages,
+} from './utils/landingPagesManager';
 import { getOrders, subscribeOrders } from './utils/ordersManager';
 import { addProductReview, getProducts, subscribeProducts } from './utils/productsManager';
 import {
@@ -77,17 +82,44 @@ export default function App() {
   const [activePage, setActivePage] = useState<ActivePage>(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('lp')) return 'landing';
-    if (params.get('product')) return 'product';
+    const prodSku = params.get('product');
+    if (prodSku) {
+      if (params.get('view') === 'landing') return 'landing';
+      const hit = getProducts().find((p) => p.sku.toLowerCase() === prodSku.toLowerCase());
+      if (hit?.directToLanding) return 'landing';
+      return 'product';
+    }
     return 'home';
   });
   const [activeLandingId, setActiveLandingId] = useState<string | null>(() => {
-    const lpSlug = new URLSearchParams(window.location.search).get('lp');
+    const params = new URLSearchParams(window.location.search);
+    const lpSlug = params.get('lp');
     const pages = getLandingPages();
     if (lpSlug) {
       const hit = pages.find((lp) => lp.slug.toLowerCase() === lpSlug.toLowerCase());
       if (hit) return hit.id;
     }
+    const prodSku = params.get('product');
+    if (prodSku) {
+      const hit = getProducts().find((p) => p.sku.toLowerCase() === prodSku.toLowerCase());
+      if (hit && (params.get('view') === 'landing' || hit.directToLanding)) {
+        const resolved = resolveProductLandingPage(hit, pages);
+        return resolved.isAuto ? null : resolved.config.id;
+      }
+    }
     return pages[0]?.id || null;
+  });
+  const [autoLandingProductId, setAutoLandingProductId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const prodSku = params.get('product');
+    if (prodSku) {
+      const hit = getProducts().find((p) => p.sku.toLowerCase() === prodSku.toLowerCase());
+      if (hit && (params.get('view') === 'landing' || hit.directToLanding)) {
+        const resolved = resolveProductLandingPage(hit, getLandingPages());
+        return resolved.isAuto ? hit.id : null;
+      }
+    }
+    return null;
   });
   const [homePage, setHomePage] = useState(1);
   const [shopCategory, setShopCategory] = useState<string>('all');
@@ -266,15 +298,30 @@ export default function App() {
   }, [landingPages]);
 
   useEffect(() => {
-    const prodSku = new URLSearchParams(window.location.search).get('product');
-    if (prodSku && products.length > 0 && !activeProductId) {
+    const params = new URLSearchParams(window.location.search);
+    const prodSku = params.get('product');
+    const wantsLanding = params.get('view') === 'landing';
+    if (prodSku && products.length > 0) {
       const hit = products.find((p) => p.sku.toLowerCase() === prodSku.toLowerCase());
       if (hit) {
-        setActiveProductId(hit.id);
-        setActivePage('product');
+        if (wantsLanding || hit.directToLanding) {
+          const resolved = resolveProductLandingPage(hit, landingPages);
+          if (resolved.isAuto) {
+            setAutoLandingProductId(hit.id);
+          } else {
+            setAutoLandingProductId(null);
+            setActiveLandingId(resolved.config.id);
+          }
+          setActiveProductId(hit.id);
+          setActivePage('landing');
+        } else if (!activeProductId) {
+          setAutoLandingProductId(null);
+          setActiveProductId(hit.id);
+          setActivePage('product');
+        }
       }
     }
-  }, [products, activeProductId]);
+  }, [products, landingPages, activeProductId]);
 
   useEffect(() => {
     const title = (settings.seoTitle || '').trim() || `${settings.siteName} — ${settings.siteNameEn}`;
@@ -376,8 +423,15 @@ export default function App() {
         const url = new URL(window.location.href);
         url.searchParams.delete('lp');
         url.searchParams.delete('product');
-        if (page === 'landing' && lpSlug) url.searchParams.set('lp', lpSlug);
-        if (page === 'product' && productSku) url.searchParams.set('product', productSku);
+        url.searchParams.delete('view');
+        if (page === 'landing' && lpSlug) {
+          url.searchParams.set('lp', lpSlug);
+        } else if (page === 'landing' && productSku) {
+          url.searchParams.set('product', productSku);
+          url.searchParams.set('view', 'landing');
+        } else if (page === 'product' && productSku) {
+          url.searchParams.set('product', productSku);
+        }
         return url.toString();
       } catch {
         return window.location.href;
@@ -486,12 +540,20 @@ export default function App() {
               lpSlug,
               lpId: activeLandingId,
             }
-          : {
-              ...homeState,
-              page: 'product',
-              productSku: prodSku,
-              productId: activeProductId,
-            };
+          : activePage === 'landing'
+            ? {
+                ...homeState,
+                page: 'landing',
+                productSku: prodSku,
+                productId: activeProductId || autoLandingProductId,
+                lpId: activeLandingId,
+              }
+            : {
+                ...homeState,
+                page: 'product',
+                productSku: prodSku,
+                productId: activeProductId,
+              };
         window.history.pushState(
           targetState,
           '',
@@ -578,8 +640,27 @@ export default function App() {
                   (lp) => lp.slug.toLowerCase() === state.lpSlug!.toLowerCase()
                 )
               : null;
-          if (hit) setActiveLandingId(hit.id);
+          if (hit) {
+            setAutoLandingProductId(null);
+            setActiveLandingId(hit.id);
+          } else if (state.productId || state.productSku) {
+            const pHit = state.productId
+              ? productsRef.current.find((p) => p.id === state.productId)
+              : productsRef.current.find(
+                  (p) => p.sku.toLowerCase() === state.productSku!.toLowerCase()
+                );
+            if (pHit) {
+              const resolved = resolveProductLandingPage(pHit, landingPagesRef.current);
+              if (resolved.isAuto) {
+                setAutoLandingProductId(pHit.id);
+              } else {
+                setAutoLandingProductId(null);
+                setActiveLandingId(resolved.config.id);
+              }
+            }
+          }
         } else if (nextPage === 'product') {
+          setAutoLandingProductId(null);
           const hit = state.productId
             ? productsRef.current.find((p) => p.id === state.productId)
             : state.productSku
@@ -588,10 +669,13 @@ export default function App() {
                 )
               : null;
           if (hit) setActiveProductId(hit.id);
-        } else if (nextPage === 'shop') {
-          setShopCategory(state.category || 'all');
-          setHeaderSearch(state.search || '');
-          setSubmittedSearch(state.search || '');
+        } else {
+          setAutoLandingProductId(null);
+          if (nextPage === 'shop') {
+            setShopCategory(state.category || 'all');
+            setHeaderSearch(state.search || '');
+            setSubmittedSearch(state.search || '');
+          }
         }
         setActivePage(nextPage);
         window.scrollTo({ top: 0, behavior: 'auto' });
@@ -602,7 +686,9 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const lpSlug = params.get('lp');
       const prodSku = params.get('product');
+      const wantsLanding = params.get('view') === 'landing';
       if (lpSlug) {
+        setAutoLandingProductId(null);
         const hit = landingPagesRef.current.find(
           (lp) => lp.slug.toLowerCase() === lpSlug.toLowerCase()
         );
@@ -612,9 +698,27 @@ export default function App() {
         const hit = productsRef.current.find(
           (p) => p.sku.toLowerCase() === prodSku.toLowerCase()
         );
-        if (hit) setActiveProductId(hit.id);
-        setActivePage('product');
+        if (hit) {
+          setActiveProductId(hit.id);
+          if (wantsLanding || hit.directToLanding) {
+            const resolved = resolveProductLandingPage(hit, landingPagesRef.current);
+            if (resolved.isAuto) {
+              setAutoLandingProductId(hit.id);
+            } else {
+              setAutoLandingProductId(null);
+              setActiveLandingId(resolved.config.id);
+            }
+            setActivePage('landing');
+          } else {
+            setAutoLandingProductId(null);
+            setActivePage('product');
+          }
+        } else {
+          setAutoLandingProductId(null);
+          setActivePage(wantsLanding ? 'landing' : 'product');
+        }
       } else {
+        setAutoLandingProductId(null);
         setActivePage('home');
       }
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -635,37 +739,41 @@ export default function App() {
           nextSearch = '';
         }
       }
+      setAutoLandingProductId(null);
       setActivePage(page);
       pushNavHistory({
         page,
         category: page === 'shop' ? category : 'all',
         search: page === 'shop' ? nextSearch : '',
       });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
     },
     [pushNavHistory, submittedSearch]
   );
 
   const handleHeaderSearchSubmit = (q: string) => {
     const clean = q.trim();
+    setAutoLandingProductId(null);
     setSubmittedSearch(clean);
     setShopCategory('all');
     setActivePage('shop');
     pushNavHistory({ page: 'shop', category: 'all', search: clean });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleSelectSubcategory = (categorySlug: string, subcategoryName: string) => {
+    setAutoLandingProductId(null);
     setShopCategory(categorySlug);
     setHeaderSearch(subcategoryName);
     setSubmittedSearch(subcategoryName);
     setActivePage('shop');
     pushNavHistory({ page: 'shop', category: categorySlug, search: subcategoryName });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handlePreviewLandingPage = (pageId: string) => {
     const target = landingPages.find((lp) => lp.id === pageId);
+    setAutoLandingProductId(null);
     setActiveLandingId(pageId);
     setAdminOpen(false);
     setActivePage('landing');
@@ -674,14 +782,33 @@ export default function App() {
       lpSlug: target?.slug || null,
       lpId: pageId,
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleOpenProduct = useCallback(
     (prod: Product) => {
       setActiveProductId(prod.id);
-      setActivePage('product');
       setRecentlyViewedIds((prev) => [prod.id, ...prev.filter((id) => id !== prod.id)].slice(0, 12));
+      if (prod.directToLanding) {
+        const resolved = resolveProductLandingPage(prod, landingPagesRef.current);
+        if (resolved.isAuto) {
+          setAutoLandingProductId(prod.id);
+        } else {
+          setAutoLandingProductId(null);
+          setActiveLandingId(resolved.config.id);
+        }
+        setActivePage('landing');
+        pushNavHistory({
+          page: 'landing',
+          productSku: prod.sku,
+          productId: prod.id,
+          lpId: resolved.isAuto ? null : resolved.config.id,
+        });
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        return;
+      }
+      setAutoLandingProductId(null);
+      setActivePage('product');
       trackFbViewContent({
         id: prod.id,
         name: prod.name,
@@ -693,7 +820,7 @@ export default function App() {
         productSku: prod.sku,
         productId: prod.id,
       });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
     },
     [pushNavHistory]
   );
@@ -743,33 +870,55 @@ export default function App() {
     [showToast]
   );
 
-  const handleDirectOrder = useCallback((product: Product, quantity = 1, variant?: string) => {
-    const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
-    const chosenVariant = variant || product.variants?.[0];
-    trackFbAddToCart({
-      id: product.id,
-      name: product.name,
-      price: finalPrice,
-      quantity,
-    });
-    setDirectOrderItems([
-      {
-        productId: product.id,
-        sku: product.sku,
+  const handleDirectOrder = useCallback(
+    (product: Product, quantity = 1, variant?: string) => {
+      if (product.directToLanding && activePage !== 'product') {
+        const resolved = resolveProductLandingPage(product, landingPagesRef.current);
+        setActiveProductId(product.id);
+        if (resolved.isAuto) {
+          setAutoLandingProductId(product.id);
+        } else {
+          setAutoLandingProductId(null);
+          setActiveLandingId(resolved.config.id);
+        }
+        setActivePage('landing');
+        pushNavHistory({
+          page: 'landing',
+          productSku: product.sku,
+          productId: product.id,
+          lpId: resolved.isAuto ? null : resolved.config.id,
+        });
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        return;
+      }
+      const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
+      const chosenVariant = variant || product.variants?.[0];
+      trackFbAddToCart({
+        id: product.id,
         name: product.name,
-        nameEn: product.nameEn,
         price: finalPrice,
-        originalPrice: product.price,
-        discountPercent: product.discountPercent,
-        image: product.image,
-        variant: chosenVariant,
         quantity,
-        dhakaDeliveryCharge: product.dhakaDeliveryCharge,
-        outsideDeliveryCharge: product.outsideDeliveryCharge,
-      },
-    ]);
-    setCheckoutOpen(true);
-  }, []);
+      });
+      setDirectOrderItems([
+        {
+          productId: product.id,
+          sku: product.sku,
+          name: product.name,
+          nameEn: product.nameEn,
+          price: finalPrice,
+          originalPrice: product.price,
+          discountPercent: product.discountPercent,
+          image: product.image,
+          variant: chosenVariant,
+          quantity,
+          dhakaDeliveryCharge: product.dhakaDeliveryCharge,
+          outsideDeliveryCharge: product.outsideDeliveryCharge,
+        },
+      ]);
+      setCheckoutOpen(true);
+    },
+    [activePage, pushNavHistory]
+  );
 
   const handleUpdateCartQty = (productId: string, variant: string | undefined, qty: number) => {
     if (qty <= 0) {
@@ -857,15 +1006,28 @@ export default function App() {
   const handleHomePageChange = (page: number) => {
     setHomePage(page);
     const el = document.getElementById('home-catalog-top');
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    else window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (el) el.scrollIntoView({ behavior: 'auto', block: 'start' });
+    else window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const activeLanding =
-    landingPages.find((lp) => lp.id === activeLandingId) ||
-    landingPages.find((lp) => lp.active !== false) ||
-    landingPages[0] ||
-    null;
+  const autoLandingProduct = autoLandingProductId
+    ? productMap.get(autoLandingProductId) || null
+    : null;
+  const activeLanding = useMemo(() => {
+    if (autoLandingProduct) {
+      const existing = landingPages.find(
+        (lp) => lp.productId === autoLandingProduct.id && lp.active !== false
+      );
+      if (existing) return existing;
+      return buildAutoLandingPageForProduct(autoLandingProduct);
+    }
+    return (
+      landingPages.find((lp) => lp.id === activeLandingId) ||
+      landingPages.find((lp) => lp.active !== false) ||
+      landingPages[0] ||
+      null
+    );
+  }, [autoLandingProduct, landingPages, activeLandingId]);
 
   const activeLandingProduct = activeLanding ? productMap.get(activeLanding.productId) : undefined;
   const activeProduct = activeProductId ? productMap.get(activeProductId) || null : null;

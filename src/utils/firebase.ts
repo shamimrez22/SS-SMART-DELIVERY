@@ -441,6 +441,7 @@ export async function saveProductToFirestore(product: Product): Promise<boolean>
   if (product.variants?.length) payload.variants = sanitizeStringList(product.variants, 24, 80);
   if (product.tags?.length) payload.tags = sanitizeStringList(product.tags, 20, 60);
   if (typeof product.featured === 'boolean') payload.featured = product.featured;
+  if (typeof product.directToLanding === 'boolean') payload.directToLanding = product.directToLanding;
   if (typeof product.rating === 'number') {
     payload.rating = Math.max(0, Math.min(5, product.rating));
   }
@@ -1068,6 +1069,7 @@ function mapDocToProduct(data: Record<string, unknown>): Product {
     variants: Array.isArray(data.variants) ? data.variants.map(String) : undefined,
     tags: Array.isArray(data.tags) ? data.tags.map(String) : undefined,
     featured: Boolean(data.featured),
+    directToLanding: Boolean(data.directToLanding),
     rating: typeof data.rating === 'number' ? data.rating : 5,
     reviews: [],
     vendorId: typeof data.vendorId === 'string' ? data.vendorId : 'v-rupgonj',

@@ -77,7 +77,19 @@
           "type": "string",
           "maxLength": 600000
         },
+        "gallery": {
+          "type": "array"
+        },
+        "variants": {
+          "type": "array"
+        },
+        "tags": {
+          "type": "array"
+        },
         "featured": {
+          "type": "boolean"
+        },
+        "directToLanding": {
           "type": "boolean"
         },
         "rating": {
@@ -137,6 +149,9 @@
           "type": "string",
           "maxLength": 100
         },
+        "relatedProductIds": {
+          "type": "array"
+        },
         "offerPrice": {
           "type": "number"
         },
@@ -146,6 +161,9 @@
         "badgeText": {
           "type": "string",
           "maxLength": 120
+        },
+        "highlights": {
+          "type": "array"
         },
         "ctaText": {
           "type": "string",
@@ -297,6 +315,7 @@
         "subtitle": { "type": "string", "maxLength": 300 },
         "image": { "type": "string", "maxLength": 600000 },
         "promoBanner": { "type": "string", "maxLength": 600000 },
+        "subcategories": { "type": "array" },
         "sortOrder": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -430,6 +449,7 @@
         "deliveryCharge": { "type": "number" },
         "total": { "type": "number" },
         "status": { "type": "string", "enum": ["Pending", "Processing", "Delivered", "Canceled"] },
+        "items": { "type": "array" },
         "note": { "type": "string", "maxLength": 500 },
         "userId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "maxLength": 60 },

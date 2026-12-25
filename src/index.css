@@ -185,6 +185,58 @@
   animation-play-state: paused;
 }
 
+@keyframes ss-slide-in-from-left-a {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+@keyframes ss-slide-in-from-left-b {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+@keyframes ss-slide-out-to-right-a {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes ss-slide-out-to-right-b {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+.ss-hero-in-a {
+  animation: ss-slide-in-from-left-a 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ss-hero-in-b {
+  animation: ss-slide-in-from-left-b 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ss-hero-out-a {
+  animation: ss-slide-out-to-right-a 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ss-hero-out-b {
+  animation: ss-slide-out-to-right-b 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @keyframes ss-order-glow {
   0%, 100% {
     box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7), 0 0 12px rgba(245, 158, 11, 0.38);

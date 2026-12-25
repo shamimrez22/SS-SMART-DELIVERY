@@ -76,7 +76,7 @@ export function ProductDetailPage({
     setQuantity(1);
     setReviewSubmitted(false);
     setReviewsOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }, [product.id, product.image, product.variants]);
 
   const galleryImages = useMemo(() => {

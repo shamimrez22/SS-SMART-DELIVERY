@@ -135,12 +135,19 @@ export function VendorHub({
 
   const preloadCloudOrders = async () => {
     setOrdersCloudAuthoritative(true);
-    try {
-      const latestOrders = await fetchAdminOrdersFromFirestore();
-      applyAuthoritativeOrders(latestOrders);
-    } catch {
-      // Dashboard live listener will retry automatically and keep loading spinner until confirmed
-    }
+    const fetchPromise = fetchAdminOrdersFromFirestore()
+      .then((latestOrders) => {
+        applyAuthoritativeOrders(latestOrders);
+      })
+      .catch(() => {
+        // Dashboard live listener will retry automatically and keep loading spinner until confirmed
+      });
+    await Promise.race([
+      fetchPromise,
+      new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 1200);
+      }),
+    ]);
   };
 
   const signInViaFirebaseFallback = async (identifier: string, password: string) => {

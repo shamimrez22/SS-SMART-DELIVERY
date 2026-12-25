@@ -21,7 +21,7 @@ import type {
 import { trackFbContact, trackFbPurchase, trackFbViewContent } from '../../utils/facebookPixel';
 import { formatBDT, sanitizePhoneForLink, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
-import { getLandingPageUrl } from '../../utils/scaledStore';
+import { getLandingPageUrl, getProductAutoLandingUrl } from '../../utils/scaledStore';
 import { trackLandingEvent } from '../../utils/trackingManager';
 import { BrandLogo } from '../common/BrandLogo';
 import { SafeImage } from '../common/SafeImage';
@@ -302,7 +302,10 @@ export function LandingPageView({
   const deliveryCharge = area === 'dhaka' ? effectiveDhakaCharge : effectiveOutsideCharge;
   const total = subtotal + deliveryCharge;
   const saveAmount = Math.max(0, (effectiveRegularPrice - unitPrice) * qty);
-  const shareUrl = getLandingPageUrl(config.slug);
+  const shareUrl =
+    config.id.startsWith('auto-lp-') && displayProduct?.sku
+      ? getProductAutoLandingUrl(displayProduct.sku)
+      : getLandingPageUrl(config.slug);
 
   const handleCopyShareLink = async () => {
     try {
@@ -315,8 +318,8 @@ export function LandingPageView({
   };
 
   const focusOrderForm = () => {
-    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    setTimeout(() => nameInputRef.current?.focus(), 250);
+    formRef.current?.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+    nameInputRef.current?.focus();
   };
 
   const handleOrderRelatedHere = (rp: Product) => {
@@ -325,8 +328,8 @@ export function LandingPageView({
     setQty(1);
     setActiveImageIdx(0);
     setSelectedVariant(rp.variants?.[0] || '');
-    showcaseRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    setTimeout(() => nameInputRef.current?.focus(), 380);
+    showcaseRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
+    nameInputRef.current?.focus();
   };
 
   const handleResetToMainOffer = () => {

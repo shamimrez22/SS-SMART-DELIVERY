@@ -72,7 +72,11 @@ import {
   upsertProductOnServer,
 } from '../../utils/productsManager';
 import { subscribeRealtimeEvent } from '../../utils/realtimeSync';
-import { getLandingPageUrl, slugifyText } from '../../utils/scaledStore';
+import {
+  getLandingPageUrl,
+  getProductAutoLandingUrl,
+  slugifyText,
+} from '../../utils/scaledStore';
 import {
   ADMIN_FIREBASE_EMAIL,
   checkSiteSettingsDocExists,
@@ -729,10 +733,18 @@ export function VendorDashboardModal({
     descriptionEn: '',
     careInstructions: '',
     image: '',
+    directToLanding: false,
   });
   const [aiDescLoading, setAiDescLoading] = useState(false);
   const [aiDescError, setAiDescError] = useState('');
   const [enableCustomDelivery, setEnableCustomDelivery] = useState(false);
+  const [copiedProdId, setCopiedProdId] = useState<string | null>(null);
+  const [copiedFormLp, setCopiedFormLp] = useState(false);
+  const [lastSavedAutoLp, setLastSavedAutoLp] = useState<{
+    name: string;
+    sku: string;
+    url: string;
+  } | null>(null);
   const [extraColors, setExtraColors] = useState<
     { id: string; colorLabel: string; image: string }[]
   >([]);
@@ -764,6 +776,7 @@ export function VendorDashboardModal({
       descriptionEn: '',
       careInstructions: '',
       image: '',
+      directToLanding: false,
     });
     setEnableCustomDelivery(false);
     setExtraColors([]);
@@ -801,6 +814,7 @@ export function VendorDashboardModal({
       descriptionEn: p.descriptionEn || '',
       careInstructions: p.careInstructions || '',
       image: p.image,
+      directToLanding: Boolean(p.directToLanding),
     });
     setAiDescError('');
   };
@@ -981,6 +995,7 @@ export function VendorDashboardModal({
           careInstructions: prodDraft.careInstructions.trim() || undefined,
           image: finalImage,
           gallery: [finalImage],
+          directToLanding: Boolean(prodDraft.directToLanding),
         };
         return updatedProduct;
       });
@@ -1034,6 +1049,7 @@ export function VendorDashboardModal({
         image: entry.image,
         gallery: [entry.image],
         featured: true,
+        directToLanding: Boolean(prodDraft.directToLanding),
         rating: 5,
         reviews: [],
         vendorId: 'v-rupgonj',
@@ -1064,6 +1080,11 @@ export function VendorDashboardModal({
     e.preventDefault();
     const res = persistProductFromDraft();
     if (!res) return;
+    setLastSavedAutoLp({
+      name: res.saved.name,
+      sku: res.saved.sku,
+      url: getProductAutoLandingUrl(res.saved.sku),
+    });
     resetProdForm();
   };
 
@@ -2299,6 +2320,118 @@ export function VendorDashboardModal({
                       </div>
                     </div>
 
+                    {/* Auto-Generated Landing Page Link + Direct-to-Landing Option */}
+                    <div
+                      className={`border-2 p-3.5 sm:p-4 space-y-3 transition-colors ${
+                        prodDraft.directToLanding
+                          ? 'bg-[#ECFDF5] border-[#007562]'
+                          : 'bg-[#F8FAFC] border-[#CBD5E1]'
+                      }`}
+                    >
+                      {/* Instant Auto Landing Link (No need to save in Landing Pages tab!) */}
+                      <div className="bg-white border border-[#007562]/40 p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-[11px] font-black text-[#007562] tracking-wide">
+                            AUTO LANDING PAGE LINK (সেভ করার সাথে সাথেই রেডি)
+                          </div>
+                          <div className="text-[11px] font-mono font-bold text-[#0F172A] break-all normal-case">
+                            {prodDraft.sku.trim()
+                              ? getProductAutoLandingUrl(prodDraft.sku.trim())
+                              : 'SKU লিখলে বা প্রোডাক্ট সেভ করলে অটো ল্যান্ডিং লিংক তৈরি হবে'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!prodDraft.sku.trim()}
+                          onClick={async () => {
+                            if (!prodDraft.sku.trim()) return;
+                            try {
+                              await navigator.clipboard.writeText(
+                                getProductAutoLandingUrl(prodDraft.sku.trim())
+                              );
+                              setCopiedFormLp(true);
+                              showToast('Auto Landing Page Link copied!');
+                              setTimeout(() => setCopiedFormLp(false), 1600);
+                            } catch {
+                              showToast('Could not copy link.');
+                            }
+                          }}
+                          className={`h-8 px-3 shrink-0 text-[10.5px] font-black inline-flex items-center justify-center gap-1.5 border ${
+                            prodDraft.sku.trim()
+                              ? 'bg-[#007562] hover:bg-[#005C4D] text-white border-[#007562] cursor-pointer'
+                              : 'bg-gray-100 text-gray-400 border-gray-300 cursor-not-allowed'
+                          }`}
+                        >
+                          {copiedFormLp ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          <span>{copiedFormLp ? 'COPIED!' : 'COPY LANDING'}</span>
+                        </button>
+                      </div>
+
+                      <label className="flex items-start gap-3 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(prodDraft.directToLanding)}
+                          onChange={(e) =>
+                            setProdDraft((p) => ({
+                              ...p,
+                              directToLanding: e.target.checked,
+                            }))
+                          }
+                          className="mt-0.5 w-5 h-5 accent-[#007562] shrink-0 cursor-pointer"
+                        />
+                        <div className="space-y-1 min-w-0">
+                          <div className="text-xs sm:text-[13px] font-black text-[#0F172A] leading-snug">
+                            ডাইরেক্ট ল্যান্ডিং পেজ মোড (ওয়েবসাইটে ক্লিক করলেও ল্যান্ডিং পেজ খুলবে)
+                          </div>
+                          <p className="text-[11px] font-semibold text-[#334155] leading-relaxed normal-case">
+                            উপরের <strong className="text-[#007562]">AUTO LANDING PAGE LINK</strong> কপি
+                            করে Facebook বা যেকোনো জায়গায় দিলে Landing Pages ট্যাবে সেভ না করলেও
+                            সরাসরি এই প্রোডাক্টের ল্যান্ডিং পেজ খুলবে এবং Back করলে ওয়েবসাইটে ফিরে
+                            আসবে। আর এই টিক দিলে ওয়েবসাইটের Order Now / সাধারণ প্রোডাক্ট লিংকেও
+                            সরাসরি ল্যান্ডিং পেজ খুলবে।
+                          </p>
+                        </div>
+                      </label>
+
+                      {lastSavedAutoLp && (
+                        <div className="bg-[#DCFCE7] border border-[#16A34A] p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="text-[11px] font-black text-[#166534]">
+                              সেভ হয়েছে: {lastSavedAutoLp.name} (SKU: {lastSavedAutoLp.sku})
+                            </div>
+                            <div className="text-[10.5px] font-mono font-bold text-[#14532D] break-all normal-case">
+                              {lastSavedAutoLp.url}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(lastSavedAutoLp.url);
+                                  showToast('Auto Landing Link copied — paste in Facebook!');
+                                } catch {
+                                  showToast('Could not copy link.');
+                                }
+                              }}
+                              className="h-8 px-3 bg-[#15803D] hover:bg-[#166534] text-white text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>COPY LANDING</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setLastSavedAutoLp(null)}
+                              className="h-8 w-8 border border-[#16A34A]/50 text-[#166534] hover:bg-white inline-flex items-center justify-center cursor-pointer"
+                              aria-label="Close saved link banner"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
                     {/* Action Bar */}
                     <div className="pt-3 border-t border-[#D6D3CD] flex flex-wrap items-center justify-between gap-3">
                       <span className="text-[11px] font-bold text-[#57534E]">
@@ -2365,7 +2498,14 @@ export function VendorDashboardModal({
                           <SafeImage src={p.image} alt={p.name} className="w-full h-full object-contain" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="text-[13px] font-extrabold text-[#0F172A] truncate">{p.name}</div>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="text-[13px] font-extrabold text-[#0F172A] truncate">{p.name}</div>
+                            {p.directToLanding && (
+                              <span className="shrink-0 px-1.5 py-0.5 bg-[#007562] text-white text-[9px] font-black tracking-wide rounded-[2px]">
+                                DIRECT LANDING
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[10.5px] font-bold text-[#475569] font-mono">
                             SKU: {p.sku}
                             {p.postId ? ` · POST ID: ${p.postId}` : ''} · {p.category}
@@ -2409,11 +2549,33 @@ export function VendorDashboardModal({
                             +
                           </button>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(getProductAutoLandingUrl(p.sku));
+                                setCopiedProdId(p.id);
+                                showToast('Auto Landing Page Link copied — ready for Facebook!');
+                                setTimeout(() => setCopiedProdId(null), 1600);
+                              } catch {
+                                showToast('Could not copy link.');
+                              }
+                            }}
+                            title="COPY AUTO LANDING PAGE LINK (NO NEED TO SAVE IN LANDING PAGES TAB)"
+                            className="px-2 py-1 border border-[#EA580C] bg-[#FFF7ED] text-[#C2410C] hover:bg-[#EA580C] hover:text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {copiedProdId === p.id ? (
+                              <Check className="w-3 h-3" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            <span>{copiedProdId === p.id ? 'COPIED' : 'COPY LANDING'}</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleAutoCreateLandingPageFromProduct(p, false)}
-                            title="AUTO CREATE LANDING PAGE FROM THIS PRODUCT"
+                            title="SAVE AS CUSTOM AD CAMPAIGN IN LANDING PAGES TAB"
                             className="px-2 py-1 border border-[#007562] bg-[#E8FAF0] text-[#005C4D] hover:bg-[#007562] hover:text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Link2 className="w-3 h-3" />

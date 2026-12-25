@@ -55,6 +55,47 @@ service cloud.firestore {
       );
     }
 
+    function isSafeImage(val, maxLen) {
+      return val is string && val.size() <= maxLen && (
+        val == '' ||
+        val.matches('^https?://.*') ||
+        val.matches('^/[^/].*') ||
+        val.matches('^data:image/(jpeg|jpg|png|webp|gif);base64,.*')
+      );
+    }
+
+    function isSafeOptionalImage(data, field, maxLen) {
+      return !(field in data) || isSafeImage(data[field], maxLen);
+    }
+
+    function isSafeUrl(val, maxLen) {
+      return val is string && val.size() <= maxLen && (
+        val == '' ||
+        val.matches('^https?://.*') ||
+        val.matches('^/[^/].*') ||
+        val.matches('^[a-zA-Z0-9][a-zA-Z0-9.-]*\\.[a-zA-Z]{2,}(/.*)?$')
+      );
+    }
+
+    function isSafeHexColor(val, maxLen) {
+      return val is string && val.size() <= maxLen && (
+        val == '' || val.matches('^#[0-9a-fA-F]{3,8}$')
+      );
+    }
+
+    function isValidOrderItem(item) {
+      return item is map
+        && item.keys().hasAll(['productId', 'sku', 'name', 'price', 'quantity'])
+        && item.keys().hasOnly(['productId', 'sku', 'name', 'variant', 'price', 'quantity', 'image'])
+        && item.productId is string && item.productId.size() >= 1 && item.productId.size() <= 128
+        && item.sku is string && item.sku.size() >= 1 && item.sku.size() <= 80
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 240
+        && isOptionalString(item, 'variant', 80)
+        && item.price is number && item.price >= 0 && item.price <= 100000000
+        && item.quantity is number && item.quantity >= 1 && item.quantity <= 999
+        && isSafeOptionalImage(item, 'image', 450000);
+    }
+
     // 3. Entity Validation Blueprints
     function isValidProduct(data) {
       return data.keys().hasAll(['id', 'sku', 'name', 'category', 'price', 'stock', 'image', 'updatedAt'])
@@ -63,7 +104,7 @@ service cloud.firestore {
           'dhakaDeliveryCharge', 'outsideDeliveryCharge',
           'stock', 'unit', 'material', 'origin', 'description', 'descriptionEn',
           'careInstructions', 'image', 'gallery', 'variants', 'tags',
-          'featured', 'rating', 'vendorId', 'createdAt', 'updatedAt'
+          'featured', 'directToLanding', 'rating', 'vendorId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 80
@@ -82,11 +123,12 @@ service cloud.firestore {
         && isOptionalString(data, 'description', 4000)
         && isOptionalString(data, 'descriptionEn', 4000)
         && isOptionalString(data, 'careInstructions', 1000)
-        && data.image is string && data.image.size() <= 600000
+        && isSafeImage(data.image, 600000)
         && isOptionalStringList(data, 'gallery', 8)
         && isOptionalStringList(data, 'variants', 24)
         && isOptionalStringList(data, 'tags', 20)
         && isOptionalBool(data, 'featured')
+        && isOptionalBool(data, 'directToLanding')
         && isOptionalNumber(data, 'rating', 0, 5)
         && isOptionalString(data, 'vendorId', 80)
         && isOptionalString(data, 'createdAt', 60)
@@ -105,7 +147,7 @@ service cloud.firestore {
         && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 260
         && isOptionalString(data, 'subheadline', 600)
         && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
-        && isOptionalString(data, 'mainImage', 600000)
+        && isSafeOptionalImage(data, 'mainImage', 600000)
         && isOptionalString(data, 'relatedCategory', 100)
         && isOptionalStringList(data, 'relatedProductIds', 8)
         && data.offerPrice is number && data.offerPrice >= 0 && data.offerPrice <= 100000000
@@ -151,16 +193,16 @@ service cloud.firestore {
         && data.announcementMiddleText is string && data.announcementMiddleText.size() <= 600
         && data.announcementBottomEnabled is bool
         && data.announcementBottomText is string && data.announcementBottomText.size() <= 600
-        && data.facebookUrl is string && data.facebookUrl.size() <= 300
-        && data.instagramUrl is string && data.instagramUrl.size() <= 300
-        && data.youtubeUrl is string && data.youtubeUrl.size() <= 300
-        && data.tiktokUrl is string && data.tiktokUrl.size() <= 300
-        && data.messengerUrl is string && data.messengerUrl.size() <= 300
-        && data.websiteUrl is string && data.websiteUrl.size() <= 300
-        && data.privacyUrl is string && data.privacyUrl.size() <= 300
-        && data.termsUrl is string && data.termsUrl.size() <= 300
-        && data.refundPolicyUrl is string && data.refundPolicyUrl.size() <= 300
-        && data.shippingPolicyUrl is string && data.shippingPolicyUrl.size() <= 300
+        && isSafeUrl(data.facebookUrl, 300)
+        && isSafeUrl(data.instagramUrl, 300)
+        && isSafeUrl(data.youtubeUrl, 300)
+        && isSafeUrl(data.tiktokUrl, 300)
+        && isSafeUrl(data.messengerUrl, 300)
+        && isSafeUrl(data.websiteUrl, 300)
+        && isSafeUrl(data.privacyUrl, 300)
+        && isSafeUrl(data.termsUrl, 300)
+        && isSafeUrl(data.refundPolicyUrl, 300)
+        && isSafeUrl(data.shippingPolicyUrl, 300)
         && data.bkashNumber is string && data.bkashNumber.size() <= 40
         && data.nagadNumber is string && data.nagadNumber.size() <= 40
         && isOptionalBool(data, 'metaPixelEnabled')
@@ -168,7 +210,7 @@ service cloud.firestore {
         && isOptionalString(data, 'seoTitle', 160)
         && isOptionalString(data, 'seoKeywords', 600)
         && isOptionalString(data, 'seoDescription', 500)
-        && data.primaryColor is string && data.primaryColor.size() <= 30
+        && isSafeHexColor(data.primaryColor, 30)
         && data.gridCols is number && data.gridCols >= 2 && data.gridCols <= 6
         && data.showLiveSupport is bool
         && data.courierName is string && data.courierName.size() <= 80
@@ -189,8 +231,8 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
         && isOptionalString(data, 'nameEn', 160)
         && isOptionalString(data, 'subtitle', 300)
-        && isOptionalString(data, 'image', 600000)
-        && isOptionalString(data, 'promoBanner', 600000)
+        && isSafeOptionalImage(data, 'image', 600000)
+        && isSafeOptionalImage(data, 'promoBanner', 600000)
         && isOptionalStringList(data, 'subcategories', 30)
         && isOptionalNumber(data, 'sortOrder', 0, 10000)
         && data.updatedAt == request.time;
@@ -203,7 +245,8 @@ service cloud.firestore {
         && data.code is string && data.code.size() >= 1 && data.code.size() <= 60
         && isOptionalString(data, 'label', 160)
         && data.type in ['percent', 'free_shipping']
-        && data.value is number && data.value >= 0 && data.value <= 10000000
+        && data.value is number && data.value >= 0
+        && ((data.type == 'percent' && data.value <= 100) || (data.type == 'free_shipping' && data.value <= 10000000))
         && data.minOrder is number && data.minOrder >= 0 && data.minOrder <= 10000000
         && isOptionalBool(data, 'active')
         && data.updatedAt == request.time;
@@ -221,7 +264,7 @@ service cloud.firestore {
         && isOptionalString(data, 'subtitle', 600)
         && isOptionalString(data, 'ctaLabel', 80)
         && isOptionalString(data, 'ctaCategory', 120)
-        && isOptionalString(data, 'image', 600000)
+        && isSafeOptionalImage(data, 'image', 600000)
         && isOptionalBool(data, 'fullBanner')
         && isOptionalString(data, 'gradient', 200)
         && isOptionalNumber(data, 'sortOrder', 0, 10000)
@@ -289,12 +332,13 @@ service cloud.firestore {
         && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000000
         && data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 100000
         && data.total is number && data.total >= 0 && data.total <= 100000000
+        && data.total <= data.subtotal + data.deliveryCharge
         && data.status in ['Pending', 'Processing', 'Delivered', 'Canceled']
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 40
-        && data.items[0] is map
+        && isValidOrderItem(data.items[0])
         && isOptionalString(data, 'note', 500)
         && isOptionalString(data, 'userId', 128)
-        && isOptionalString(data, 'createdAt', 60)
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 60
         && data.updatedAt == request.time;
     }
 
@@ -302,8 +346,8 @@ service cloud.firestore {
     match /products/{productId} {
       allow get: if isValidId(productId);
       allow list: if resource.data.id != '';
-      allow create: if isValidId(productId) && isValidProduct(incoming()) && incoming().id == productId && isAdmin();
-      allow update: if isValidId(productId) && isValidProduct(incoming())
+      allow create: if isSignedIn() && isValidId(productId) && isValidProduct(incoming()) && incoming().id == productId && isAdmin();
+      allow update: if isSignedIn() && isValidId(productId) && isValidProduct(incoming())
         && incoming().id == existing().id
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -311,17 +355,17 @@ service cloud.firestore {
           'dhakaDeliveryCharge', 'outsideDeliveryCharge',
           'stock', 'unit', 'material', 'origin', 'description', 'descriptionEn',
           'careInstructions', 'image', 'gallery', 'variants', 'tags',
-          'featured', 'rating', 'vendorId', 'updatedAt'
+          'featured', 'directToLanding', 'rating', 'vendorId', 'updatedAt'
         ])
         && isAdmin();
-      allow delete: if isValidId(productId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(productId) && isAdmin();
     }
 
     match /landingPages/{landingPageId} {
       allow get: if isValidId(landingPageId);
       allow list: if resource.data.id != '';
-      allow create: if isValidId(landingPageId) && isValidLandingPage(incoming()) && incoming().id == landingPageId && isAdmin();
-      allow update: if isValidId(landingPageId) && isValidLandingPage(incoming())
+      allow create: if isSignedIn() && isValidId(landingPageId) && isValidLandingPage(incoming()) && incoming().id == landingPageId && isAdmin();
+      allow update: if isSignedIn() && isValidId(landingPageId) && isValidLandingPage(incoming())
         && incoming().id == existing().id
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -330,14 +374,14 @@ service cloud.firestore {
           'badgeText', 'highlights', 'ctaText', 'active', 'updatedAt'
         ])
         && isAdmin();
-      allow delete: if isValidId(landingPageId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(landingPageId) && isAdmin();
     }
 
     match /siteSettings/{settingId} {
       allow get: if isValidId(settingId) && settingId == 'global';
       allow list: if false;
-      allow create: if isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming()) && isAdmin();
-      allow update: if isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming())
+      allow create: if isSignedIn() && isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming()) && isAdmin();
+      allow update: if isSignedIn() && isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'siteName', 'siteNameEn', 'tagline', 'ownerName', 'phone', 'whatsapp', 'email', 'address',
           'description', 'noticeBarText', 'showNoticeBar', 'announcementBadge',
@@ -358,49 +402,49 @@ service cloud.firestore {
     match /categories/{categoryId} {
       allow get: if isValidId(categoryId);
       allow list: if resource.data.id != '';
-      allow create: if isValidId(categoryId) && isValidCategory(incoming()) && incoming().id == categoryId && isAdmin();
-      allow update: if isValidId(categoryId) && isValidCategory(incoming())
+      allow create: if isSignedIn() && isValidId(categoryId) && isValidCategory(incoming()) && incoming().id == categoryId && isAdmin();
+      allow update: if isSignedIn() && isValidId(categoryId) && isValidCategory(incoming())
         && incoming().id == existing().id
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'slug', 'name', 'nameEn', 'subtitle', 'image', 'promoBanner',
           'subcategories', 'sortOrder', 'updatedAt'
         ])
         && isAdmin();
-      allow delete: if isValidId(categoryId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(categoryId) && isAdmin();
     }
 
     match /coupons/{couponId} {
       allow get: if isValidId(couponId);
       allow list: if resource.data.id != '';
-      allow create: if isValidId(couponId) && isValidCoupon(incoming()) && incoming().id == couponId && isAdmin();
-      allow update: if isValidId(couponId) && isValidCoupon(incoming())
+      allow create: if isSignedIn() && isValidId(couponId) && isValidCoupon(incoming()) && incoming().id == couponId && isAdmin();
+      allow update: if isSignedIn() && isValidId(couponId) && isValidCoupon(incoming())
         && incoming().id == existing().id
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'code', 'label', 'type', 'value', 'minOrder', 'active', 'updatedAt'
         ])
         && isAdmin();
-      allow delete: if isValidId(couponId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(couponId) && isAdmin();
     }
 
     match /heroSlides/{slideId} {
       allow get: if isValidId(slideId);
       allow list: if resource.data.id != '';
-      allow create: if isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == slideId && isAdmin();
-      allow update: if isValidId(slideId) && isValidHeroSlide(incoming())
+      allow create: if isSignedIn() && isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == slideId && isAdmin();
+      allow update: if isSignedIn() && isValidId(slideId) && isValidHeroSlide(incoming())
         && incoming().id == existing().id
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'kicker', 'title', 'subtitle', 'ctaLabel', 'ctaCategory',
           'image', 'fullBanner', 'gradient', 'sortOrder', 'updatedAt'
         ])
         && isAdmin();
-      allow delete: if isValidId(slideId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(slideId) && isAdmin();
     }
 
     match /storeMeta/{metaId} {
       allow get: if isValidId(metaId) && metaId == 'global';
       allow list: if false;
-      allow create: if isValidId(metaId) && metaId == 'global' && isValidStoreMeta(incoming()) && isAdmin();
-      allow update: if isValidId(metaId) && metaId == 'global' && isValidStoreMeta(incoming())
+      allow create: if isSignedIn() && isValidId(metaId) && metaId == 'global' && isValidStoreMeta(incoming()) && isAdmin();
+      allow update: if isSignedIn() && isValidId(metaId) && metaId == 'global' && isValidStoreMeta(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'productsSynced', 'landingPagesSynced', 'categoriesSynced', 'couponsSynced', 'offersSynced',
           'popupEnabled', 'popupTitle', 'popupSubtitle', 'popupCouponCode', 'popupDiscountText',
@@ -411,11 +455,11 @@ service cloud.firestore {
     }
 
     match /customerProfiles/{uid} {
-      allow get: if isValidId(uid) && isSignedIn() && request.auth.uid == uid;
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
       allow list: if false;
-      allow create: if isValidId(uid) && isSignedIn() && request.auth.uid == uid
+      allow create: if isSignedIn() && isValidId(uid) && request.auth.uid == uid
         && isValidCustomerProfile(incoming()) && incoming().uid == uid;
-      allow update: if isValidId(uid) && isSignedIn() && request.auth.uid == uid
+      allow update: if isSignedIn() && isValidId(uid) && request.auth.uid == uid
         && isValidCustomerProfile(incoming())
         && incoming().uid == existing().uid
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
@@ -426,11 +470,14 @@ service cloud.firestore {
     }
 
     match /orders/{orderId} {
-      allow get: if isValidId(orderId) && (
-        isAdmin() ||
-        (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid)
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        ('userId' in existing() && existing().userId == request.auth.uid) ||
+        isAdmin()
       );
-      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isAdmin()
+      );
       allow create: if isValidId(orderId) && isValidOrder(incoming())
         && incoming().id == orderId
         && incoming().status == 'Pending'
@@ -438,7 +485,7 @@ service cloud.firestore {
           (!isSignedIn() && !('userId' in incoming())) ||
           (isSignedIn() && (!('userId' in incoming()) || incoming().userId == request.auth.uid))
         );
-      allow update: if isValidId(orderId) && isAdmin() && isValidOrder(incoming())
+      allow update: if isSignedIn() && isValidId(orderId) && isValidOrder(incoming())
         && incoming().id == existing().id
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && (!('userId' in existing()) || incoming().userId == existing().userId)
@@ -447,8 +494,9 @@ service cloud.firestore {
           'deliveryArea', 'paymentMethod', 'transactionId', 'couponCode',
           'discountAmount', 'subtotal', 'deliveryCharge', 'total', 'status',
           'items', 'note', 'updatedAt'
-        ]);
-      allow delete: if isValidId(orderId) && isAdmin();
+        ])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(orderId) && isAdmin();
     }
 
     match /admins/{adminUid} {
