@@ -97,6 +97,7 @@ export interface Order {
   city: string;
   deliveryArea: DeliveryArea;
   paymentMethod: PaymentMethod;
+  paymentSenderNumber?: string;
   transactionId?: string;
   couponCode?: string;
   discountAmount: number;
@@ -221,3 +222,20 @@ export interface LandingPageConfig {
   active: boolean;
   createdAt: string;
 }
+
+export type PaymentMessageStatus = 'Unread' | 'Verified';
+
+export interface PaymentMessage {
+  id: string;
+  method: 'bkash' | 'nagad';
+  senderNumber: string;
+  transactionId: string;
+  amount?: number;
+  customerName?: string;
+  orderId?: string;
+  note?: string;
+  status: PaymentMessageStatus;
+  createdAt: string;
+  updatedAt?: string;
+}
+

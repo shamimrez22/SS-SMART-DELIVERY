@@ -13,6 +13,7 @@ import { idbGet, idbSet, safeLocalSet } from './scaledStore';
 
 export const PRODUCTS_STORAGE_KEY = 'bt-products-v2';
 export const PRODUCTS_UPDATED_EVENT = 'bt-products-updated';
+export const PRODUCTS_READY_EVENT = 'bt-products-ready';
 
 let memoryCache: Product[] | null = null;
 let hydratedFromIdb = false;
@@ -20,10 +21,69 @@ let hydratedFromServer = false;
 let realtimeAttached = false;
 let cloudProductsAuthoritative = false;
 let cloudProductsSyncedFlag = false;
+let liveProductsResolved = false;
 let lastCloudProducts: Product[] | null = null;
+const preloadedUrls = new Set<string>();
+
+export function preloadImageUrls(urls: (string | undefined | null)[], limitCount = 24): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  const targets: string[] = [];
+  for (let i = 0; i < urls.length && targets.length < limitCount; i += 1) {
+    const raw = (urls[i] || '').trim();
+    if (!raw || preloadedUrls.has(raw)) continue;
+    if (/^(javascript|vbscript):/i.test(raw)) continue;
+    if (/^data:image\/svg/i.test(raw)) continue;
+    preloadedUrls.add(raw);
+    targets.push(raw);
+  }
+  if (targets.length === 0) return Promise.resolve();
+
+  const tasks = targets.map(
+    (src) =>
+      new Promise<void>((resolve) => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+        const done = () => resolve();
+        img.onload = done;
+        img.onerror = done;
+        img.src = src;
+        if (img.complete) resolve();
+      })
+  );
+
+  return Promise.race([
+    Promise.all(tasks).then(() => undefined),
+    new Promise<void>((resolve) => {
+      window.setTimeout(resolve, 1400);
+    }),
+  ]);
+}
+
+function markProductsResolved(): void {
+  if (liveProductsResolved) return;
+  liveProductsResolved = true;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PRODUCTS_READY_EVENT));
+  }
+}
+
+export function hasLiveProductsResolved(): boolean {
+  return liveProductsResolved;
+}
+
+export function applyAuthoritativeProducts(next: Product[]): void {
+  const sorted = [...next].sort(
+    (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+  );
+  cloudProductsAuthoritative = true;
+  markProductsResolved();
+  persistAndEmit(sorted);
+}
 
 function persistAndEmit(next: Product[]): void {
   memoryCache = next;
+  void preloadImageUrls(next.slice(0, 24).map((p) => p.image), 24);
   void idbSet(PRODUCTS_STORAGE_KEY, next);
   if (next.length <= 120) {
     try {
@@ -55,6 +115,18 @@ function readInitialSync(): Product[] {
   }
 }
 
+export function hasPersistedProductCache(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export function hydrateProductsFromDB(): void {
   if (!hydratedFromIdb && typeof window !== 'undefined') {
     hydratedFromIdb = true;
@@ -66,6 +138,7 @@ export function hydrateProductsFromDB(): void {
         !cloudProductsAuthoritative
       ) {
         memoryCache = stored;
+        void preloadImageUrls(stored.slice(0, 24).map((p) => p.image), 24);
         window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: stored }));
       }
     });
@@ -79,6 +152,7 @@ export function hydrateProductsFromDB(): void {
         if (cloudProductsAuthoritative) return;
         if (data && Array.isArray(data.products) && data.products.length > 0) {
           persistAndEmit(data.products);
+          markProductsResolved();
         }
       })
       .catch(() => {
@@ -120,6 +194,7 @@ export function hydrateProductsFromDB(): void {
         if (lastCloudProducts !== null) {
           cloudProductsAuthoritative = true;
           persistAndEmit(lastCloudProducts);
+          markProductsResolved();
         }
       }
     });
@@ -133,6 +208,7 @@ export function hydrateProductsFromDB(): void {
       if (hasDocs || cloudProductsSyncedFlag || serverConfirmed) {
         cloudProductsAuthoritative = true;
         persistAndEmit(sorted);
+        markProductsResolved();
       }
     });
 

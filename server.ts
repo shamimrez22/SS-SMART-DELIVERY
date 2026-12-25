@@ -41,6 +41,7 @@ interface StoredOrder {
   city: string;
   deliveryArea: DeliveryArea;
   paymentMethod: PaymentMethod;
+  paymentSenderNumber?: string;
   transactionId?: string;
   couponCode?: string;
   discountAmount: number;
@@ -210,6 +211,9 @@ function sanitizeIncomingOrder(raw: unknown, forcePending = true): StoredOrder |
     city: String(o.city || (area === 'dhaka' ? 'DHAKA' : 'BANGLADESH')).trim().slice(0, 80),
     deliveryArea: area,
     paymentMethod: payment,
+    paymentSenderNumber: o.paymentSenderNumber
+      ? String(o.paymentSenderNumber).trim().slice(0, 40)
+      : undefined,
     transactionId: o.transactionId ? String(o.transactionId).trim().slice(0, 80) : undefined,
     couponCode: o.couponCode ? String(o.couponCode).trim().slice(0, 40) : undefined,
     discountAmount,

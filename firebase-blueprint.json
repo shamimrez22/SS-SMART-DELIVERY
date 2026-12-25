@@ -442,6 +442,7 @@
         "city": { "type": "string", "minLength": 1, "maxLength": 80 },
         "deliveryArea": { "type": "string", "enum": ["dhaka", "outside"] },
         "paymentMethod": { "type": "string", "enum": ["cod", "bkash", "nagad", "card"] },
+        "paymentSenderNumber": { "type": "string", "maxLength": 40 },
         "transactionId": { "type": "string", "maxLength": 80 },
         "couponCode": { "type": "string", "maxLength": 40 },
         "discountAmount": { "type": "number" },
@@ -456,6 +457,30 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "customerName", "customerPhone", "address", "city", "deliveryArea", "paymentMethod", "discountAmount", "subtotal", "deliveryCharge", "total", "status", "items", "createdAt", "updatedAt"]
+    },
+    "PaymentMessage": {
+      "title": "PaymentMessage",
+      "description": "Customer bKash/Nagad payment verification submission shown live in the Admin Panel MESSAGE tab. Public create-only (Unread); strictly admin-only read/update/delete.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "method": { "type": "string", "enum": ["bkash", "nagad"] },
+        "senderNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "transactionId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number" },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "orderId": { "type": "string", "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Unread", "Verified"] },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "method", "senderNumber", "transactionId", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -494,6 +519,10 @@
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
       "description": "Store orders. Guests or signed-in users can create Pending orders; only the owning UID or verified admin can read; only verified admin can update/delete."
+    },
+    "/paymentMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/PaymentMessage" },
+      "description": "Customer bKash/Nagad payment verification messages. Guests or signed-in shoppers may create Unread messages; only verified admins can read, update status, or delete."
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminUser" },

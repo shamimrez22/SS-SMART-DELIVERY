@@ -67,11 +67,12 @@ export function ProductGrid({
         </div>
       ) : (
         <div className={`grid ${GRID_COL_CLASSES[gridCols] || GRID_COL_CLASSES[6]} gap-2.5 sm:gap-3`}>
-          {products.map((product) => (
+          {products.map((product, idx) => (
             <PremiumCard
               key={product.id}
               product={product}
               isWishlisted={wishlistSet.has(product.id)}
+              eager={idx < 24}
               onQuickView={onQuickView}
               onAddToCart={onAddToCart}
               onOrderNow={onOrderNow}

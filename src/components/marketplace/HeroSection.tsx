@@ -71,13 +71,13 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
       >
-        {/* Seamless Left-to-Right Sliding Carousel — every slide always glides from LEFT to RIGHT */}
+        {/* Seamless Right-to-Left Sliding Carousel — every slide always glides from RIGHT to LEFT */}
         <div className="relative w-full overflow-hidden h-[120px] sm:h-[240px] md:h-[300px] lg:h-[375px] xl:h-[405px]">
           {safeSlides.map((slide, idx) => {
             const isCurrent = idx === current;
             const isPrev = idx === prev;
             const isAnimating = prev !== null;
-            let slideClass = 'opacity-0 pointer-events-none z-0 -translate-x-full';
+            let slideClass = 'opacity-0 pointer-events-none z-0 translate-x-full';
             if (isCurrent) {
               slideClass = isAnimating
                 ? `opacity-100 z-20 will-change-transform ${animToggle ? 'ss-hero-in-a' : 'ss-hero-in-b'}`
@@ -102,6 +102,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                   <SafeImage
                     src={slide.image}
                     alt={slide.title || `Banner slide ${idx + 1}`}
+                    eager
                     className="w-full h-full block object-fill"
                   />
                 </button>
@@ -176,6 +177,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                         <SafeImage
                           src={partnerSlide.image}
                           alt={partnerSlide.title}
+                          eager
                           className="w-full h-full object-contain"
                         />
                       </div>
@@ -184,6 +186,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                       <SafeImage
                         src={slide.image}
                         alt={slide.title}
+                        eager
                         className="w-full h-full object-contain"
                       />
                     </div>

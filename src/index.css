@@ -185,56 +185,56 @@
   animation-play-state: paused;
 }
 
-@keyframes ss-slide-in-from-left-a {
+@keyframes ss-slide-in-from-right-a {
   0% {
-    transform: translate3d(-100%, 0, 0);
-  }
-  100% {
-    transform: translate3d(0%, 0, 0);
-  }
-}
-
-@keyframes ss-slide-in-from-left-b {
-  0% {
-    transform: translate3d(-100%, 0, 0);
-  }
-  100% {
-    transform: translate3d(0%, 0, 0);
-  }
-}
-
-@keyframes ss-slide-out-to-right-a {
-  0% {
-    transform: translate3d(0%, 0, 0);
-  }
-  100% {
     transform: translate3d(100%, 0, 0);
   }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
 }
 
-@keyframes ss-slide-out-to-right-b {
+@keyframes ss-slide-in-from-right-b {
+  0% {
+    transform: translate3d(100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+@keyframes ss-slide-out-to-left-a {
   0% {
     transform: translate3d(0%, 0, 0);
   }
   100% {
-    transform: translate3d(100%, 0, 0);
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+@keyframes ss-slide-out-to-left-b {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-100%, 0, 0);
   }
 }
 
 .ss-hero-in-a {
-  animation: ss-slide-in-from-left-a 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ss-slide-in-from-right-a 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ss-hero-in-b {
-  animation: ss-slide-in-from-left-b 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ss-slide-in-from-right-b 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ss-hero-out-a {
-  animation: ss-slide-out-to-right-a 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ss-slide-out-to-left-a 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ss-hero-out-b {
-  animation: ss-slide-out-to-right-b 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ss-slide-out-to-left-b 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes ss-order-glow {
@@ -277,36 +277,68 @@
 }
 
 /* Print-ready invoice / cash memo styles */
+#bt-print-mount {
+  display: none;
+}
+
 @media print {
   @page {
     size: A4 portrait;
-    margin: 12mm;
+    margin: 10mm;
   }
   html,
   body {
     background: #ffffff !important;
     margin: 0 !important;
     padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
-  body * {
+  body.bt-printing-invoice > *:not(#bt-print-mount) {
+    display: none !important;
+  }
+  body.bt-printing-invoice #bt-print-mount {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    overflow: visible !important;
+  }
+  body.bt-printing-invoice #bt-print-mount #bt-printable-invoice-sheet {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 8px !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body:not(.bt-printing-invoice) * {
     visibility: hidden !important;
   }
-  #bt-printable-invoice-sheet,
-  #bt-printable-invoice-sheet * {
+  body:not(.bt-printing-invoice) #bt-printable-invoice-sheet,
+  body:not(.bt-printing-invoice) #bt-printable-invoice-sheet * {
     visibility: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
-  #bt-printable-invoice-sheet {
+  body:not(.bt-printing-invoice) #bt-printable-invoice-sheet {
     position: fixed !important;
     left: 0 !important;
     top: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
     margin: 0 !important;
-    padding: 20px !important;
+    padding: 16px !important;
     border: none !important;
     box-shadow: none !important;
     background: #ffffff !important;

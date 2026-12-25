@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Check, CheckCircle2, FileText, Truck, X } from 'lucide-react';
+import { Check, CheckCircle2, Copy, FileText, Truck, X } from 'lucide-react';
 import type {
   CartItem,
   CouponDefinition,
@@ -14,6 +14,7 @@ import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
 import { trackFbContact, trackFbPurchase } from '../../utils/facebookPixel';
 import { formatBDT, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
+import { submitPaymentMessage } from '../../utils/paymentMessagesManager';
 import { SafeImage } from '../common/SafeImage';
 import { WhatsAppIcon } from '../common/WhatsAppButton';
 
@@ -44,11 +45,15 @@ export function CheckoutModal({
 }: CheckoutModalProps) {
   const [customerName, setCustomerName] = useState(user.name);
   const [customerPhone, setCustomerPhone] = useState(user.phone);
-  const [city, setCity] = useState(user.city || 'DHAKA');
+  const [village, setVillage] = useState('');
+  const [thana, setThana] = useState('');
+  const [city, setCity] = useState(user.city || '');
   const [address, setAddress] = useState(user.address);
   const [deliveryArea, setDeliveryArea] = useState<DeliveryArea>('dhaka');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
+  const [paymentSenderNumber, setPaymentSenderNumber] = useState('');
   const [transactionId, setTransactionId] = useState('');
+  const [copiedMerchantNo, setCopiedMerchantNo] = useState(false);
   const [note, setNote] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -157,23 +162,55 @@ export function CheckoutModal({
     e.preventDefault();
     setErrorMsg('');
 
-    if (!customerName.trim() || !customerPhone.trim() || !address.trim()) {
-      setErrorMsg('PLEASE FILL IN YOUR NAME, MOBILE NUMBER, AND FULL ADDRESS.');
+    if (
+      !customerName.trim() ||
+      !customerPhone.trim() ||
+      !village.trim() ||
+      !thana.trim() ||
+      !city.trim()
+    ) {
+      setErrorMsg('অনুগ্রহ করে নাম, মোবাইল নম্বর এবং গ্রাম, থানা ও জেলা লিখুন।');
       return;
     }
-    if ((paymentMethod === 'bkash' || paymentMethod === 'nagad') && !transactionId.trim()) {
-      setErrorMsg('PLEASE ENTER TRANSACTION ID (TRXID) OR SELECT CASH ON DELIVERY.');
-      return;
+    if (paymentMethod === 'bkash' || paymentMethod === 'nagad') {
+      const label = paymentMethod === 'bkash' ? 'bKash' : 'Nagad';
+      if (paymentSenderNumber.trim().length < 10) {
+        setErrorMsg(`অনুগ্রহ করে সঠিক ${label} নম্বর লিখুন (যে নম্বর থেকে টাকা পাঠিয়েছেন)।`);
+        return;
+      }
+      if (transactionId.trim().length < 4) {
+        setErrorMsg(`অনুগ্রহ করে সঠিক ${label} Transaction ID (TrxID) লিখুন।`);
+        return;
+      }
     }
+
+    const composedAddress = [
+      `গ্রাম: ${village.trim()}`,
+      `থানা: ${thana.trim()}`,
+      `জেলা: ${city.trim()}`,
+      address.trim() ? `বিস্তারিত: ${address.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const cleanSenderNo =
+      paymentMethod === 'bkash' || paymentMethod === 'nagad'
+        ? paymentSenderNumber.trim()
+        : undefined;
+    const cleanTrxId =
+      paymentMethod === 'bkash' || paymentMethod === 'nagad'
+        ? transactionId.trim().toUpperCase()
+        : undefined;
 
     const created = addOrderFromCheckout({
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim(),
-      address: address.trim(),
+      address: composedAddress,
       city: city.trim() || (deliveryArea === 'dhaka' ? 'DHAKA' : 'BANGLADESH'),
       deliveryArea,
       paymentMethod,
-      transactionId: transactionId.trim() || undefined,
+      paymentSenderNumber: cleanSenderNo,
+      transactionId: cleanTrxId,
       couponCode: appliedCoupon?.code,
       discountAmount,
       subtotal,
@@ -193,6 +230,22 @@ export function CheckoutModal({
         };
       }),
     }, customerToken);
+
+    if (
+      (paymentMethod === 'bkash' || paymentMethod === 'nagad') &&
+      cleanSenderNo &&
+      cleanTrxId
+    ) {
+      void submitPaymentMessage({
+        method: paymentMethod,
+        senderNumber: cleanSenderNo,
+        transactionId: cleanTrxId,
+        amount: total,
+        customerName: customerName.trim(),
+        orderId: created.id,
+        note: note.trim() || undefined,
+      });
+    }
 
     trackFbPurchase({
       orderId: created.id,
@@ -349,30 +402,73 @@ export function CheckoutModal({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-[#0B1E40] mb-1">DISTRICT / CITY *</label>
-                <input
-                  type="text"
-                  required
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="ঢাকা / Dhaka"
-                  className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
-                />
-              </div>
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="text-xs font-extrabold text-[#0B1E40]">
+                    ডেলিভারি ঠিকানা (গ্রাম, থানা, জেলা) *
+                  </span>
+                  <span className="text-[10.5px] font-bold text-[#007562] normal-case">
+                    বাংলা বা ইংরেজি উভয় ভাষায় লিখতে পারবেন
+                  </span>
+                </div>
 
-              <div>
-                <label className="block text-xs font-bold text-[#0B1E40] mb-1">
-                  FULL DELIVERY ADDRESS *
-                </label>
-                <textarea
-                  required
-                  rows={2}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="বাসা, রোড, এলাকা, থানা... / House, Road, Area..."
-                  className="normal-case w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none resize-none"
-                />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0B1E40] mb-1 normal-case">
+                      গ্রাম / এলাকা *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={village}
+                      onChange={(e) => setVillage(e.target.value)}
+                      placeholder="গ্রাম বা এলাকার নাম"
+                      className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0B1E40] mb-1 normal-case">
+                      থানা / উপজেলা *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={thana}
+                      onChange={(e) => setThana(e.target.value)}
+                      placeholder="থানা বা উপজেলার নাম"
+                      className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0B1E40] mb-1 normal-case">
+                      জেলা *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="জেলার নাম লিখুন"
+                      className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-[#0B1E40] mb-1 normal-case">
+                    <span>আরো বিস্তারিত লিখতে চাইলে এখানে লিখুন (ঐচ্ছিক / Optional)</span>
+                    <span className="text-[10px] font-semibold text-gray-500">
+                      বাংলায় লিখুন (ইংরেজিতেও লিখতে পারবেন)
+                    </span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="বাসা/বাড়ি নং, রোড, বাজার বা পরিচিত স্থান (Bangla / English)"
+                    className="normal-case w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none resize-none"
+                  />
+                </div>
               </div>
 
               {/* Delivery Area */}
@@ -523,20 +619,94 @@ export function CheckoutModal({
                     );
                   })}
                 </div>
-                {(paymentMethod === 'bkash' || paymentMethod === 'nagad') && (
-                  <div className="pt-2 space-y-1.5">
-                    <p className="text-xs text-gray-600">
-                      MERCHANT NUMBER: <strong className="font-mono text-[#0B1E40]">{settings.phone}</strong> — SEND PAYMENT &amp; ENTER TRXID.
-                    </p>
-                    <input
-                      type="text"
-                      value={transactionId}
-                      onChange={(e) => setTransactionId(e.target.value)}
-                      placeholder="TRANSACTION ID (TRXID)"
-                      className="w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm font-mono uppercase focus:border-[#F26522] focus:outline-none"
-                    />
-                  </div>
-                )}
+                {(paymentMethod === 'bkash' || paymentMethod === 'nagad') && (() => {
+                  const isBkash = paymentMethod === 'bkash';
+                  const methodLabel = isBkash ? 'bKash' : 'Nagad';
+                  const merchantNumber = isBkash
+                    ? (settings.bkashNumber || '').trim() ||
+                      (settings.phone || '').trim() ||
+                      DEFAULT_SITE_SETTINGS.bkashNumber ||
+                      ''
+                    : (settings.nagadNumber || '').trim() ||
+                      (settings.phone || '').trim() ||
+                      '';
+                  const accentBorder = isBkash ? 'border-[#E2136E]' : 'border-[#EC1C24]';
+                  const accentBg = isBkash ? 'bg-[#FDF2F7]' : 'bg-[#FFF5F5]';
+                  const accentText = isBkash ? 'text-[#9D174D]' : 'text-[#B91C1C]';
+                  const btnBg = isBkash
+                    ? 'bg-[#E2136E] hover:bg-[#BE123C]'
+                    : 'bg-[#EC1C24] hover:bg-[#B91C1C]';
+
+                  return (
+                    <div className={`mt-2 p-3 border-2 ${accentBorder} ${accentBg} rounded-xs space-y-2.5 normal-case`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className={`text-[11px] font-extrabold ${accentText}`}>
+                            {methodLabel} পার্সোনাল / মার্চেন্ট নম্বর:
+                          </div>
+                          <div className="text-base font-mono font-black text-[#0F172A] tracking-wide">
+                            {merchantNumber}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(merchantNumber);
+                              setCopiedMerchantNo(true);
+                              setTimeout(() => setCopiedMerchantNo(false), 1600);
+                            } catch {
+                              setCopiedMerchantNo(false);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xs text-[11px] font-black text-white cursor-pointer ${btnBg}`}
+                        >
+                          {copiedMerchantNo ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>COPIED</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>COPY</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-1">
+                            {methodLabel} নম্বর (যে নম্বর থেকে পাঠিয়েছেন) *
+                          </label>
+                          <input
+                            type="tel"
+                            value={paymentSenderNumber}
+                            onChange={(e) => setPaymentSenderNumber(e.target.value)}
+                            placeholder="01XXXXXXXXX"
+                            className={`w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-sm font-mono font-bold focus:outline-none focus:border-2 ${isBkash ? 'focus:border-[#E2136E]' : 'focus:border-[#EC1C24]'}`}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-1">
+                            Transaction ID (TrxID) *
+                          </label>
+                          <input
+                            type="text"
+                            value={transactionId}
+                            onChange={(e) => setTransactionId(e.target.value)}
+                            placeholder="যেমন: BKH92KL81X"
+                            className={`w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-sm font-mono font-bold uppercase focus:outline-none focus:border-2 ${isBkash ? 'focus:border-[#E2136E]' : 'focus:border-[#EC1C24]'}`}
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[11px] font-semibold text-gray-600">
+                        টাকা পাঠিয়ে আপনার {methodLabel} নম্বর ও TrxID দিলে অ্যাডমিন MESSAGE প্যানেলে সাথে সাথে চলে যাবে।
+                      </p>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div>

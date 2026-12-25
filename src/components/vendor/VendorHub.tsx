@@ -12,7 +12,9 @@ import type {
 import {
   ADMIN_FIREBASE_EMAIL,
   fetchAdminOrdersFromFirestore,
+  fetchPaymentMessagesFromFirestore,
   isVerifiedFirebaseAdmin,
+  loadProductsFromFirestore,
   sendAdminPasswordReset,
   signInAdminWithEmailPassword,
   signInAdminWithGoogle,
@@ -24,6 +26,11 @@ import {
   setOrdersCloudAuthoritative,
   syncAdminOrdersFromServer,
 } from '../../utils/ordersManager';
+import { applyAuthoritativePaymentMessages } from '../../utils/paymentMessagesManager';
+import {
+  applyAuthoritativeProducts,
+  preloadImageUrls,
+} from '../../utils/productsManager';
 import { VendorDashboardModal } from './VendorDashboardModal';
 
 interface VendorHubProps {
@@ -133,19 +140,39 @@ export function VendorHub({
     }
   };
 
-  const preloadCloudOrders = async () => {
+  const preloadCloudData = async () => {
     setOrdersCloudAuthoritative(true);
-    const fetchPromise = fetchAdminOrdersFromFirestore()
+    const loadOrdersTask = fetchAdminOrdersFromFirestore()
       .then((latestOrders) => {
         applyAuthoritativeOrders(latestOrders);
+        void preloadImageUrls(
+          latestOrders.slice(0, 25).flatMap((o) => o.items.map((it) => it.image)),
+          25
+        );
       })
       .catch(() => {
-        // Dashboard live listener will retry automatically and keep loading spinner until confirmed
+        // Live listener retries if transiently offline
+      });
+    const loadProductsTask = loadProductsFromFirestore()
+      .then((latestProducts) => {
+        if (latestProducts.length > 0) {
+          applyAuthoritativeProducts(latestProducts);
+        }
+      })
+      .catch(() => {
+        // Live listener retries if transiently offline
+      });
+    const loadMessagesTask = fetchPaymentMessagesFromFirestore()
+      .then((latestMessages) => {
+        applyAuthoritativePaymentMessages(latestMessages);
+      })
+      .catch(() => {
+        // Live listener retries if transiently offline
       });
     await Promise.race([
-      fetchPromise,
+      Promise.all([loadOrdersTask, loadProductsTask, loadMessagesTask]).then(() => undefined),
       new Promise<void>((resolve) => {
-        window.setTimeout(resolve, 1200);
+        window.setTimeout(resolve, 8000);
       }),
     ]);
   };
@@ -155,7 +182,7 @@ export function VendorHub({
       await pendingSignOutRef.current;
     }
     const user = await signInAdminWithEmailPassword(identifier, password);
-    await preloadCloudOrders();
+    await preloadCloudData();
     setFirebaseAdminSession(true);
     setAdminUsername(user.email || ADMIN_FIREBASE_EMAIL);
     setEmailInput('');
@@ -177,7 +204,7 @@ export function VendorHub({
           `শুধুমাত্র অনুমোদিত অ্যাডমিন Gmail (${ADMIN_FIREBASE_EMAIL}) দিয়ে প্রবেশ করা যাবে।`
         );
       }
-      await preloadCloudOrders();
+      await preloadCloudData();
       setFirebaseAdminSession(true);
       setAdminUsername(user.email || ADMIN_FIREBASE_EMAIL);
       setEmailInput('');
@@ -225,7 +252,14 @@ export function VendorHub({
         }
         throw new Error('Username অথবা পাসওয়ার্ড সঠিক নয়।');
       }
-      await syncAdminOrdersFromServer(parsed.data.token, true);
+      await Promise.all([
+        syncAdminOrdersFromServer(parsed.data.token, true),
+        loadProductsFromFirestore()
+          .then((latestProducts) => {
+            if (latestProducts.length > 0) applyAuthoritativeProducts(latestProducts);
+          })
+          .catch(() => {}),
+      ]);
       setAuthToken(parsed.data.token);
       setAdminUsername(parsed.data.username || identifier);
       setEmailInput('');
@@ -332,7 +366,7 @@ export function VendorHub({
             </svg>
             <span>
               {googleSubmitting
-                ? 'Gmail যাচাই হচ্ছে...'
+                ? 'সব অর্ডার ও আপডেট লোড হচ্ছে...'
                 : 'Continue with Admin Gmail (Auto Live Sync)'}
             </span>
           </button>
@@ -398,7 +432,7 @@ export function VendorHub({
             className="w-full h-10 bg-[#007562] hover:bg-[#005C4D] text-white rounded-xs font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>{submitting ? 'Signing in...' : 'Sign In to Dashboard'}</span>
+            <span>{submitting ? 'সব আপডেট লোড হচ্ছে...' : 'Sign In to Dashboard'}</span>
           </button>
         </form>
 

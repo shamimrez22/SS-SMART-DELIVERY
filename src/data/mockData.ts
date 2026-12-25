@@ -610,5 +610,5 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   phone: '',
   email: '',
   address: '',
-  city: 'DHAKA',
+  city: '',
 };

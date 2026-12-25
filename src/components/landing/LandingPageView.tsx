@@ -72,6 +72,9 @@ export function LandingPageView({
   const [activeProductOverride, setActiveProductOverride] = useState<Product | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [village, setVillage] = useState('');
+  const [thana, setThana] = useState('');
+  const [district, setDistrict] = useState('');
   const [address, setAddress] = useState('');
   const [area, setArea] = useState<DeliveryArea>('dhaka');
   const [qty, setQty] = useState(1);
@@ -342,12 +345,20 @@ export function LandingPageView({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !phone.trim() || !address.trim()) return;
+    if (!name.trim() || !phone.trim() || !village.trim() || !thana.trim() || !district.trim()) return;
+    const composedAddress = [
+      `গ্রাম: ${village.trim()}`,
+      `থানা: ${thana.trim()}`,
+      `জেলা: ${district.trim()}`,
+      address.trim() ? `বিস্তারিত: ${address.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
     const created = addOrderFromCheckout({
       customerName: name.trim(),
       customerPhone: phone.trim(),
-      address: address.trim(),
-      city: area === 'dhaka' ? 'DHAKA' : 'OUTSIDE DHAKA',
+      address: composedAddress,
+      city: district.trim() || (area === 'dhaka' ? 'DHAKA' : 'OUTSIDE DHAKA'),
       deliveryArea: area,
       paymentMethod: 'cod',
       discountAmount: saveAmount,
@@ -533,6 +544,7 @@ export function LandingPageView({
                   <SafeImage
                     src={activeImage}
                     alt={displayProduct?.name || config.headline}
+                    eager
                     className="w-full h-full object-contain"
                   />
                 </div>
@@ -723,19 +735,74 @@ export function LandingPageView({
                       </div>
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-1">
-                        সম্পূর্ণ ঠিকানা *
-                      </label>
-                      <textarea
-                        required
-                        rows={2}
-                        autoComplete="street-address"
-                        value={address}
-                        onChange={(e) => setAddress(e.target.value)}
-                        placeholder="বাসা/গ্রাম, রোড, এলাকা, থানা, জেলা... / Full Address"
-                        className="normal-case w-full px-3 py-2 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none resize-none"
-                      />
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="text-[11px] font-extrabold text-[#0B1E40]">
+                          ঠিকানা (গ্রাম, থানা, জেলা) *
+                        </span>
+                        <span className="text-[10px] font-bold text-[#008000] normal-case">
+                          বাংলা বা ইংরেজিতে লিখতে পারবেন
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-[#0B1E40] mb-0.5 normal-case">
+                            গ্রাম / এলাকা *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={village}
+                            onChange={(e) => setVillage(e.target.value)}
+                            placeholder="গ্রামের নাম"
+                            className="normal-case w-full h-9 px-2.5 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-[#0B1E40] mb-0.5 normal-case">
+                            থানা / উপজেলা *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={thana}
+                            onChange={(e) => setThana(e.target.value)}
+                            placeholder="থানার নাম"
+                            className="normal-case w-full h-9 px-2.5 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-[#0B1E40] mb-0.5 normal-case">
+                            জেলা *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={district}
+                            onChange={(e) => setDistrict(e.target.value)}
+                            placeholder="জেলার নাম"
+                            className="normal-case w-full h-9 px-2.5 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] font-bold text-[#0B1E40] mb-0.5 normal-case">
+                          <span>আরো বিস্তারিত লিখতে চাইলে এখানে লিখুন (ঐচ্ছিক / Optional)</span>
+                          <span className="text-[10px] font-semibold text-gray-500">
+                            বাংলায় / English
+                          </span>
+                        </label>
+                        <textarea
+                          rows={2}
+                          autoComplete="street-address"
+                          value={address}
+                          onChange={(e) => setAddress(e.target.value)}
+                          placeholder="বাসা/বাড়ি নং, রোড, বাজার বা পরিচিত স্থান (বাংলা বা ইংরেজি)"
+                          className="normal-case w-full px-3 py-1.5 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none resize-none"
+                        />
+                      </div>
                     </div>
 
                     {displayProduct?.variants && displayProduct.variants.length > 0 && (

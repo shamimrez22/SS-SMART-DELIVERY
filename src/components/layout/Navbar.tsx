@@ -455,7 +455,6 @@ export function Navbar({
         {moreOpen && (
           <div className="absolute right-4 sm:right-auto sm:left-[420px] top-full w-48 bg-white border border-gray-200 shadow-lg rounded-b-sm py-1.5 z-50">
             {[
-              { id: 'about' as ActivePage, label: 'ABOUT US' },
               { id: 'contact' as ActivePage, label: 'CONTACT' },
               { id: 'track' as ActivePage, label: 'TRACK ORDER' },
             ].map((item) => (

@@ -11,6 +11,7 @@ interface PremiumCardProps {
   onAddToCart: (product: Product) => void;
   onOrderNow?: (product: Product) => void;
   onToggleWishlist: (productId: string) => void;
+  eager?: boolean;
 }
 
 export const PremiumCard = memo(function PremiumCard({
@@ -20,6 +21,7 @@ export const PremiumCard = memo(function PremiumCard({
   onAddToCart,
   onOrderNow,
   onToggleWishlist,
+  eager = false,
 }: PremiumCardProps) {
   const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
   const hasDiscount = Boolean(product.discountPercent && product.discountPercent > 0);
@@ -38,6 +40,7 @@ export const PremiumCard = memo(function PremiumCard({
           <SafeImage
             src={product.image}
             alt={product.name}
+            eager={eager}
             className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
           />
         </button>

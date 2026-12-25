@@ -43,6 +43,8 @@ import type {
   LandingPageConfig,
   Order,
   OrderStatus,
+  PaymentMessage,
+  PaymentMessageStatus,
   PaymentMethod,
   Product,
   SiteSettings,
@@ -1103,7 +1105,7 @@ export async function loadProductsFromFirestore(): Promise<Product[]> {
   const path = 'products';
   try {
     const q = query(collection(db, path), where('id', '!=', ''), limit(250));
-    const snap = await getDocs(q);
+    const snap = await getDocsFromServer(q).catch(() => getDocs(q));
     return snap.docs.map((d) => mapDocToProduct(d.data() as Record<string, unknown>));
   } catch {
     return [];
@@ -1326,6 +1328,10 @@ function mapDocToOrder(data: Record<string, unknown>): Order {
     city: String(data.city || ''),
     deliveryArea,
     paymentMethod,
+    paymentSenderNumber:
+      typeof data.paymentSenderNumber === 'string' && data.paymentSenderNumber.trim()
+        ? data.paymentSenderNumber
+        : undefined,
     transactionId: typeof data.transactionId === 'string' ? data.transactionId : undefined,
     couponCode: typeof data.couponCode === 'string' ? data.couponCode : undefined,
     discountAmount: Number(data.discountAmount) || 0,
@@ -1381,6 +1387,9 @@ function serializeOrderForFirestore(order: Order, includeOwnerUid: boolean): Rec
   };
 
   if (order.customerEmail) payload.customerEmail = clampString(order.customerEmail, 160);
+  if (order.paymentSenderNumber) {
+    payload.paymentSenderNumber = clampString(order.paymentSenderNumber, 40);
+  }
   if (order.transactionId) payload.transactionId = clampString(order.transactionId, 80);
   if (order.couponCode) payload.couponCode = clampString(order.couponCode, 40);
   if (order.note) payload.note = clampString(order.note, 500);
@@ -1476,3 +1485,120 @@ export async function deleteOrderFromFirestore(orderId: string): Promise<boolean
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// --- Firestore Payment Messages (bKash/Nagad verification submissions -> Admin MESSAGE tab) ---
+function mapDocToPaymentMessage(data: Record<string, unknown>, fallbackId: string): PaymentMessage {
+  const status: PaymentMessageStatus = data.status === 'Verified' ? 'Verified' : 'Unread';
+  const method = data.method === 'nagad' ? 'nagad' : 'bkash';
+  const createdAt = toIsoTimestamp(data.createdAt, new Date().toISOString());
+  const updatedAt = toIsoTimestamp(data.updatedAt, createdAt);
+  return {
+    id: String(data.id || fallbackId),
+    method,
+    senderNumber: String(data.senderNumber || ''),
+    transactionId: String(data.transactionId || ''),
+    amount: typeof data.amount === 'number' && Number.isFinite(data.amount) ? data.amount : undefined,
+    customerName: typeof data.customerName === 'string' && data.customerName.trim() ? data.customerName : undefined,
+    orderId: typeof data.orderId === 'string' && data.orderId.trim() ? data.orderId : undefined,
+    note: typeof data.note === 'string' && data.note.trim() ? data.note : undefined,
+    status,
+    createdAt,
+    updatedAt,
+  };
+}
+
+export async function savePaymentMessageToFirestore(msg: PaymentMessage): Promise<boolean> {
+  const docId = sanitizeFirestoreId(msg.id);
+  const path = `paymentMessages/${docId}`;
+  const payload: Record<string, unknown> = {
+    id: docId,
+    method: msg.method === 'nagad' ? 'nagad' : 'bkash',
+    senderNumber: clampString(msg.senderNumber, 40),
+    transactionId: clampString(msg.transactionId, 80),
+    status: 'Unread',
+    createdAt: clampString(msg.createdAt || new Date().toISOString(), 60),
+    updatedAt: serverTimestamp(),
+  };
+  if (!payload.senderNumber || !payload.transactionId) {
+    throw new Error('বিকাশ নম্বর এবং ট্রানজেকশন আইডি (TrxID) আবশ্যক।');
+  }
+  if (typeof msg.amount === 'number' && Number.isFinite(msg.amount) && msg.amount >= 0) {
+    payload.amount = Math.min(100000000, Math.round(msg.amount));
+  }
+  if (msg.customerName && msg.customerName.trim()) {
+    payload.customerName = clampString(msg.customerName, 140);
+  }
+  if (msg.orderId && msg.orderId.trim()) {
+    payload.orderId = clampString(msg.orderId, 80);
+  }
+  if (msg.note && msg.note.trim()) {
+    payload.note = clampString(msg.note, 500);
+  }
+  try {
+    await setDoc(doc(db, 'paymentMessages', docId), payload, { merge: false });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchPaymentMessagesFromFirestore(): Promise<PaymentMessage[]> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return [];
+  const q = query(collection(db, 'paymentMessages'), limit(200));
+  const snap = await getDocsFromServer(q).catch(() => getDocs(q));
+  return snap.docs
+    .map((d) => mapDocToPaymentMessage(d.data() as Record<string, unknown>, d.id))
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+}
+
+export function subscribePaymentMessagesFromFirestore(
+  onUpdate: (messages: PaymentMessage[], serverConfirmed: boolean) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'paymentMessages'), limit(200));
+  return onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapDocToPaymentMessage(d.data() as Record<string, unknown>, d.id))
+        .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+      onUpdate(list, !snap.metadata.fromCache);
+    },
+    (error) => {
+      console.warn('Firestore paymentMessages listener error:', error.message);
+      onError?.(error);
+    }
+  );
+}
+
+export async function updatePaymentMessageStatusInFirestore(
+  messageId: string,
+  status: PaymentMessageStatus
+): Promise<boolean> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  const docId = sanitizeFirestoreId(messageId);
+  const path = `paymentMessages/${docId}`;
+  try {
+    await updateDoc(doc(db, 'paymentMessages', docId), {
+      status: status === 'Verified' ? 'Verified' : 'Unread',
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePaymentMessageFromFirestore(messageId: string): Promise<boolean> {
+  if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
+  const docId = sanitizeFirestoreId(messageId);
+  const path = `paymentMessages/${docId}`;
+  try {
+    await deleteDoc(doc(db, 'paymentMessages', docId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

@@ -314,7 +314,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'customerName', 'customerPhone', 'customerEmail', 'address', 'city',
-          'deliveryArea', 'paymentMethod', 'transactionId', 'couponCode',
+          'deliveryArea', 'paymentMethod', 'paymentSenderNumber', 'transactionId', 'couponCode',
           'discountAmount', 'subtotal', 'deliveryCharge', 'total', 'status',
           'items', 'note', 'userId', 'createdAt', 'updatedAt'
         ])
@@ -326,6 +326,7 @@ service cloud.firestore {
         && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
         && data.deliveryArea in ['dhaka', 'outside']
         && data.paymentMethod in ['cod', 'bkash', 'nagad', 'card']
+        && isOptionalString(data, 'paymentSenderNumber', 40)
         && isOptionalString(data, 'transactionId', 80)
         && isOptionalString(data, 'couponCode', 40)
         && data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 100000000
@@ -338,6 +339,25 @@ service cloud.firestore {
         && isValidOrderItem(data.items[0])
         && isOptionalString(data, 'note', 500)
         && isOptionalString(data, 'userId', 128)
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 60
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPaymentMessage(data) {
+      return data.keys().hasAll(['id', 'method', 'senderNumber', 'transactionId', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'method', 'senderNumber', 'transactionId', 'amount',
+          'customerName', 'orderId', 'note', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.method in ['bkash', 'nagad']
+        && data.senderNumber is string && data.senderNumber.size() >= 1 && data.senderNumber.size() <= 40
+        && data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 80
+        && isOptionalNumber(data, 'amount', 0, 100000000)
+        && isOptionalString(data, 'customerName', 140)
+        && isOptionalString(data, 'orderId', 80)
+        && isOptionalString(data, 'note', 500)
+        && data.status in ['Unread', 'Verified']
         && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 60
         && data.updatedAt == request.time;
     }
@@ -491,12 +511,31 @@ service cloud.firestore {
         && (!('userId' in existing()) || incoming().userId == existing().userId)
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'customerName', 'customerPhone', 'customerEmail', 'address', 'city',
-          'deliveryArea', 'paymentMethod', 'transactionId', 'couponCode',
+          'deliveryArea', 'paymentMethod', 'paymentSenderNumber', 'transactionId', 'couponCode',
           'discountAmount', 'subtotal', 'deliveryCharge', 'total', 'status',
           'items', 'note', 'updatedAt'
         ])
         && isAdmin();
       allow delete: if isSignedIn() && isValidId(orderId) && isAdmin();
+    }
+
+    match /paymentMessages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isValidId(messageId)
+        && isValidPaymentMessage(incoming())
+        && incoming().id == messageId
+        && incoming().status == 'Unread';
+      allow update: if isSignedIn() && isValidId(messageId)
+        && isValidPaymentMessage(incoming())
+        && incoming().id == existing().id
+        && incoming().method == existing().method
+        && incoming().senderNumber == existing().senderNumber
+        && incoming().transactionId == existing().transactionId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(messageId) && isAdmin();
     }
 
     match /admins/{adminUid} {

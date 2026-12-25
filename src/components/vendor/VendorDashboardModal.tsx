@@ -17,6 +17,7 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  MessageSquare,
   Package,
   Palette,
   Pencil,
@@ -39,6 +40,7 @@ import type {
   CouponDefinition,
   LandingPageConfig,
   Order,
+  PaymentMessage,
   Product,
   SiteSettings,
   SpecialOfferSettings,
@@ -67,6 +69,11 @@ import {
   syncAdminOrdersFromServer,
 } from '../../utils/ordersManager';
 import {
+  applyAuthoritativePaymentMessages,
+  getPaymentMessages,
+  subscribePaymentMessages,
+} from '../../utils/paymentMessagesManager';
+import {
   deleteProductOnServer,
   pushProductsToServer,
   upsertProductOnServer,
@@ -80,6 +87,7 @@ import {
 import {
   ADMIN_FIREBASE_EMAIL,
   checkSiteSettingsDocExists,
+  fetchPaymentMessagesFromFirestore,
   formatFirestoreErrorForToast,
   getCurrentFirebaseUser,
   hasFirebasePasswordProvider,
@@ -88,6 +96,7 @@ import {
   signOutAdminFromFirebase,
   subscribeAdminOrdersFromFirestore,
   subscribeFirebaseAuth,
+  subscribePaymentMessagesFromFirestore,
   syncAllStoreDataToFirestore,
   updateAdminFirebaseCredentials,
 } from '../../utils/firebase';
@@ -108,6 +117,7 @@ import { SafeImage } from '../common/SafeImage';
 import { AdminOverviewPanel } from './AdminOverviewPanel';
 import { FacebookPostModal } from './FacebookPostModal';
 import { OrdersManagementView } from './OrdersManagementView';
+import { PaymentMessagesView } from './PaymentMessagesView';
 import { SliderGalleryManager } from './SliderGalleryManager';
 import { TrackingDashboardView } from './TrackingDashboardView';
 import { WpMetaBox } from './WpMetaBox';
@@ -138,6 +148,7 @@ type AdminSection =
   | 'verify'
   | 'products'
   | 'orders'
+  | 'messages'
   | 'landing'
   | 'tracking';
 
@@ -167,6 +178,9 @@ export function VendorDashboardModal({
   const [section, setSection] = useState<AdminSection>('orders');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [toast, setToast] = useState('');
+  const [paymentMessages, setPaymentMessages] = useState<PaymentMessage[]>(() =>
+    getPaymentMessages()
+  );
   const [prodSearch, setProdSearch] = useState('');
   const [prodPage, setProdPage] = useState(1);
   const [lpSearch, setLpSearch] = useState('');
@@ -428,6 +442,28 @@ export function VendorDashboardModal({
     return () => {
       unsub();
       setOrdersCloudAuthoritative(false);
+    };
+  }, [firebaseAdminConnected]);
+
+  // Keep local payment messages synced and subscribe live to Firestore when verified Admin is signed in
+  useEffect(() => {
+    const unsubLocal = subscribePaymentMessages(setPaymentMessages);
+    if (!firebaseAdminConnected) {
+      return () => {
+        unsubLocal();
+      };
+    }
+    const unsubCloud = subscribePaymentMessagesFromFirestore(
+      (remoteMsgs) => {
+        applyAuthoritativePaymentMessages(remoteMsgs);
+      },
+      (err) => {
+        showToast(`Messages sync error: ${formatFirestoreErrorForToast(err.message)}`);
+      }
+    );
+    return () => {
+      unsubLocal();
+      unsubCloud();
     };
   }, [firebaseAdminConnected]);
 
@@ -1424,7 +1460,7 @@ export function VendorDashboardModal({
     setMobileSidebarOpen(false);
   };
 
-  const SIDEBAR_ITEMS: { label: string; target: AdminSection; icon: typeof Gauge; isPrimary?: boolean }[] = [
+  const SIDEBAR_ITEMS: { label: string; target: AdminSection; icon: typeof Gauge; isPrimary?: boolean; isMessages?: boolean }[] = [
     { label: 'MAIN DASHBOARD', target: 'overview', icon: Gauge },
     { label: 'PRODUCTS', target: 'products', icon: Package },
     { label: 'MONETIZE SETUP', target: 'monetize', icon: DollarSign },
@@ -1433,6 +1469,7 @@ export function VendorDashboardModal({
     { label: 'THEME & LAYOUT', target: 'theme', icon: Palette },
     { label: 'SETTING & VERIFY', target: 'verify', icon: Sliders },
     { label: 'TRACKING', target: 'tracking', icon: Activity },
+    { label: 'MESSAGE', target: 'messages', icon: MessageSquare, isMessages: true },
     { label: 'E-COMMERCE', target: 'orders', icon: ShoppingBag, isPrimary: true },
   ];
 
@@ -1442,10 +1479,12 @@ export function VendorDashboardModal({
     { id: 'categories', label: '3. CATEGORIES' },
     { id: 'verify', label: '4. SETTINGS' },
     { id: 'landing', label: '5. LANDING PAGES' },
+    { id: 'messages', label: '6. MESSAGE' },
   ];
 
   const pendingOrdersCount = orders.filter((o) => o.status === 'Pending').length;
   const hasNewOrders = pendingOrdersCount > 0;
+  const unreadMessagesCount = paymentMessages.filter((m) => m.status !== 'Verified').length;
 
   const totalRevenue = orders
     .filter((o) => o.status !== 'Canceled')
@@ -1505,6 +1544,11 @@ export function VendorDashboardModal({
                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-[#DC2626] text-white text-[10px] font-black shrink-0 tabular-nums">
                     <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
                     {pendingOrdersCount}
+                  </span>
+                )}
+                {item.isMessages && unreadMessagesCount > 0 && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-[#E2136E] text-white text-[10px] font-black shrink-0 tabular-nums">
+                    {unreadMessagesCount}
                   </span>
                 )}
               </button>
@@ -1624,6 +1668,11 @@ export function VendorDashboardModal({
                         {pendingOrdersCount}
                       </span>
                     )}
+                    {tab.id === 'messages' && unreadMessagesCount > 0 && (
+                      <span className="px-1.5 bg-[#E2136E] text-white rounded-xs text-[10px] font-black tabular-nums">
+                        {unreadMessagesCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -1735,7 +1784,7 @@ export function VendorDashboardModal({
           );
         })()}
 
-        <main className="admin-crisp flex-1 overflow-y-auto bg-[#E2E8F0] p-2.5 sm:p-4">
+        <main className="admin-crisp flex-1 overflow-y-auto bg-[#E2E8F0] p-1.5 sm:p-2">
           <div className="w-full">
             {/* Main Dashboard Analytics */}
             {section === 'overview' && (
@@ -1746,22 +1795,35 @@ export function VendorDashboardModal({
               />
             )}
 
-            {/* Orders Management Table wrapped in WordPress Meta-Box */}
+            {/* Orders Management Table — compact, full height without redundant header bar */}
             {section === 'orders' && (
-              <WpMetaBox title="ALL ORDERS & FULFILLMENT" noPadding>
-                <div className="p-3 sm:p-4">
-                  <OrdersManagementView
-                    authToken={authToken}
-                    firebaseAdminConnected={firebaseAdminConnected}
-                    ordersLoading={!ordersSyncReady && (firebaseAdminConnected || hasServerToken)}
-                    orders={orders}
-                    products={products}
-                    settings={settings}
-                    onOpenInvoice={onOpenInvoice}
-                    onToast={showToast}
-                  />
-                </div>
-              </WpMetaBox>
+              <OrdersManagementView
+                authToken={authToken}
+                firebaseAdminConnected={firebaseAdminConnected}
+                ordersLoading={!ordersSyncReady && (firebaseAdminConnected || hasServerToken)}
+                orders={orders}
+                products={products}
+                settings={settings}
+                onOpenInvoice={onOpenInvoice}
+                onToast={showToast}
+              />
+            )}
+
+            {/* bKash Payment Verification Messages */}
+            {section === 'messages' && (
+              <PaymentMessagesView
+                messages={paymentMessages}
+                firebaseAdminConnected={firebaseAdminConnected}
+                onRefresh={
+                  firebaseAdminConnected
+                    ? async () => {
+                        const latest = await fetchPaymentMessagesFromFirestore();
+                        applyAuthoritativePaymentMessages(latest);
+                      }
+                    : undefined
+                }
+                onToast={showToast}
+              />
             )}
 
             {/* Landing Page Visitor / Order / Exit Tracking */}

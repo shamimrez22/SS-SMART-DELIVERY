@@ -130,6 +130,12 @@ export function OrdersManagementView({
     left: number;
     top: number;
   } | null>(null);
+  const [qrModalOrder, setQrModalOrder] = useState<Order | null>(null);
+  const [previewImage, setPreviewImage] = useState<{
+    src: string;
+    name: string;
+    sku: string;
+  } | null>(null);
 
   const openQrPreview = (order: Order, el: HTMLElement) => {
     const rect = el.getBoundingClientRect();
@@ -471,33 +477,9 @@ export function OrdersManagementView({
   };
 
   return (
-    <div className="space-y-2.5">
-      {/* Live Cross-Device Sync Status Banner */}
-      {firebaseAdminConnected ? (
-        <div className="normal-case bg-[#ECFDF5] border border-[#10B981] text-[#065F46] rounded-xs px-3 py-1.5 text-[11px] font-bold flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" />
-          <span>
-            LIVE CLOUD SYNC ACTIVE — Mobile, Edge ও Chrome সব ব্রাউজারে অর্ডার সাথে সাথে আপডেট হচ্ছে।
-          </span>
-        </div>
-      ) : authToken ? (
-        <div className="normal-case bg-[#EFF6FF] border border-[#3B82F6] text-[#1E40AF] rounded-xs px-3 py-1.5 text-[11px] font-bold flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-[#3B82F6] shrink-0" />
-          <span>
-            SERVER LIVE SYNC ACTIVE — workers.dev সহ সকল ডিভাইসে অর্ডার সিঙ্ক করতে Admin Gmail (Firebase) দিয়ে কানেক্ট করুন।
-          </span>
-        </div>
-      ) : (
-        <div className="normal-case bg-[#FFFBEB] border border-[#F59E0B] text-[#92400E] rounded-xs px-3 py-1.5 text-[11px] font-bold flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0" />
-          <span>
-            শুধু লোকাল ডাটা দেখাচ্ছে — সব ডিভাইসে রিয়েল-টাইম অর্ডার পেতে Admin Gmail দিয়ে লগইন করুন।
-          </span>
-        </div>
-      )}
-
+    <div className="space-y-1.5">
       {/* Compact Filter Tabs & Search Toolbar */}
-      <div className="bg-white border border-[#CBD5E1] rounded-xs p-2.5 flex flex-col xl:flex-row xl:items-center justify-between gap-2">
+      <div className="bg-white border border-[#CBD5E1] rounded-xs p-2 flex flex-col xl:flex-row xl:items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto">
           {STATUS_TABS.map((tab) => {
             const active = statusFilter === tab.key;
@@ -617,32 +599,33 @@ export function OrdersManagementView({
         </div>
       )}
 
-      {/* Crisp Compact Orders Table with Uniform Same-Size Item Images & Authentic Icons */}
+      {/* Crisp Compact Orders Table matching requested mockup layout */}
       <div className="bg-white border border-[#CBD5E1] rounded-xs overflow-x-auto">
-        <table className="w-full min-w-[960px] text-left border-collapse">
+        <table className="w-full min-w-[1220px] text-left border-collapse">
           <thead>
-            <tr className="border-b border-[#94A3B8] bg-[#F1F5F9] text-[11px] font-black tracking-wide text-[#0F172A]">
-              <th className="py-2.5 pl-3 pr-1.5 w-8">
+            <tr className="border-b-2 border-[#64748B] bg-[#F1F5F9] text-[12px] font-black tracking-wide text-[#000000]">
+              <th className="py-3 pl-3 pr-1.5 w-9">
                 <input
                   type="checkbox"
                   checked={allVisibleSelected}
                   onChange={toggleSelectAll}
                   aria-label="SELECT ALL ORDERS"
-                  className="w-3.5 h-3.5 accent-[#007562] cursor-pointer"
+                  className="w-4 h-4 accent-[#007562] cursor-pointer"
                 />
               </th>
-              <th className="py-2.5 px-2.5 w-[32%]">ORDER ID / DATE</th>
-              <th className="py-2.5 px-2.5 w-[24%]">CUSTOMER</th>
-              <th className="py-2.5 px-2 w-[10%]">PAYMENT</th>
-              <th className="py-2.5 px-2.5 w-[13%]">TOTAL</th>
-              <th className="py-2.5 px-2 w-[10%]">STATUS</th>
-              <th className="py-2.5 px-3 w-[11%] text-right">ACTIONS</th>
+              <th className="py-3 px-3 w-[25%]">CUSTOMER / ORDER ID</th>
+              <th className="py-3 px-3 w-[30%]">PRODUCT DETAILS</th>
+              <th className="py-3 px-2 w-[7.5%] text-center">CONTACT</th>
+              <th className="py-3 px-2 w-[7.5%] text-center">PAYMENT</th>
+              <th className="py-3 px-3 w-[12%]">AMOUNT</th>
+              <th className="py-3 px-2 w-[9.5%] text-center">STATUS</th>
+              <th className="py-3 px-3 w-[8.5%] text-right">ACTIONS</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#CBD5E1]">
             {ordersLoading ? (
               <tr>
-                <td colSpan={7} className="py-12 text-center">
+                <td colSpan={8} className="py-12 text-center">
                   <div className="inline-flex items-center gap-2 text-xs font-extrabold text-[#007562] normal-case">
                     <RefreshCw className="w-4 h-4 animate-spin" />
                     <span>সর্বশেষ লাইভ অর্ডার লোড হচ্ছে...</span>
@@ -651,7 +634,7 @@ export function OrdersManagementView({
               </tr>
             ) : visibleOrders.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-10 text-center text-xs font-bold text-[#475569]">
+                <td colSpan={8} className="py-10 text-center text-xs font-bold text-[#475569]">
                   NO ORDERS FOUND MATCHING THIS FILTER.
                 </td>
               </tr>
@@ -663,6 +646,7 @@ export function OrdersManagementView({
                 const phoneDigits = normalizePhoneDigits(order.customerPhone);
                 const phoneOrderCount = phoneOrderCountMap.get(phoneDigits) || 1;
                 const isDoubleOrder = phoneOrderCount > 1;
+                const fullAddressText = [order.address, order.city].filter(Boolean).join(', ');
 
                 return (
                   <tr
@@ -677,7 +661,7 @@ export function OrdersManagementView({
                             : 'bg-white hover:bg-[#F8FAFC]'
                     }`}
                   >
-                    <td className="py-2.5 pl-3 pr-1.5">
+                    <td className="py-1.5 pl-2.5 pr-1">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -687,81 +671,184 @@ export function OrdersManagementView({
                       />
                     </td>
 
-                    {/* ORDER ID / DATE + Large Uniform Item Images (repeats once per piece for multi-qty orders) */}
-                    <td className="py-2.5 px-2.5">
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-black text-[12.5px] text-[#0F172A] font-mono">
+                    {/* 1. CUSTOMER INFO + BIGGER COPY BUTTONS + ORDER ID & TIME (Tight Gaps, Bold Readable Text) */}
+                    <td className="py-1 px-2">
+                      <div className="space-y-0.5 max-w-[385px]">
+                        <div className="flex items-center justify-between gap-1.5 leading-none">
+                          <div className="min-w-0 text-[14px] font-black text-[#000000] normal-case flex items-center gap-1 leading-[1.12]">
+                            <span className="text-[11.5px] font-black text-[#1E293B] uppercase shrink-0">
+                              NAME -
+                            </span>
+                            <span className="truncate max-w-[225px]">{order.customerName}</span>
+                            {isDoubleOrder && (
+                              <span className="px-1 py-0 text-[10px] font-black bg-white text-[#B45309] border border-[#F59E0B] rounded-xs">
+                                {phoneOrderCount}X
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyText(
+                                order.customerName,
+                                `name-${order.id}`,
+                                `নাম কপি হয়েছে: ${order.customerName}`
+                              )
+                            }
+                            title="COPY NAME"
+                            className="shrink-0 w-6 h-6 rounded-xs bg-white hover:bg-[#E2E8F0] border-2 border-[#64748B] text-[#0F172A] flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            {copiedToken === `name-${order.id}` ? (
+                              <Check className="w-3.5 h-3.5 text-[#059669]" strokeWidth={3} />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" strokeWidth={2.5} />
+                            )}
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1.5 leading-none">
+                          <div className="min-w-0 text-[14px] font-mono font-black text-[#000000] flex items-center gap-1 leading-[1.12]">
+                            <span className="font-sans text-[11.5px] font-black text-[#1E293B] uppercase shrink-0">
+                              MOBILE -
+                            </span>
+                            <span className="truncate">{order.customerPhone}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyText(
+                                order.customerPhone,
+                                `ph-${order.id}`,
+                                `মোবাইল কপি হয়েছে: ${order.customerPhone}`
+                              )
+                            }
+                            title="COPY MOBILE NUMBER"
+                            className="shrink-0 w-6 h-6 rounded-xs bg-white hover:bg-[#E2E8F0] border-2 border-[#64748B] text-[#0F172A] flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            {copiedToken === `ph-${order.id}` ? (
+                              <Check className="w-3.5 h-3.5 text-[#059669]" strokeWidth={3} />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" strokeWidth={2.5} />
+                            )}
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1.5 leading-none">
+                          <div
+                            title={fullAddressText}
+                            className="min-w-0 text-[13px] font-extrabold text-[#0F172A] normal-case leading-[1.12] line-clamp-2"
+                          >
+                            <span className="text-[11px] font-black text-[#1E293B] uppercase mr-1">
+                              ADDRESS -
+                            </span>
+                            <span>{fullAddressText}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyText(
+                                fullAddressText,
+                                `addr-${order.id}`,
+                                'ঠিকানা কপি হয়েছে'
+                              )
+                            }
+                            title="COPY ADDRESS"
+                            className="shrink-0 w-6 h-6 rounded-xs bg-white hover:bg-[#E2E8F0] border-2 border-[#64748B] text-[#0F172A] flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            {copiedToken === `addr-${order.id}` ? (
+                              <Check className="w-3.5 h-3.5 text-[#059669]" strokeWidth={3} />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" strokeWidth={2.5} />
+                            )}
+                          </button>
+                        </div>
+
+                        <div className="mt-0.5 flex items-center gap-1.5 flex-wrap leading-none">
+                          <span className="inline-flex items-center px-1.5 py-px rounded-xs bg-white border border-[#0F172A]/50 font-mono text-[12.5px] font-black text-[#000000] leading-none">
                             {order.id}
                           </span>
                           {isNewOrder && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-[#DC2626] text-white text-[9.5px] font-black tracking-wide uppercase">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-px rounded-xs bg-[#DC2626] text-white text-[10px] font-black tracking-wide uppercase leading-none">
                               <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
                               NEW
                             </span>
                           )}
-                          <span className="text-[10px] font-bold text-[#475569]">
+                          <span className="text-[11px] font-extrabold text-[#334155] leading-none">
                             {formatOrderTimestamp(order.createdAt)}
                           </span>
                         </div>
+                      </div>
+                    </td>
 
-                        <div className="space-y-2">
-                          {order.items.flatMap((item, itemIdx) => {
-                            const rawQty = Math.max(1, Math.floor(Number(item.quantity) || 1));
-                            const renderCount = Math.min(rawQty, 20);
-                            const overflowCount = rawQty - renderCount;
-                            const postId = getItemPostId(item);
-                            const rows = Array.from({ length: renderCount }, (_, pieceIdx) => {
-                              const skuCopyToken = `sku-${order.id}-${itemIdx}-${pieceIdx}`;
-                              const postCopyToken = `post-${order.id}-${itemIdx}-${pieceIdx}`;
-                              return (
-                                <div
-                                  key={`${item.sku}-${itemIdx}-pcs-${pieceIdx}`}
-                                  className="flex items-center gap-3"
+                    {/* 2. CRISP PRODUCT PHOTO + BOLD DETAILS */}
+                    <td className="py-1 px-2">
+                      <div className="space-y-1">
+                        {order.items.flatMap((item, itemIdx) => {
+                          const rawQty = Math.max(1, Math.floor(Number(item.quantity) || 1));
+                          const renderCount = Math.min(rawQty, 20);
+                          const overflowCount = rawQty - renderCount;
+                          const postId = getItemPostId(item);
+                          const rows = Array.from({ length: renderCount }, (_, pieceIdx) => {
+                            const skuCopyToken = `sku-${order.id}-${itemIdx}-${pieceIdx}`;
+                            const sizeCopyToken = `size-${order.id}-${itemIdx}-${pieceIdx}`;
+                            const qtyCopyToken = `qty-${order.id}-${itemIdx}-${pieceIdx}`;
+                            const postCopyToken = `post-${order.id}-${itemIdx}-${pieceIdx}`;
+                            return (
+                              <div
+                                key={`${item.sku}-${itemIdx}-pcs-${pieceIdx}`}
+                                className="flex items-center gap-2.5"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewImage({
+                                      src: item.image,
+                                      name: item.name,
+                                      sku: item.sku,
+                                    })
+                                  }
+                                  title="বড় করে ছবি দেখতে ক্লিক করুন"
+                                  className="w-[72px] h-[72px] shrink-0 border-2 border-[#64748B] hover:border-[#007562] bg-white overflow-hidden rounded-xs shadow-xs flex items-center justify-center cursor-zoom-in transition-all"
                                 >
-                                  <div className="w-20 h-20 shrink-0 border border-[#94A3B8] bg-white p-0 overflow-hidden rounded-xs shadow-2xs flex items-center justify-center">
-                                    <SafeImage
-                                      src={item.image}
-                                      alt={item.name}
-                                      className="w-full h-full object-cover"
-                                    />
+                                  <SafeImage
+                                    src={item.image}
+                                    alt={item.name}
+                                    eager={idx < 10}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                                <div className="min-w-0 flex-1 space-y-0.5 leading-none">
+                                  <div className="text-[14px] font-black text-[#000000] truncate max-w-[290px] leading-tight">
+                                    {item.name}
                                   </div>
-                                  <div className="min-w-0 leading-snug">
-                                    <div className="text-[11.5px] font-extrabold text-[#0F172A] truncate max-w-[260px]">
-                                      {item.name}
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-1.5 mt-1 max-w-[260px]">
-                                      {item.variant && (
-                                        <span className="text-[10.5px] font-extrabold text-[#475569]">
-                                          {item.variant}
-                                        </span>
+
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void copyText(
+                                          item.sku,
+                                          skuCopyToken,
+                                          `SKU কপি হয়েছে: ${item.sku}`
+                                        )
+                                      }
+                                      title="COPY SKU ID"
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#ECFDF5] hover:bg-[#D1FAE5] border-2 border-[#10B981] text-[#047857] text-[12.5px] font-mono font-black rounded-xs cursor-pointer transition-colors max-w-[210px]"
+                                    >
+                                      <span className="font-sans font-black text-[#065F46]">
+                                        SKU:
+                                      </span>
+                                      <span className="truncate">{item.sku}</span>
+                                      {copiedToken === skuCopyToken ? (
+                                        <Check
+                                          className="w-3.5 h-3.5 text-[#059669] shrink-0"
+                                          strokeWidth={3}
+                                        />
+                                      ) : (
+                                        <Copy className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
                                       )}
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          void copyText(
-                                            item.sku,
-                                            skuCopyToken,
-                                            `SKU কপি হয়েছে: ${item.sku}`
-                                          )
-                                        }
-                                        title="COPY SKU ID"
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#6EE7B7] text-[#047857] text-[10px] font-mono font-black rounded-xs cursor-pointer transition-colors max-w-[220px]"
-                                      >
-                                        <span className="font-sans font-extrabold text-[#065F46]">
-                                          SKU:
-                                        </span>
-                                        <span className="truncate">{item.sku}</span>
-                                        {copiedToken === skuCopyToken ? (
-                                          <Check
-                                            className="w-3 h-3 text-[#059669] shrink-0"
-                                            strokeWidth={3}
-                                          />
-                                        ) : (
-                                          <Copy className="w-3 h-3 shrink-0" strokeWidth={2.2} />
-                                        )}
-                                      </button>
-                                    </div>
+                                    </button>
+
                                     {postId && (
                                       <button
                                         type="button"
@@ -772,203 +859,209 @@ export function OrdersManagementView({
                                             `POST ID কপি হয়েছে: ${postId}`
                                           )
                                         }
-                                        title="COPY RESELLING / POST ID"
-                                        className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#93C5FD] text-[#1D4ED8] text-[10px] font-mono font-black rounded-xs cursor-pointer transition-colors max-w-[260px]"
+                                        title="COPY POST ID"
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#EFF6FF] hover:bg-[#DBEAFE] border-2 border-[#60A5FA] text-[#1D4ED8] text-[12px] font-mono font-black rounded-xs cursor-pointer transition-colors max-w-[205px]"
                                       >
-                                        <span className="font-sans font-extrabold text-[#1E3A8A]">
-                                          POST ID:
+                                        <span className="font-sans font-black text-[#1E3A8A]">
+                                          POST:
                                         </span>
                                         <span className="truncate">{postId}</span>
                                         {copiedToken === postCopyToken ? (
                                           <Check
-                                            className="w-3 h-3 text-[#059669] shrink-0"
+                                            className="w-3.5 h-3.5 text-[#059669] shrink-0"
                                             strokeWidth={3}
                                           />
                                         ) : (
-                                          <Copy className="w-3 h-3 shrink-0" strokeWidth={2.2} />
+                                          <Copy className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
                                         )}
                                       </button>
                                     )}
-                                    {rawQty > 1 ? (
-                                      <div className="inline-flex items-center gap-1 mt-1 ml-1 px-1.5 py-0.5 bg-[#FEF3C7] border border-[#F59E0B] text-[#92400E] text-[9.5px] font-black rounded-xs">
-                                        PCS {pieceIdx + 1} OF {rawQty}
-                                      </div>
-                                    ) : (
-                                      <div className="text-[10px] font-bold text-[#64748B] mt-0.5">
-                                        QTY: 1
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2.5">
+                                    {item.variant && (
+                                      <div className="inline-flex items-center gap-1 text-[13px] font-black text-[#000000]">
+                                        <span>SIZE: {item.variant}</span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            void copyText(
+                                              item.variant || '',
+                                              sizeCopyToken,
+                                              `সাইজ কপি হয়েছে: ${item.variant}`
+                                            )
+                                          }
+                                          title="COPY SIZE"
+                                          className="w-6 h-6 rounded-xs bg-white hover:bg-[#E2E8F0] border-2 border-[#64748B] text-[#0F172A] flex items-center justify-center cursor-pointer"
+                                        >
+                                          {copiedToken === sizeCopyToken ? (
+                                            <Check
+                                              className="w-3.5 h-3.5 text-[#059669]"
+                                              strokeWidth={3}
+                                            />
+                                          ) : (
+                                            <Copy className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                          )}
+                                        </button>
                                       </div>
                                     )}
+
+                                    <div className="inline-flex items-center gap-1 text-[13px] font-black text-[#0F172A]">
+                                      <span>
+                                        {rawQty > 1
+                                          ? `PCS ${pieceIdx + 1}/${rawQty}`
+                                          : `QTY: ${rawQty}`}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void copyText(
+                                            String(rawQty),
+                                            qtyCopyToken,
+                                            `QTY কপি হয়েছে: ${rawQty}`
+                                          )
+                                        }
+                                        title="COPY QTY"
+                                        className="w-6 h-6 rounded-xs bg-white hover:bg-[#E2E8F0] border-2 border-[#64748B] text-[#0F172A] flex items-center justify-center cursor-pointer"
+                                      >
+                                        {copiedToken === qtyCopyToken ? (
+                                          <Check
+                                            className="w-3.5 h-3.5 text-[#059669]"
+                                            strokeWidth={3}
+                                          />
+                                        ) : (
+                                          <Copy className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                        )}
+                                      </button>
+                                    </div>
                                   </div>
                                 </div>
-                              );
-                            });
-                            if (overflowCount > 0) {
-                              rows.push(
-                                <div
-                                  key={`${item.sku}-${itemIdx}-overflow`}
-                                  className="text-[10px] font-black text-[#B45309] bg-[#FEF3C7] border border-[#F59E0B] px-2 py-1 rounded-xs inline-block"
-                                >
-                                  +{overflowCount} MORE PCS ({item.sku})
-                                </div>
-                              );
-                            }
-                            return rows;
-                          })}
-                        </div>
+                              </div>
+                            );
+                          });
+                          if (overflowCount > 0) {
+                            rows.push(
+                              <div
+                                key={`${item.sku}-${itemIdx}-overflow`}
+                                className="text-[10.5px] font-black text-[#B45309] bg-[#FEF3C7] border border-[#F59E0B] px-2 py-0.5 rounded-xs inline-block"
+                              >
+                                +{overflowCount} MORE PCS ({item.sku})
+                              </div>
+                            );
+                          }
+                          return rows;
+                        })}
                       </div>
                     </td>
 
-                    {/* CUSTOMER with Duplicate Detection Badge & Original Solid Brand Icons */}
-                    <td className="py-2.5 px-2.5">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-black text-[12.5px] text-[#0F172A]">
-                            {order.customerName}
-                          </span>
-                          {isDoubleOrder && (
-                            <span className="px-1.5 py-0.5 text-[9px] font-black bg-[#FEF3C7] text-[#B45309] border border-[#F59E0B] rounded-xs">
-                              DOUBLE ({phoneOrderCount}X)
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => copyText(order.customerName, `name-${order.id}`)}
-                            title="COPY NAME"
-                            className="w-5 h-5 rounded-xs bg-[#E2E8F0] hover:bg-[#CBD5E1] text-[#0F172A] flex items-center justify-center cursor-pointer"
-                          >
-                            {copiedToken === `name-${order.id}` ? (
-                              <Check className="w-3 h-3 text-[#059669]" strokeWidth={3} />
-                            ) : (
-                              <Copy className="w-3 h-3" strokeWidth={2.2} />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(order)}
-                            title="EDIT CUSTOMER"
-                            className="w-5 h-5 rounded-xs bg-[#0D9488] hover:bg-[#0F766E] text-white flex items-center justify-center cursor-pointer"
-                          >
-                            <PencilLine className="w-3 h-3" strokeWidth={2.2} />
-                          </button>
-                        </div>
-
-                        <div className="flex items-center gap-1 flex-wrap">
-                          <span className="font-mono text-[12px] font-black text-[#0F172A] mr-0.5">
-                            {order.customerPhone}
-                          </span>
-
-                          <button
-                            type="button"
-                            onClick={() => copyText(order.customerPhone, `ph-${order.id}`)}
-                            title="COPY PHONE"
-                            className="w-6.5 h-6.5 rounded-xs bg-[#475569] hover:bg-[#334155] text-white flex items-center justify-center cursor-pointer transition-colors"
-                          >
-                            {copiedToken === `ph-${order.id}` ? (
-                              <Check className="w-3.5 h-3.5 text-[#86EFAC]" strokeWidth={3} />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" strokeWidth={2.2} />
-                            )}
-                          </button>
-
-                          <a
-                            href={`tel:${sanitizePhoneForLink(order.customerPhone)}`}
-                            title="CALL CUSTOMER"
-                            className="w-6.5 h-6.5 rounded-xs bg-[#2563EB] hover:bg-[#1D4ED8] text-white flex items-center justify-center transition-colors"
-                          >
-                            <Phone className="w-3.5 h-3.5 fill-white" strokeWidth={2} />
-                          </a>
-
-                          <button
-                            type="button"
-                            onClick={() => onOpenInvoice(order)}
-                            onMouseEnter={(e) => openQrPreview(order, e.currentTarget)}
-                            onMouseLeave={() => setHoveredQr(null)}
-                            onFocus={(e) => openQrPreview(order, e.currentTarget)}
-                            onBlur={() => setHoveredQr(null)}
-                            title="Hover for Phone QR · Click for Invoice"
-                            className="w-6.5 h-6.5 rounded-xs bg-[#0F172A] hover:bg-[#1E293B] text-white flex items-center justify-center cursor-pointer transition-colors"
-                          >
-                            <QrCode className="w-3.5 h-3.5" strokeWidth={2.2} />
-                          </button>
-
-                          <a
-                            href={`https://wa.me/${sanitizePhoneForWhatsApp(order.customerPhone)}?text=${encodeURIComponent(
-                              `HELLO ${order.customerName}, WE ARE CONTACTING YOU REGARDING YOUR ORDER ${order.id} (TOTAL ${formatBDT(order.total)}).`
-                            )}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="WHATSAPP MESSAGE"
-                            className="w-6.5 h-6.5 rounded-xs bg-[#25D366] hover:bg-[#1EBE5D] text-white flex items-center justify-center transition-colors"
-                          >
-                            <WhatsAppLogo className="w-3.5 h-3.5" />
-                          </a>
-                        </div>
-
-                        <div className="flex items-center gap-1 text-[11px] font-bold text-[#334155] max-w-[260px]">
-                          <span className="truncate">
-                            {order.address}, {order.city}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              copyText(`${order.address}, ${order.city}`, `addr-${order.id}`)
-                            }
-                            title="COPY ADDRESS"
-                            className="shrink-0 w-5 h-5 rounded-xs bg-[#E2E8F0] hover:bg-[#CBD5E1] text-[#0F172A] flex items-center justify-center cursor-pointer"
-                          >
-                            {copiedToken === `addr-${order.id}` ? (
-                              <Check className="w-3 h-3 text-[#059669]" strokeWidth={3} />
-                            ) : (
-                              <Copy className="w-3 h-3" strokeWidth={2.2} />
-                            )}
-                          </button>
-                        </div>
+                    {/* 3. COMPACT 2x2 CONTACT & QUICK ACTION ICON GRID (Call / Edit / Phone QR / WhatsApp) */}
+                    <td className="py-1 px-1">
+                      <div className="grid grid-cols-2 gap-0.5 w-fit mx-auto">
+                        <a
+                          href={`tel:${sanitizePhoneForLink(order.customerPhone)}`}
+                          title="CALL CUSTOMER"
+                          className="w-6.5 h-6.5 rounded-xs bg-[#2563EB] hover:bg-[#1D4ED8] text-white flex items-center justify-center transition-colors shadow-2xs"
+                        >
+                          <Phone className="w-3.5 h-3.5 fill-white" strokeWidth={2} />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(order)}
+                          title="EDIT CUSTOMER / NOTE"
+                          className="w-6.5 h-6.5 rounded-xs bg-[#0D9488] hover:bg-[#0F766E] text-white flex items-center justify-center cursor-pointer transition-colors shadow-2xs"
+                        >
+                          <PencilLine className="w-3.5 h-3.5" strokeWidth={2.4} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHoveredQr(null);
+                            setQrModalOrder(order);
+                          }}
+                          onMouseEnter={(e) => openQrPreview(order, e.currentTarget)}
+                          onMouseLeave={() => setHoveredQr(null)}
+                          onFocus={(e) => openQrPreview(order, e.currentTarget)}
+                          onBlur={() => setHoveredQr(null)}
+                          title="বড় QR Code দেখতে ক্লিক করুন (মোবাইলে স্ক্যান করলেই কল নম্বর আসবে)"
+                          className="w-6.5 h-6.5 rounded-xs bg-[#0F172A] hover:bg-[#1E293B] text-white flex items-center justify-center cursor-pointer transition-colors shadow-2xs"
+                        >
+                          <QrCode className="w-3.5 h-3.5" strokeWidth={2.4} />
+                        </button>
+                        <a
+                          href={`https://wa.me/${sanitizePhoneForWhatsApp(order.customerPhone)}?text=${encodeURIComponent(
+                            `HELLO ${order.customerName}, WE ARE CONTACTING YOU REGARDING YOUR ORDER ${order.id} (TOTAL ${formatBDT(order.total)}).`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="WHATSAPP MESSAGE"
+                          className="w-6.5 h-6.5 rounded-xs bg-[#25D366] hover:bg-[#1EBE5D] text-white flex items-center justify-center transition-colors shadow-2xs"
+                        >
+                          <WhatsAppLogo className="w-3.5 h-3.5" />
+                        </a>
                       </div>
                     </td>
 
-                    {/* PAYMENT */}
-                    <td className="py-2.5 px-2">
-                      <div className="space-y-1">
-                        <span className="inline-block px-2 py-0.5 text-[10px] font-black uppercase border border-[#0F172A] bg-white rounded-xs text-[#0F172A]">
+                    {/* 4. PAYMENT BADGE */}
+                    <td className="py-1 px-1 text-center">
+                      <div className="inline-flex flex-col items-center gap-0.5">
+                        <span className="inline-block px-2 py-0 text-[12.5px] font-black uppercase border-2 border-[#000000] bg-white rounded-xs text-[#000000] leading-tight">
                           {order.paymentMethod}
                         </span>
-                        <div className="text-[10px] font-bold text-[#475569]">{order.status}</div>
+                        <span className="text-[10.5px] font-black text-[#1E293B] uppercase leading-tight">
+                          {order.status}
+                        </span>
+                        {order.paymentSenderNumber && (
+                          <span
+                            className={`text-[10.5px] font-mono font-black border px-1 rounded-xs leading-tight whitespace-nowrap ${
+                              order.paymentMethod === 'nagad'
+                                ? 'text-[#9A3412] bg-orange-50 border-[#FDBA74]'
+                                : 'text-[#9D174D] bg-pink-50 border-[#F9A8D4]'
+                            }`}
+                          >
+                            {order.paymentSenderNumber}
+                          </span>
+                        )}
+                        {order.transactionId && (
+                          <span className="text-[10.5px] font-mono font-black text-[#0F172A] bg-white border border-[#94A3B8] px-1 rounded-xs leading-tight whitespace-nowrap">
+                            {order.transactionId}
+                          </span>
+                        )}
                       </div>
                     </td>
 
-                    {/* TOTAL AMOUNT */}
-                    <td className="py-2.5 px-2.5">
-                      <div className="text-[11px] space-y-0.5 tabular-nums w-32">
-                        <div className="flex justify-between text-[#475569] font-bold">
+                    {/* 5. PRICE / DELIVERY / TOTAL */}
+                    <td className="py-1 px-2">
+                      <div className="text-[13px] space-y-0 tabular-nums w-38 leading-[1.15]">
+                        <div className="flex justify-between text-[#1E293B] font-extrabold">
                           <span>PRICE:</span>
-                          <span className="font-extrabold text-[#0F172A]">
+                          <span className="font-black text-[#000000]">
                             {formatBDT(order.subtotal)}
                           </span>
                         </div>
-                        <div className="flex justify-between text-[#475569] font-bold">
+                        <div className="flex justify-between text-[#1E293B] font-extrabold">
                           <span>DELIVERY:</span>
-                          <span className="font-extrabold text-[#0F172A]">
+                          <span className="font-black text-[#000000]">
                             {order.deliveryCharge === 0
                               ? 'FREE'
                               : formatBDT(order.deliveryCharge)}
                           </span>
                         </div>
-                        <div className="flex justify-between pt-1 mt-0.5 border-t border-[#94A3B8] text-[12.5px] font-black text-[#EA580C]">
+                        <div className="flex justify-between pt-0.5 border-t-2 border-[#64748B] text-[15.5px] font-black text-[#C2410C]">
                           <span>TOTAL:</span>
                           <span>{formatBDT(order.total)}</span>
                         </div>
                       </div>
                     </td>
 
-                    {/* STATUS Dropdown */}
-                    <td className="py-2.5 px-2">
+                    {/* 6. STATUS DROPDOWN */}
+                    <td className="py-1.5 px-1.5 text-center">
                       <select
                         value={order.status}
                         onChange={(e) =>
                           updateOrderStatus(order.id, e.target.value as OrderStatus, authToken)
                         }
                         aria-label="ORDER STATUS"
-                        className={`px-2 py-1 text-[11px] font-black border rounded-xs cursor-pointer focus:outline-none ${STATUS_SELECT_STYLE[order.status]}`}
+                        className={`px-2 py-1 text-[12px] font-black border-2 rounded-xs cursor-pointer focus:outline-none ${STATUS_SELECT_STYLE[order.status]}`}
                       >
                         <option value="Pending">PENDING</option>
                         <option value="Processing">PROCESSING</option>
@@ -977,32 +1070,32 @@ export function OrdersManagementView({
                       </select>
                     </td>
 
-                    {/* Action Buttons */}
-                    <td className="py-2.5 px-3">
+                    {/* 7. ACTION BUTTONS (Invoice / Edit / Delete) */}
+                    <td className="py-1.5 px-2.5">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"
                           onClick={() => onOpenInvoice(order)}
                           title="PRINT INVOICE / PDF"
-                          className="w-7.5 h-7.5 border border-[#F59E0B] bg-[#FFFBEB] hover:bg-[#F59E0B] text-[#B45309] hover:text-white rounded-xs flex items-center justify-center cursor-pointer transition-colors"
+                          className="w-7.5 h-7.5 border-2 border-[#F59E0B] bg-[#FFFBEB] hover:bg-[#F59E0B] text-[#B45309] hover:text-white rounded-xs flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <FileText className="w-3.5 h-3.5" strokeWidth={2.3} />
+                          <FileText className="w-3.5 h-3.5" strokeWidth={2.5} />
                         </button>
                         <button
                           type="button"
                           onClick={() => openEditModal(order)}
                           title="EDIT ORDER"
-                          className="w-7.5 h-7.5 border border-[#3B82F6] bg-[#EFF6FF] hover:bg-[#2563EB] text-[#1D4ED8] hover:text-white rounded-xs flex items-center justify-center cursor-pointer transition-colors"
+                          className="w-7.5 h-7.5 border-2 border-[#3B82F6] bg-[#EFF6FF] hover:bg-[#2563EB] text-[#1D4ED8] hover:text-white rounded-xs flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <Edit3 className="w-3.5 h-3.5" strokeWidth={2.3} />
+                          <Edit3 className="w-3.5 h-3.5" strokeWidth={2.5} />
                         </button>
                         <button
                           type="button"
                           onClick={() => setDeletingOrder(order)}
                           title="DELETE ORDER"
-                          className="w-7.5 h-7.5 border border-[#EF4444] bg-[#FEF2F2] hover:bg-[#DC2626] text-[#B91C1C] hover:text-white rounded-xs flex items-center justify-center cursor-pointer transition-colors"
+                          className="w-7.5 h-7.5 border-2 border-[#EF4444] bg-[#FEF2F2] hover:bg-[#DC2626] text-[#B91C1C] hover:text-white rounded-xs flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <Trash2 className="w-3.5 h-3.5" strokeWidth={2.3} />
+                          <Trash2 className="w-3.5 h-3.5" strokeWidth={2.5} />
                         </button>
                       </div>
                     </td>
@@ -1329,28 +1422,186 @@ export function OrdersManagementView({
       )}
 
       {/* Enlarged Hover QR Code Popover — scan with mobile camera to dial customer phone */}
-      {hoveredQr && sanitizePhoneForLink(hoveredQr.order.customerPhone) && (
+      {hoveredQr && (() => {
+        const cleanPhone = sanitizePhoneForLink(hoveredQr.order.customerPhone);
+        const qrValue = cleanPhone
+          ? `tel:${cleanPhone}`
+          : hoveredQr.order.customerPhone.trim() || hoveredQr.order.id;
+        return (
+          <div
+            className="fixed z-[90] w-[220px] bg-white border-2 border-[#0F172A] rounded-md shadow-2xl p-3 text-center pointer-events-none"
+            style={{ left: hoveredQr.left, top: hoveredQr.top }}
+          >
+            <div className="bg-white p-1.5 rounded-xs border border-gray-200 inline-flex items-center justify-center">
+              <QRCodeSVG
+                value={qrValue}
+                size={168}
+                level="M"
+                bgColor="#FFFFFF"
+                fgColor="#0F172A"
+              />
+            </div>
+            <div className="mt-2 normal-case text-xs font-extrabold text-[#0F172A] truncate">
+              {hoveredQr.order.customerName}
+            </div>
+            <div className="font-mono text-sm font-black text-[#007562] leading-tight mt-0.5">
+              {hoveredQr.order.customerPhone || 'N/A'}
+            </div>
+            <div className="normal-case text-[10px] font-bold text-[#64748B] mt-1">
+              ক্লিক করলে বড় হবে · স্ক্যান করলেই কল নম্বর আসবে
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Full-Size Scannable Phone QR Code Modal (Click QR icon) */}
+      {qrModalOrder && (() => {
+        const cleanPhone = sanitizePhoneForLink(qrModalOrder.customerPhone);
+        const qrValue = cleanPhone
+          ? `tel:${cleanPhone}`
+          : qrModalOrder.customerPhone.trim() || qrModalOrder.id;
+        return (
+          <div
+            className="fixed inset-0 z-[95] bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Phone QR Code for ${qrModalOrder.customerName}`}
+            onClick={() => setQrModalOrder(null)}
+          >
+            <div
+              className="w-full max-w-sm bg-white border-2 border-[#0F172A] rounded-md shadow-2xl overflow-hidden text-center"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-[#0F172A] text-white px-4 py-3 flex items-center justify-between gap-2">
+                <div className="text-left min-w-0">
+                  <div className="text-sm font-black truncate">
+                    {qrModalOrder.customerName}
+                  </div>
+                  <div className="text-[11px] font-semibold text-slate-300 normal-case">
+                    মোবাইল ক্যামেরায় স্ক্যান করলেই নম্বর ফোনে চলে আসবে
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQrModalOrder(null)}
+                  aria-label="Close QR modal"
+                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-[#DC2626] text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                >
+                  <X className="w-4 h-4" strokeWidth={2.5} />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-4">
+                <div className="bg-white p-3 rounded-sm border-2 border-[#0F172A] inline-flex items-center justify-center shadow-sm">
+                  <QRCodeSVG
+                    value={qrValue}
+                    size={240}
+                    level="M"
+                    bgColor="#FFFFFF"
+                    fgColor="#000000"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <div className="font-mono text-2xl font-black text-[#007562] tracking-wide">
+                    {qrModalOrder.customerPhone || 'N/A'}
+                  </div>
+                  {!cleanPhone && (
+                    <div className="text-[11px] font-bold text-[#B45309] normal-case">
+                      সঠিক মোবাইল নম্বর দেওয়া হলে স্ক্যান করলেই সরাসরি কল আসবে
+                    </div>
+                  )}
+                  <div className="text-xs font-mono font-bold text-gray-500">
+                    ORDER ID: {qrModalOrder.id}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(
+                        qrModalOrder.customerPhone,
+                        `qrmodal-${qrModalOrder.id}`,
+                        `মোবাইল কপি হয়েছে: ${qrModalOrder.customerPhone}`
+                      )
+                    }
+                    className="flex-1 h-10 bg-[#F1F5F9] hover:bg-[#E2E8F0] border border-[#64748B] text-[#0F172A] rounded-xs text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedToken === `qrmodal-${qrModalOrder.id}` ? (
+                      <>
+                        <Check className="w-4 h-4 text-[#059669]" strokeWidth={3} />
+                        <span>কপি হয়েছে</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4" strokeWidth={2.3} />
+                        <span>নম্বর কপি করুন</span>
+                      </>
+                    )}
+                  </button>
+                  {cleanPhone && (
+                    <a
+                      href={`tel:${cleanPhone}`}
+                      className="flex-1 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-xs text-xs font-black inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Phone className="w-4 h-4 fill-white" />
+                      <span>CALL NOW</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Full-Size Product Image Lightbox Preview */}
+      {previewImage && (
         <div
-          className="fixed z-[90] w-[220px] bg-white border-2 border-[#0F172A] rounded-md shadow-2xl p-3 text-center pointer-events-none"
-          style={{ left: hoveredQr.left, top: hoveredQr.top }}
+          className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={previewImage.name}
+          onClick={() => setPreviewImage(null)}
         >
-          <div className="bg-white p-1.5 rounded-xs border border-gray-200 inline-flex items-center justify-center">
-            <QRCodeSVG
-              value={`tel:${sanitizePhoneForLink(hoveredQr.order.customerPhone)}`}
-              size={168}
-              level="M"
-              bgColor="#FFFFFF"
-              fgColor="#0F172A"
-            />
-          </div>
-          <div className="mt-2 normal-case text-xs font-extrabold text-[#0F172A] truncate">
-            {hoveredQr.order.customerName}
-          </div>
-          <div className="font-mono text-sm font-black text-[#007562] leading-tight mt-0.5">
-            {hoveredQr.order.customerPhone}
-          </div>
-          <div className="normal-case text-[10px] font-bold text-[#64748B] mt-1">
-            মোবাইলে স্ক্যান করলেই কল নম্বর আসবে
+          <div
+            className="relative max-w-lg w-full bg-white border-2 border-[#0F172A] rounded-md shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewImage(null)}
+              aria-label="Close image preview"
+              className="absolute top-3 right-3 z-10 w-9 h-9 rounded-full bg-[#0F172A]/85 hover:bg-[#DC2626] text-white flex items-center justify-center cursor-pointer shadow-md"
+            >
+              <X className="w-5 h-5" strokeWidth={2.5} />
+            </button>
+            <div className="bg-[#F8FAFC] flex items-center justify-center max-h-[72vh] overflow-hidden">
+              <SafeImage
+                src={previewImage.src}
+                alt={previewImage.name}
+                eager
+                className="w-full h-full max-h-[72vh] object-contain"
+              />
+            </div>
+            <div className="px-4 py-3 border-t border-gray-200 bg-white flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-black text-[#000000] truncate">
+                  {previewImage.name}
+                </div>
+                <div className="text-xs font-mono font-black text-[#047857] mt-0.5">
+                  SKU: {previewImage.sku}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewImage(null)}
+                className="px-3.5 py-1.5 bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-black rounded-xs cursor-pointer shrink-0"
+              >
+                CLOSE
+              </button>
+            </div>
           </div>
         </div>
       )}

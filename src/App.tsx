@@ -10,6 +10,7 @@ import { AIChatBot } from './components/ai/AIChatBot';
 import { CartDrawer } from './components/cart/CartDrawer';
 import { CheckoutModal } from './components/cart/CheckoutModal';
 import { AnnouncementNoticeBar } from './components/common/AnnouncementNoticeBar';
+import { BkashPaymentModal } from './components/common/BkashPaymentModal';
 import { PaginationBar } from './components/common/PaginationBar';
 import { FloatingWhatsAppButton } from './components/common/WhatsAppButton';
 import { ContactPage } from './components/contact/ContactPage';
@@ -54,7 +55,15 @@ import {
   subscribeLandingPages,
 } from './utils/landingPagesManager';
 import { getOrders, subscribeOrders } from './utils/ordersManager';
-import { addProductReview, getProducts, subscribeProducts } from './utils/productsManager';
+import {
+  PRODUCTS_READY_EVENT,
+  addProductReview,
+  getProducts,
+  hasLiveProductsResolved,
+  hasPersistedProductCache,
+  preloadImageUrls,
+  subscribeProducts,
+} from './utils/productsManager';
 import {
   syncFacebookPixel,
   trackFbAddToCart,
@@ -78,6 +87,9 @@ export default function App() {
   const [landingPages, setLandingPages] = useState<LandingPageConfig[]>(() => getLandingPages());
   const [orders, setOrders] = useState<Order[]>(() => getOrders());
   const [offers, setOffers] = useState<SpecialOfferSettings>(() => getSpecialOffers());
+  const [storeReady, setStoreReady] = useState<boolean>(
+    () => hasPersistedProductCache() || hasLiveProductsResolved()
+  );
 
   const [activePage, setActivePage] = useState<ActivePage>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -268,6 +280,7 @@ export default function App() {
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [paymentModalMethod, setPaymentModalMethod] = useState<'bkash' | 'nagad' | null>(null);
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
   const [feedbackToast, setFeedbackToast] = useState('');
 
@@ -283,6 +296,32 @@ export default function App() {
     ];
     return () => unsubs.forEach((fn) => fn());
   }, []);
+
+  // Preload hero banner & top product photos immediately on boot so images appear right away
+  useEffect(() => {
+    const heroUrls = offers.heroSlides.map((s) => s.image);
+    const topProductUrls = products.slice(0, 24).map((p) => p.image);
+    void preloadImageUrls([...heroUrls, ...topProductUrls], 32);
+  }, [offers.heroSlides, products]);
+
+  useEffect(() => {
+    if (storeReady) return;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      const urls = [...offers.heroSlides.map((s) => s.image), ...getProducts().slice(0, 24).map((p) => p.image)];
+      void preloadImageUrls(urls, 32).finally(() => setStoreReady(true));
+    };
+    const handleReady = () => finish();
+    window.addEventListener(PRODUCTS_READY_EVENT, handleReady);
+    const safetyTimer = window.setTimeout(finish, 1800);
+    return () => {
+      window.removeEventListener(PRODUCTS_READY_EVENT, handleReady);
+      window.clearTimeout(safetyTimer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storeReady]);
 
   // Sync URL query params (?lp=slug or ?product=SKU) when IndexedDB hydrates
   useEffect(() => {
@@ -493,6 +532,7 @@ export default function App() {
     accountOpen: false,
     adminOpen: false,
     offerModalOpen: false,
+    bkashModalOpen: false,
   });
   overlaysStateRef.current = {
     invoiceOrder: Boolean(invoiceOrder),
@@ -502,6 +542,7 @@ export default function App() {
     accountOpen,
     adminOpen,
     offerModalOpen,
+    bkashModalOpen: Boolean(paymentModalMethod),
   };
 
   const landingPagesRef = useRef(landingPages);
@@ -576,7 +617,8 @@ export default function App() {
     wishlistOpen ||
     accountOpen ||
     adminOpen ||
-    offerModalOpen;
+    offerModalOpen ||
+    Boolean(paymentModalMethod);
 
   useEffect(() => {
     if (anyOverlayOpen && !lastOverlayOpenRef.current) {
@@ -626,6 +668,10 @@ export default function App() {
       }
       if (ov.offerModalOpen) {
         setOfferModalOpen(false);
+        return;
+      }
+      if (ov.bkashModalOpen) {
+        setPaymentModalMethod(null);
         return;
       }
 
@@ -1033,6 +1079,22 @@ export default function App() {
   const activeProduct = activeProductId ? productMap.get(activeProductId) || null : null;
   const isStandaloneLanding = activePage === 'landing';
 
+  if (!storeReady && !isStandaloneLanding) {
+    return (
+      <div className="min-h-screen w-full bg-[#F8FAFC] flex items-center justify-center px-4">
+        <div className="bg-white border border-gray-200 rounded-md shadow-sm px-7 py-6 text-center space-y-2.5 max-w-xs w-full">
+          <div className="w-8 h-8 border-3 border-[#F26522] border-t-transparent rounded-full animate-spin mx-auto" />
+          <div className="text-sm font-black text-[#0B1E40] tracking-wide">
+            {settings.siteName || 'SS SMART DELIVERY'}
+          </div>
+          <p className="text-xs font-semibold text-gray-500 normal-case">
+            সব পণ্য ও ছবি লোড হচ্ছে, একটু অপেক্ষা করুন...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`min-h-screen flex flex-col text-[#1F2937] ${
@@ -1255,6 +1317,8 @@ export default function App() {
           settings={settings}
           onNavigate={(p) => navigate(p)}
           onOpenAccount={() => setAccountOpen(true)}
+          onOpenBkash={() => setPaymentModalMethod('bkash')}
+          onOpenNagad={() => setPaymentModalMethod('nagad')}
         />
       )}
 
@@ -1360,6 +1424,18 @@ export default function App() {
         order={invoiceOrder}
         settings={settings}
         onClose={() => setInvoiceOrder(null)}
+      />
+
+      <BkashPaymentModal
+        open={Boolean(paymentModalMethod)}
+        method={paymentModalMethod || 'bkash'}
+        settings={settings}
+        onClose={() => setPaymentModalMethod(null)}
+        onSubmitted={(m) =>
+          showToast(
+            `${m === 'nagad' ? 'Nagad' : 'bKash'} পেমেন্ট তথ্য সফলভাবে পাঠানো হয়েছে!`
+          )
+        }
       />
 
       {!isStandaloneLanding && settings.showLiveSupport !== false && (

@@ -30,9 +30,17 @@ interface FooterProps {
   settings: SiteSettings;
   onNavigate: (page: ActivePage) => void;
   onOpenAccount?: () => void;
+  onOpenBkash?: () => void;
+  onOpenNagad?: () => void;
 }
 
-export function Footer({ settings, onNavigate, onOpenAccount }: FooterProps) {
+export function Footer({
+  settings,
+  onNavigate,
+  onOpenAccount,
+  onOpenBkash,
+  onOpenNagad,
+}: FooterProps) {
   const year = new Date().getFullYear();
 
   const socialItems = [
@@ -223,9 +231,9 @@ export function Footer({ settings, onNavigate, onOpenAccount }: FooterProps) {
                 <button
                   type="button"
                   onClick={() => onNavigate('about')}
-                  className="hover:text-emerald-400 transition-colors cursor-pointer text-left"
+                  className="hover:text-emerald-400 transition-colors cursor-pointer text-left font-bold text-white"
                 >
-                  Company Story &amp; Principles
+                  About Us (আমাদের সম্পর্কে)
                 </button>
               </li>
               <li>
@@ -277,12 +285,22 @@ export function Footer({ settings, onNavigate, onOpenAccount }: FooterProps) {
                 Authorized Systems &amp; Gateways
               </h4>
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="px-2.5 py-1 rounded-xs bg-[#C11564] text-white text-[10px] font-extrabold tracking-wide">
+                <button
+                  type="button"
+                  onClick={() => onOpenBkash?.()}
+                  title="bKash পেমেন্ট ভেরিফাই করতে ক্লিক করুন"
+                  className="px-3 py-1.5 rounded-xs bg-[#E2136E] hover:bg-[#C11564] text-white text-[11px] font-black tracking-wide cursor-pointer shadow-sm ring-1 ring-white/20 hover:ring-white/60 active:scale-95 transition-all"
+                >
                   bKash
-                </span>
-                <span className="px-2.5 py-1 rounded-xs bg-[#EA580C] text-white text-[10px] font-extrabold tracking-wide">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenNagad?.()}
+                  title="Nagad পেমেন্ট ভেরিফাই করতে ক্লিক করুন"
+                  className="px-3 py-1.5 rounded-xs bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] font-black tracking-wide cursor-pointer shadow-sm ring-1 ring-white/20 hover:ring-white/60 active:scale-95 transition-all"
+                >
                   Nagad
-                </span>
+                </button>
                 <span className="px-2.5 py-1 rounded-xs bg-[#0D7A5F] text-white text-[10px] font-extrabold tracking-wide">
                   SSLCommerz
                 </span>

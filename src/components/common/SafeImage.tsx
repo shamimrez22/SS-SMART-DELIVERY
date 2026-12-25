@@ -7,10 +7,18 @@ interface SafeImageProps {
   alt: string;
   className?: string;
   fallbackLabel?: string;
+  eager?: boolean;
   onLoad?: ReactEventHandler<HTMLImageElement>;
 }
 
-export function SafeImage({ src, alt, className = '', fallbackLabel, onLoad }: SafeImageProps) {
+export function SafeImage({
+  src,
+  alt,
+  className = '',
+  fallbackLabel,
+  eager = false,
+  onLoad,
+}: SafeImageProps) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -36,8 +44,9 @@ export function SafeImage({ src, alt, className = '', fallbackLabel, onLoad }: S
     <img
       src={src}
       alt={alt}
-      loading="lazy"
-      decoding="async"
+      loading={eager ? 'eager' : 'lazy'}
+      decoding={eager ? 'sync' : 'async'}
+      fetchPriority={eager ? 'high' : 'auto'}
       referrerPolicy="no-referrer"
       onLoad={onLoad}
       onError={() => setFailed(true)}
