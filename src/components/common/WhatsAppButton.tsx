@@ -1,3 +1,4 @@
+import { Globe } from 'lucide-react';
 import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
 import type { SiteSettings } from '../../types';
 import { trackFbContact } from '../../utils/facebookPixel';
@@ -75,18 +76,17 @@ export function FloatingWhatsAppButton({
       target="_blank"
       rel="noopener noreferrer"
       onClick={() => trackFbContact('WhatsAppFloating')}
-      aria-label="WhatsApp-এ যোগাযোগ করুন"
-      title="WhatsApp-এ মেসেজ করুন"
-      className={`no-print fixed right-3.5 sm:right-5 z-40 inline-flex items-center gap-2 rounded-full bg-[#25D366] hover:bg-[#1EB857] text-white shadow-lg hover:shadow-xl transition-all hover:scale-105 active:scale-95 ${
+      aria-label="LIVE SUPPORT - WhatsApp-এ যোগাযোগ করুন"
+      title="LIVE SUPPORT (WhatsApp)"
+      className={`no-print fixed right-3.5 sm:right-5 z-40 inline-flex items-center gap-2 px-4 py-2.5 bg-[#F26522] hover:bg-[#D95316] text-white font-bold text-xs tracking-wide uppercase rounded-xs shadow-lg hover:shadow-xl transition-all active:scale-95 ${
         raiseAboveSupport
           ? 'bottom-[136px] md:bottom-[82px]'
           : 'bottom-[74px] md:bottom-5'
-      } w-12 h-12 sm:w-auto sm:h-11 sm:px-4 justify-center`}
+      }`}
     >
-      <WhatsAppIcon className="w-6 h-6 sm:w-5 sm:h-5 shrink-0" />
-      <span className="hidden sm:inline text-xs font-extrabold tracking-wide normal-case">
-        WhatsApp
-      </span>
+      <span className="w-2 h-2 rounded-full bg-white shrink-0" />
+      <Globe className="w-3.5 h-3.5 shrink-0" />
+      <span className="whitespace-nowrap">LIVE SUPPORT</span>
     </a>
   );
 }

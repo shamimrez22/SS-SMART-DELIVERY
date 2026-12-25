@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Headphones, RotateCcw, ShieldCheck, Truck } from 'lucide-react';
 import { AboutPage } from './components/about/AboutPage';
-import { AIChatBot } from './components/ai/AIChatBot';
 import { CartDrawer } from './components/cart/CartDrawer';
 import { CheckoutModal } from './components/cart/CheckoutModal';
 import { AnnouncementNoticeBar } from './components/common/AnnouncementNoticeBar';
@@ -21,6 +20,7 @@ import { Footer } from './components/layout/Footer';
 import { GlobalTopNoticeBar } from './components/layout/GlobalTopNoticeBar';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { Navbar } from './components/layout/Navbar';
+import { CategoryStrip } from './components/marketplace/CategoryStrip';
 import { HeroSection } from './components/marketplace/HeroSection';
 import { ProductDetailPage } from './components/product/ProductDetailPage';
 import { ProductGrid } from './components/product/ProductGrid';
@@ -56,11 +56,8 @@ import {
 } from './utils/landingPagesManager';
 import { getOrders, subscribeOrders } from './utils/ordersManager';
 import {
-  PRODUCTS_READY_EVENT,
   addProductReview,
   getProducts,
-  hasLiveProductsResolved,
-  hasPersistedProductCache,
   preloadImageUrls,
   subscribeProducts,
 } from './utils/productsManager';
@@ -87,9 +84,6 @@ export default function App() {
   const [landingPages, setLandingPages] = useState<LandingPageConfig[]>(() => getLandingPages());
   const [orders, setOrders] = useState<Order[]>(() => getOrders());
   const [offers, setOffers] = useState<SpecialOfferSettings>(() => getSpecialOffers());
-  const [storeReady, setStoreReady] = useState<boolean>(
-    () => hasPersistedProductCache() || hasLiveProductsResolved()
-  );
 
   const [activePage, setActivePage] = useState<ActivePage>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -303,25 +297,6 @@ export default function App() {
     const topProductUrls = products.slice(0, 24).map((p) => p.image);
     void preloadImageUrls([...heroUrls, ...topProductUrls], 32);
   }, [offers.heroSlides, products]);
-
-  useEffect(() => {
-    if (storeReady) return;
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      const urls = [...offers.heroSlides.map((s) => s.image), ...getProducts().slice(0, 24).map((p) => p.image)];
-      void preloadImageUrls(urls, 32).finally(() => setStoreReady(true));
-    };
-    const handleReady = () => finish();
-    window.addEventListener(PRODUCTS_READY_EVENT, handleReady);
-    const safetyTimer = window.setTimeout(finish, 1800);
-    return () => {
-      window.removeEventListener(PRODUCTS_READY_EVENT, handleReady);
-      window.clearTimeout(safetyTimer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storeReady]);
 
   // Sync URL query params (?lp=slug or ?product=SKU) when IndexedDB hydrates
   useEffect(() => {
@@ -1079,22 +1054,6 @@ export default function App() {
   const activeProduct = activeProductId ? productMap.get(activeProductId) || null : null;
   const isStandaloneLanding = activePage === 'landing';
 
-  if (!storeReady && !isStandaloneLanding) {
-    return (
-      <div className="min-h-screen w-full bg-[#F8FAFC] flex items-center justify-center px-4">
-        <div className="bg-white border border-gray-200 rounded-md shadow-sm px-7 py-6 text-center space-y-2.5 max-w-xs w-full">
-          <div className="w-8 h-8 border-3 border-[#F26522] border-t-transparent rounded-full animate-spin mx-auto" />
-          <div className="text-sm font-black text-[#0B1E40] tracking-wide">
-            {settings.siteName || 'SS SMART DELIVERY'}
-          </div>
-          <p className="text-xs font-semibold text-gray-500 normal-case">
-            সব পণ্য ও ছবি লোড হচ্ছে, একটু অপেক্ষা করুন...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div
       className={`min-h-screen flex flex-col text-[#1F2937] ${
@@ -1159,30 +1118,11 @@ export default function App() {
               onExplore={(cat) => navigate('shop', cat || 'all')}
             />
 
-            {/* High-Trust E-Commerce Service Bar (hidden on mobile) */}
-            <section className="hidden md:block w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-2">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
-                {[
-                  { icon: Truck, title: 'NATIONWIDE DELIVERY', sub: 'MIN 6 DAYS (MAY ARRIVE EARLIER)' },
-                  { icon: ShieldCheck, title: 'CASH ON DELIVERY', sub: 'PAY AFTER INSPECTION' },
-                  { icon: RotateCcw, title: '7-DAY EASY RETURN', sub: 'HASSLE-FREE EXCHANGE' },
-                  { icon: Headphones, title: '24/7 SUPPORT', sub: 'CALL & WHATSAPP HELP' },
-                ].map(({ icon: Icon, title, sub }) => (
-                  <div
-                    key={title}
-                    className="glass-surface rounded-sm px-2.5 py-2 flex items-center gap-2"
-                  >
-                    <div className="w-8 h-8 rounded-sm bg-orange-50/90 border border-orange-200/60 text-[#F26522] flex items-center justify-center shrink-0">
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0 leading-tight">
-                      <div className="text-[11px] font-extrabold text-[#0B1E40] truncate">{title}</div>
-                      <div className="text-[9px] font-semibold text-gray-500 truncate">{sub}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
+            <CategoryStrip
+              categories={categories}
+              products={products}
+              onSelectCategory={(catSlug) => navigate('shop', catSlug || 'all')}
+            />
 
             {settings.announcementMiddleEnabled && settings.announcementMiddleText?.trim() && (
               <div className="pt-1.5">
@@ -1313,13 +1253,40 @@ export default function App() {
       )}
 
       {!isStandaloneLanding && (
-        <Footer
-          settings={settings}
-          onNavigate={(p) => navigate(p)}
-          onOpenAccount={() => setAccountOpen(true)}
-          onOpenBkash={() => setPaymentModalMethod('bkash')}
-          onOpenNagad={() => setPaymentModalMethod('nagad')}
-        />
+        <>
+          {/* High-Trust E-Commerce Service Bar right above Footer */}
+          <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-4 pb-1 no-print">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
+              {[
+                { icon: Truck, title: 'NATIONWIDE DELIVERY', sub: 'MIN 6 DAYS (MAY ARRIVE EARLIER)' },
+                { icon: ShieldCheck, title: 'CASH ON DELIVERY', sub: 'PAY AFTER INSPECTION' },
+                { icon: RotateCcw, title: '7-DAY EASY RETURN', sub: 'HASSLE-FREE EXCHANGE' },
+                { icon: Headphones, title: '24/7 SUPPORT', sub: 'CALL & WHATSAPP HELP' },
+              ].map(({ icon: Icon, title, sub }) => (
+                <div
+                  key={title}
+                  className="glass-surface rounded-sm px-2.5 py-2 flex items-center gap-2"
+                >
+                  <div className="w-8 h-8 rounded-sm bg-orange-50/90 border border-orange-200/60 text-[#F26522] flex items-center justify-center shrink-0">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 leading-tight">
+                    <div className="text-[11px] font-extrabold text-[#0B1E40] truncate">{title}</div>
+                    <div className="text-[9px] font-semibold text-gray-500 truncate">{sub}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <Footer
+            settings={settings}
+            onNavigate={(p) => navigate(p)}
+            onOpenAccount={() => setAccountOpen(true)}
+            onOpenBkash={() => setPaymentModalMethod('bkash')}
+            onOpenNagad={() => setPaymentModalMethod('nagad')}
+          />
+        </>
       )}
 
       {!isStandaloneLanding && (
@@ -1438,14 +1405,7 @@ export default function App() {
         }
       />
 
-      {!isStandaloneLanding && settings.showLiveSupport !== false && (
-        <AIChatBot products={products} settings={settings} />
-      )}
-
-      <FloatingWhatsAppButton
-        settings={settings}
-        raiseAboveSupport={!isStandaloneLanding && settings.showLiveSupport !== false}
-      />
+      <FloatingWhatsAppButton settings={settings} raiseAboveSupport={false} />
     </div>
   );
 }

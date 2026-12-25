@@ -190,6 +190,7 @@ export function VendorDashboardModal({
   const [settingsDraft, setSettingsDraft] = useState<SiteSettings>(settings);
   const [categoriesDraft, setCategoriesDraft] = useState<Category[]>(categories);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryImage, setNewCategoryImage] = useState('');
   const [subCategoryInputs, setSubCategoryInputs] = useState<Record<string, string>>({});
   const [offersDraft, setOffersDraft] = useState<SpecialOfferSettings>(offers);
 
@@ -1145,7 +1146,65 @@ export function VendorDashboardModal({
     }
   };
 
-  // --- Categories CRUD (Name Only) ---
+  // --- Categories CRUD (Name + Photo Manager) ---
+  const handleNewCategoryImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const optimized = await optimizeImageFile(file, {
+        maxWidth: 480,
+        maxHeight: 300,
+        quality: 0.78,
+      });
+      setNewCategoryImage(optimized);
+      showToast('ক্যাটাগরির ছবি রেডি! ADD CATEGORY চাপুন।');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Image upload failed.');
+    }
+    e.target.value = '';
+  };
+
+  const handleCategoryImageUpload = async (
+    catId: string,
+    e: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const optimized = await optimizeImageFile(file, {
+        maxWidth: 480,
+        maxHeight: 300,
+        quality: 0.78,
+      });
+      const next = categoriesDraft.map((c) =>
+        c.id === catId ? { ...c, image: optimized } : c
+      );
+      setCategoriesDraft(next);
+      const status = await saveCategoriesAsync(next, authToken);
+      showToast(
+        status.cloudSynced || status.serverSynced
+          ? 'ক্যাটাগরির ছবি লাইভ আপডেট হয়েছে!'
+          : 'ক্যাটাগরির ছবি লোকাল সেভ হয়েছে — সব ডিভাইসে সিঙ্ক করতে Live Cloud কানেক্ট করুন!'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Image upload failed.');
+    }
+    e.target.value = '';
+  };
+
+  const handleRemoveCategoryImage = async (catId: string) => {
+    const next = categoriesDraft.map((c) =>
+      c.id === catId ? { ...c, image: '' } : c
+    );
+    setCategoriesDraft(next);
+    const status = await saveCategoriesAsync(next, authToken);
+    showToast(
+      status.cloudSynced || status.serverSynced
+        ? 'ক্যাটাগরির ছবি রিমুভ হয়ে লাইভ আপডেট হয়েছে!'
+        : 'ক্যাটাগরির ছবি রিমুভ হয়েছে (লোকাল)!'
+    );
+  };
+
   const handleAddCategory = async (e?: FormEvent) => {
     if (e) e.preventDefault();
     const cleanName = newCategoryName.trim().toUpperCase();
@@ -1159,13 +1218,14 @@ export function VendorDashboardModal({
       name: cleanName,
       nameEn: cleanName,
       subtitle: '',
-      image: STORE_IMAGES.jamdaniSaree,
+      image: newCategoryImage.trim(),
       promoBanner: '',
       subcategories: [],
     };
     const next = [...categoriesDraft, newCat];
     setCategoriesDraft(next);
     setNewCategoryName('');
+    setNewCategoryImage('');
     const status = await saveCategoriesAsync(next, authToken);
     showToast(
       status.cloudSynced || status.serverSynced
@@ -2815,42 +2875,79 @@ export function VendorDashboardModal({
               </div>
             )}
 
-            {/* 3. Category Setup — Simple Name-Only Manager */}
+            {/* 3. Category Setup — Name, Photo & Subcategories Manager */}
             {section === 'categories' && (
               <div className="space-y-4">
-                <WpMetaBox title="CATEGORIES MANAGER (শুধু নাম)">
-                  <form
-                    onSubmit={handleAddCategory}
-                    className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
-                  >
-                    <input
-                      type="text"
-                      value={newCategoryName}
-                      onChange={(e) => setNewCategoryName(e.target.value)}
-                      placeholder="NEW CATEGORY NAME (যেমন: SHIRT, HOODIE, SAREE)..."
-                      className="flex-1 h-10 px-3 border-2 border-[#0F172A] bg-white text-xs sm:text-sm font-bold focus:border-[#007562] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      className="h-10 px-5 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-                    >
-                      <Plus className="w-4 h-4" strokeWidth={3} />
-                      <span>ADD CATEGORY</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const status = await saveCategoriesAsync(categoriesDraft, authToken);
-                        showToast(
-                          status.cloudSynced || status.serverSynced
-                            ? 'Categories synced LIVE to all browsers!'
-                            : 'Categories saved on THIS browser only — connect Live Cloud!'
-                        );
-                      }}
-                      className="h-10 px-5 border-2 border-[#0F172A] bg-white hover:bg-[#F1F5F9] text-[#0F172A] text-xs font-black cursor-pointer shrink-0"
-                    >
-                      SAVE ALL
-                    </button>
+                <WpMetaBox title="CATEGORIES MANAGER (নাম ও ছবি)">
+                  <form onSubmit={handleAddCategory} className="space-y-2.5">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                      <input
+                        type="text"
+                        value={newCategoryName}
+                        onChange={(e) => setNewCategoryName(e.target.value)}
+                        placeholder="NEW CATEGORY NAME (যেমন: SHIRT, HOODIE, SAREE)..."
+                        className="flex-1 h-10 px-3 border-2 border-[#0F172A] bg-white text-xs sm:text-sm font-bold focus:border-[#007562] focus:outline-none"
+                      />
+                      <label className="h-10 px-3.5 border-2 border-dashed border-[#007562] bg-emerald-50 hover:bg-emerald-100 text-[#007562] text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors">
+                        <Upload className="w-4 h-4" />
+                        <span>{newCategoryImage ? 'CHANGE PHOTO' : 'ADD PHOTO'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => void handleNewCategoryImageUpload(e)}
+                          className="hidden"
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        className="h-10 px-5 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <Plus className="w-4 h-4" strokeWidth={3} />
+                        <span>ADD CATEGORY</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const status = await saveCategoriesAsync(categoriesDraft, authToken);
+                          showToast(
+                            status.cloudSynced || status.serverSynced
+                              ? 'Categories synced LIVE to all browsers!'
+                              : 'Categories saved on THIS browser only — connect Live Cloud!'
+                          );
+                        }}
+                        className="h-10 px-5 border-2 border-[#0F172A] bg-white hover:bg-[#F1F5F9] text-[#0F172A] text-xs font-black cursor-pointer shrink-0"
+                      >
+                        SAVE ALL
+                      </button>
+                    </div>
+
+                    {/* Optional image preview or URL paste for the new category */}
+                    <div className="flex items-center gap-2">
+                      {newCategoryImage && (
+                        <div className="relative w-16 h-10 rounded-xs overflow-hidden border border-[#CBD5E1] bg-white shrink-0">
+                          <img
+                            src={newCategoryImage}
+                            alt="New category preview"
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setNewCategoryImage('')}
+                            aria-label="Remove new category photo"
+                            className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center cursor-pointer"
+                          >
+                            <X className="w-2.5 h-2.5" strokeWidth={3} />
+                          </button>
+                        </div>
+                      )}
+                      <input
+                        type="url"
+                        value={newCategoryImage.startsWith('data:') ? '' : newCategoryImage}
+                        onChange={(e) => setNewCategoryImage(e.target.value)}
+                        placeholder="অথবা ছবির লিংক (URL) এখানে পেস্ট করুন (ঐচ্ছিক)..."
+                        className="normal-case flex-1 h-8 px-2.5 border border-[#CBD5E1] bg-white text-[11px] font-semibold focus:border-[#007562] focus:outline-none"
+                      />
+                    </div>
                   </form>
                 </WpMetaBox>
 
@@ -2910,6 +3007,57 @@ export function VendorDashboardModal({
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
+                            </div>
+
+                            {/* Category photo control row */}
+                            <div className="flex items-center gap-2 pl-9">
+                              <div className="w-20 h-12 rounded-xs overflow-hidden border border-[#CBD5E1] bg-white flex items-center justify-center shrink-0">
+                                {cat.image ? (
+                                  <img
+                                    src={cat.image}
+                                    alt={cat.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <ImageIcon className="w-5 h-5 text-slate-300" />
+                                )}
+                              </div>
+                              <div className="flex-1 min-w-0 space-y-1">
+                                <div className="flex items-center gap-1.5">
+                                  <label className="h-7 px-2.5 bg-[#007562] hover:bg-[#005C4D] text-white text-[10px] font-black rounded-xs inline-flex items-center gap-1 cursor-pointer transition-colors">
+                                    <Camera className="w-3 h-3" />
+                                    <span>{cat.image ? 'ছবি পরিবর্তন' : 'ছবি যোগ করুন'}</span>
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={(e) => void handleCategoryImageUpload(cat.id, e)}
+                                      className="hidden"
+                                    />
+                                  </label>
+                                  {cat.image && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleRemoveCategoryImage(cat.id)}
+                                      className="h-7 px-2 border border-[#FCA5A5] bg-white hover:bg-[#FEE2E2] text-[#DC2626] text-[10px] font-extrabold rounded-xs cursor-pointer"
+                                    >
+                                      মুছুন
+                                    </button>
+                                  )}
+                                </div>
+                                <input
+                                  type="url"
+                                  value={cat.image?.startsWith('data:') ? '' : cat.image || ''}
+                                  onChange={(e) =>
+                                    setCategoriesDraft((prev) =>
+                                      prev.map((c) =>
+                                        c.id === cat.id ? { ...c, image: e.target.value } : c
+                                      )
+                                    )
+                                  }
+                                  placeholder="অথবা ছবির URL দিন (তারপর SAVE ALL)"
+                                  className="normal-case w-full h-6.5 px-2 border border-[#CBD5E1] bg-white text-[10px] font-semibold focus:border-[#007562] focus:outline-none rounded-xs"
+                                />
+                              </div>
                             </div>
 
                             {/* Subcategories under this category */}

@@ -1,0 +1,72 @@
+import { useMemo } from 'react';
+import { LayoutGrid } from 'lucide-react';
+import type { Category, Product } from '../../types';
+import { SafeImage } from '../common/SafeImage';
+
+interface CategoryStripProps {
+  categories: Category[];
+  products: Product[];
+  onSelectCategory: (categorySlug: string) => void;
+}
+
+export function CategoryStrip({
+  categories,
+  products,
+  onSelectCategory,
+}: CategoryStripProps) {
+  const fallbackImagesByCategory = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of products) {
+      const key = (p.category || '').trim().toLowerCase();
+      if (key && p.image && !map.has(key)) {
+        map.set(key, p.image);
+      }
+    }
+    return map;
+  }, [products]);
+
+  if (categories.length === 0) return null;
+
+  return (
+    <section
+      aria-label="Shop by category"
+      className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-1.5 pb-0.5"
+    >
+      <div className="flex overflow-x-auto no-scrollbar gap-1.5 pb-0.5">
+        {categories.map((cat) => {
+          const slugKey = (cat.slug || '').trim().toLowerCase();
+          const nameKey = (cat.name || '').trim().toLowerCase();
+          const imageSrc =
+            (cat.image || '').trim() ||
+            fallbackImagesByCategory.get(slugKey) ||
+            fallbackImagesByCategory.get(nameKey) ||
+            '';
+
+          return (
+            <button
+              key={cat.id || cat.slug}
+              type="button"
+              onClick={() => onSelectCategory(cat.slug || cat.name)}
+              className="group bg-white border border-[#E5E7EB] hover:border-[#F26522] rounded-[3px] overflow-hidden transition-all hover:shadow-sm cursor-pointer text-center shrink-0 w-[94px] sm:w-[104px] lg:w-[114px] flex flex-col"
+            >
+              <div className="w-full h-[54px] sm:h-[60px] lg:h-[64px] overflow-hidden bg-[#F8FAFC] flex items-center justify-center">
+                {imageSrc ? (
+                  <SafeImage
+                    src={imageSrc}
+                    alt={cat.name}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                ) : (
+                  <LayoutGrid className="w-5 h-5 text-gray-300" />
+                )}
+              </div>
+              <span className="px-1 py-1 text-[10px] sm:text-[10.5px] font-bold text-[#111827] group-hover:text-[#F26522] transition-colors truncate normal-case leading-tight block">
+                {cat.name}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
