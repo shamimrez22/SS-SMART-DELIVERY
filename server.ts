@@ -1583,6 +1583,403 @@ async function createServer(): Promise<void> {
     }
   });
 
+  // 10. Dynamic OpenGraph preview & binary image routes for WhatsApp/Facebook product & landing page previews
+  const escapeHtmlAttr = (val: string): string =>
+    val
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  const getPublicOrigin = (req: express.Request): string => {
+    const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+      .split(',')[0]
+      .trim();
+    const proto = rawProto === 'http' || rawProto === 'https' ? rawProto : 'https';
+    const rawHost = String(req.headers['x-forwarded-host'] || req.get('host') || '')
+      .split(',')[0]
+      .trim();
+    return rawHost ? `${proto}://${rawHost}` : '';
+  };
+
+  interface FsConfig {
+    projectId: string;
+    firestoreDatabaseId: string;
+  }
+
+  let cachedFsConfig: FsConfig | null | undefined;
+  const getFsConfig = (): FsConfig | null => {
+    if (cachedFsConfig !== undefined) return cachedFsConfig;
+    try {
+      const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+      if (!fs.existsSync(cfgPath)) {
+        cachedFsConfig = null;
+        return null;
+      }
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Partial<FsConfig>;
+      if (parsed.projectId && parsed.firestoreDatabaseId) {
+        cachedFsConfig = {
+          projectId: parsed.projectId,
+          firestoreDatabaseId: parsed.firestoreDatabaseId,
+        };
+        return cachedFsConfig;
+      }
+    } catch {
+      // Ignore missing/invalid config
+    }
+    cachedFsConfig = null;
+    return null;
+  };
+
+  const decodeFsValue = (val: unknown): unknown => {
+    if (!val || typeof val !== 'object') return undefined;
+    const v = val as Record<string, unknown>;
+    if ('stringValue' in v) return String(v.stringValue ?? '');
+    if ('integerValue' in v) return Number(v.integerValue);
+    if ('doubleValue' in v) return Number(v.doubleValue);
+    if ('booleanValue' in v) return Boolean(v.booleanValue);
+    if ('nullValue' in v) return null;
+    if ('arrayValue' in v) {
+      const arr = (v.arrayValue as { values?: unknown[] })?.values;
+      return Array.isArray(arr) ? arr.map(decodeFsValue) : [];
+    }
+    if ('mapValue' in v) {
+      const fields = (v.mapValue as { fields?: Record<string, unknown> })?.fields || {};
+      const obj: Record<string, unknown> = {};
+      for (const [k, fv] of Object.entries(fields)) {
+        obj[k] = decodeFsValue(fv);
+      }
+      return obj;
+    }
+    return undefined;
+  };
+
+  const decodeFsDoc = (doc: unknown): Record<string, unknown> | null => {
+    if (!doc || typeof doc !== 'object') return null;
+    const fields = (doc as { fields?: Record<string, unknown> }).fields;
+    if (!fields) return null;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[k] = decodeFsValue(v);
+    }
+    return out;
+  };
+
+  let fsProductsCache: { items: Record<string, unknown>[]; fetchedAt: number } | null = null;
+  let fsLandingsCache: { items: Record<string, unknown>[]; fetchedAt: number } | null = null;
+  const FS_CACHE_TTL_MS = 60_000;
+
+  const fetchFsCollection = async (collectionId: string): Promise<Record<string, unknown>[]> => {
+    const cfg = getFsConfig();
+    if (!cfg) return [];
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      cfg.projectId
+    )}/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents:runQuery`;
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'id' },
+                op: 'NOT_EQUAL',
+                value: { stringValue: '' },
+              },
+            },
+            limit: 100,
+          },
+        }),
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!resp.ok) return [];
+      const rows = (await resp.json()) as Array<{ document?: unknown }>;
+      if (!Array.isArray(rows)) return [];
+      const items: Record<string, unknown>[] = [];
+      for (const row of rows) {
+        const decoded = decodeFsDoc(row.document);
+        if (decoded) items.push(decoded);
+      }
+      return items;
+    } catch {
+      return [];
+    }
+  };
+
+  const getAllProductsForOg = async (): Promise<Record<string, unknown>[]> => {
+    if (storeDB.products.length > 0) return storeDB.products;
+    if (fsProductsCache && Date.now() - fsProductsCache.fetchedAt < FS_CACHE_TTL_MS) {
+      return fsProductsCache.items;
+    }
+    const items = await fetchFsCollection('products');
+    if (items.length > 0) {
+      fsProductsCache = { items, fetchedAt: Date.now() };
+    }
+    return items;
+  };
+
+  const getAllLandingsForOg = async (): Promise<Record<string, unknown>[]> => {
+    if (storeDB.landingPages.length > 0) {
+      return storeDB.landingPages as unknown as Record<string, unknown>[];
+    }
+    if (fsLandingsCache && Date.now() - fsLandingsCache.fetchedAt < FS_CACHE_TTL_MS) {
+      return fsLandingsCache.items;
+    }
+    const items = await fetchFsCollection('landingPages');
+    if (items.length > 0) {
+      fsLandingsCache = { items, fetchedAt: Date.now() };
+    }
+    return items;
+  };
+
+  const findProductByKeyAsync = async (
+    keyRaw: string
+  ): Promise<Record<string, unknown> | undefined> => {
+    const key = keyRaw.trim().toLowerCase();
+    if (!key) return undefined;
+    const all = await getAllProductsForOg();
+    const match = all.find(
+      (p) =>
+        String(p.sku || '').trim().toLowerCase() === key ||
+        String(p.id || '').trim().toLowerCase() === key
+    );
+    if (match) return match;
+    // Retry Firestore directly if local storeDB didn't contain this product
+    if (storeDB.products.length > 0) {
+      const fsItems =
+        fsProductsCache && Date.now() - fsProductsCache.fetchedAt < FS_CACHE_TTL_MS
+          ? fsProductsCache.items
+          : await fetchFsCollection('products');
+      if (fsItems.length > 0) {
+        fsProductsCache = { items: fsItems, fetchedAt: Date.now() };
+      }
+      return fsItems.find(
+        (p) =>
+          String(p.sku || '').trim().toLowerCase() === key ||
+          String(p.id || '').trim().toLowerCase() === key
+      );
+    }
+    return undefined;
+  };
+
+  const findLandingBySlugAsync = async (
+    slugRaw: string
+  ): Promise<Record<string, unknown> | undefined> => {
+    const slug = slugRaw.trim().toLowerCase();
+    if (!slug) return undefined;
+    const all = await getAllLandingsForOg();
+    const match = all.find((item) => String(item.slug || '').trim().toLowerCase() === slug);
+    if (match) return match;
+    if (storeDB.landingPages.length > 0) {
+      const fsItems =
+        fsLandingsCache && Date.now() - fsLandingsCache.fetchedAt < FS_CACHE_TTL_MS
+          ? fsLandingsCache.items
+          : await fetchFsCollection('landingPages');
+      if (fsItems.length > 0) {
+        fsLandingsCache = { items: fsItems, fetchedAt: Date.now() };
+      }
+      return fsItems.find((item) => String(item.slug || '').trim().toLowerCase() === slug);
+    }
+    return undefined;
+  };
+
+  const pickGalleryImage = (
+    product: Record<string, unknown> | undefined,
+    lpMainImage: string | undefined,
+    imgIdxRaw: unknown
+  ): string => {
+    const list: string[] = [];
+    if (lpMainImage) {
+      const safeMain = isSafeImageSrc(lpMainImage);
+      if (safeMain) list.push(safeMain);
+    }
+    if (product) {
+      const gallery = Array.isArray(product.gallery) ? product.gallery : [];
+      const base = gallery.length > 0 ? gallery : [product.image];
+      for (const entry of base) {
+        const safe = isSafeImageSrc(entry);
+        if (safe && !list.includes(safe)) list.push(safe);
+      }
+      if (list.length === 0) {
+        const fallback = isSafeImageSrc(product.image);
+        if (fallback) list.push(fallback);
+      }
+    }
+    const idx = Number.parseInt(String(imgIdxRaw ?? '0'), 10);
+    if (Number.isFinite(idx) && idx >= 0 && idx < list.length) {
+      return list[idx];
+    }
+    return list[0] || '';
+  };
+
+  const detectImageMime = (src: string): string => {
+    const dataMatch = /^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,/i.exec(src);
+    if (dataMatch) {
+      const m = dataMatch[1].toLowerCase();
+      return m === 'image/jpg' ? 'image/jpeg' : m;
+    }
+    if (/\.png(\?|$)/i.test(src)) return 'image/png';
+    if (/\.webp(\?|$)/i.test(src)) return 'image/webp';
+    if (/\.gif(\?|$)/i.test(src)) return 'image/gif';
+    return 'image/jpeg';
+  };
+
+  const sendOgImageResponse = (rawImage: unknown, res: express.Response): void => {
+    const src = isSafeImageSrc(rawImage);
+    if (!src) {
+      res.status(404).end();
+      return;
+    }
+    if (/^https?:\/\//i.test(src)) {
+      res.redirect(302, src);
+      return;
+    }
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,(.+)$/i.exec(src);
+    if (!match) {
+      res.status(404).end();
+      return;
+    }
+    const mime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+    try {
+      const buf = Buffer.from(match[2], 'base64');
+      res.setHeader('Content-Type', mime);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(buf);
+    } catch {
+      res.status(404).end();
+    }
+  };
+
+  app.get('/api/og-image/product/:key', async (req, res) => {
+    const key = String(req.params.key || '');
+    const product = await findProductByKeyAsync(key);
+    if (!product) {
+      res.status(404).end();
+      return;
+    }
+    const chosen = pickGalleryImage(product, undefined, req.query.img);
+    sendOgImageResponse(chosen, res);
+  });
+
+  app.get('/api/og-image/lp/:slug', async (req, res) => {
+    const slug = String(req.params.slug || '').trim().toLowerCase();
+    const lp = await findLandingBySlugAsync(slug);
+    if (!lp) {
+      res.status(404).end();
+      return;
+    }
+    const linked = await findProductByKeyAsync(String(lp.productId || ''));
+    const chosen = pickGalleryImage(linked, String(lp.mainImage || ''), req.query.img);
+    sendOgImageResponse(chosen, res);
+  });
+
+  const resolveOgMeta = async (
+    req: express.Request
+  ): Promise<{ title: string; description: string; image: string; imageMime: string; url: string } | null> => {
+    const origin = getPublicOrigin(req);
+    const lpParam = typeof req.query.lp === 'string' ? req.query.lp.trim() : '';
+    const productParam = typeof req.query.product === 'string' ? req.query.product.trim() : '';
+    const imgIdx = Number.parseInt(String(req.query.img ?? '0'), 10);
+    const imgSuffix = Number.isFinite(imgIdx) && imgIdx > 0 ? `?img=${imgIdx}` : '';
+    const urlImgSuffix = Number.isFinite(imgIdx) && imgIdx > 0 ? `&img=${imgIdx}` : '';
+
+    if (lpParam) {
+      const lp = await findLandingBySlugAsync(lpParam);
+      if (!lp) return null;
+      const linked = await findProductByKeyAsync(String(lp.productId || ''));
+      const rawImg = pickGalleryImage(linked, String(lp.mainImage || ''), req.query.img);
+      const lpSlug = String(lp.slug || lpParam);
+      const image = /^https?:\/\//i.test(rawImg)
+        ? rawImg
+        : rawImg && origin
+          ? `${origin}/api/og-image/lp/${encodeURIComponent(lpSlug)}${imgSuffix}`
+          : '';
+      const price = Number(lp.offerPrice || linked?.price || 0);
+      return {
+        title: `${String(lp.headline || linked?.name || 'Product')}${price > 0 ? ` — ৳${price}` : ''}`,
+        description:
+          String(lp.subheadline || linked?.description || linked?.descriptionEn || '').slice(
+            0,
+            220
+          ) || 'SS SMART DELIVERY — Cash on Delivery across Bangladesh.',
+        image,
+        imageMime: rawImg ? detectImageMime(rawImg) : 'image/jpeg',
+        url: origin ? `${origin}/?lp=${encodeURIComponent(lpSlug)}${urlImgSuffix}` : '',
+      };
+    }
+
+    if (productParam) {
+      const product = await findProductByKeyAsync(productParam);
+      if (!product) return null;
+      const name = String(product.name || 'Product').trim();
+      const basePrice = Number(product.price || 0);
+      const disc = Number(product.discountPercent || 0);
+      const finalPrice =
+        disc > 0 && disc < 100 ? Math.round(basePrice * (1 - disc / 100)) : basePrice;
+      const sku = String(product.sku || product.id || productParam).trim();
+      const rawImg = pickGalleryImage(product, undefined, req.query.img);
+      const image = /^https?:\/\//i.test(rawImg)
+        ? rawImg
+        : rawImg && origin
+          ? `${origin}/api/og-image/product/${encodeURIComponent(sku)}${imgSuffix}`
+          : '';
+      const descBase = String(product.description || product.descriptionEn || '').trim();
+      const viewLanding = req.query.view === 'landing' ? '&view=landing' : '';
+      return {
+        title: `${name}${finalPrice > 0 ? ` — ৳${finalPrice}` : ''} | SS SMART DELIVERY`,
+        description: (descBase || `SKU: ${sku} — অর্ডার করতে ক্লিক করুন। Cash on Delivery across Bangladesh.`).slice(
+          0,
+          220
+        ),
+        image,
+        imageMime: rawImg ? detectImageMime(rawImg) : 'image/jpeg',
+        url: origin ? `${origin}/?product=${encodeURIComponent(sku)}${viewLanding}${urlImgSuffix}` : '',
+      };
+    }
+
+    return null;
+  };
+
+  const injectOgMeta = (
+    html: string,
+    meta: { title: string; description: string; image: string; imageMime: string; url: string }
+  ): string => {
+    const safeTitle = escapeHtmlAttr(meta.title);
+    const safeDesc = escapeHtmlAttr(meta.description);
+    let out = html
+      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+      .replace(
+        /<meta\s+name="description"[\s\S]*?\/>/i,
+        `<meta name="description" content="${safeDesc}" />`
+      )
+      .replace(
+        /<meta\s+property="og:title"[\s\S]*?\/>/i,
+        `<meta property="og:title" content="${safeTitle}" />`
+      )
+      .replace(
+        /<meta\s+property="og:description"[\s\S]*?\/>/i,
+        `<meta property="og:description" content="${safeDesc}" />`
+      );
+    const extraTags: string[] = [];
+    if (meta.url) {
+      extraTags.push(`<meta property="og:url" content="${escapeHtmlAttr(meta.url)}" />`);
+    }
+    if (meta.image) {
+      const safeImg = escapeHtmlAttr(meta.image);
+      extraTags.push(`<meta property="og:image" content="${safeImg}" />`);
+      extraTags.push(`<meta property="og:image:secure_url" content="${safeImg}" />`);
+      extraTags.push(`<meta property="og:image:type" content="${escapeHtmlAttr(meta.imageMime)}" />`);
+      extraTags.push(`<meta property="og:image:alt" content="${safeTitle}" />`);
+      extraTags.push(`<meta name="twitter:image" content="${safeImg}" />`);
+    }
+    if (extraTags.length > 0) {
+      out = out.replace('</head>', `    ${extraTags.join('\n    ')}\n  </head>`);
+    }
+    return out;
+  };
+
   // Mount Vite middleware in dev or serve built assets in production
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
@@ -1590,13 +1987,34 @@ async function createServer(): Promise<void> {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.get('/', async (req, res, next) => {
+      const ogMeta = await resolveOgMeta(req);
+      if (!ogMeta) {
+        next();
+        return;
+      }
+      try {
+        const indexPath = path.resolve(__dirname, 'index.html');
+        const template = fs.readFileSync(indexPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(injectOgMeta(transformed, ogMeta));
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', async (req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
+        const ogMeta = await resolveOgMeta(req);
+        if (ogMeta) {
+          const html = fs.readFileSync(indexFile, 'utf-8');
+          res.status(200).set({ 'Content-Type': 'text/html' }).send(injectOgMeta(html, ogMeta));
+          return;
+        }
         res.sendFile(indexFile);
       } else {
         res.status(404).send('Build output not found. Run npm run build first.');

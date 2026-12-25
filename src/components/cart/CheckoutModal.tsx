@@ -15,8 +15,9 @@ import { trackFbContact, trackFbPurchase } from '../../utils/facebookPixel';
 import { formatBDT, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
 import { submitPaymentMessage } from '../../utils/paymentMessagesManager';
+import { getProductShareUrl } from '../../utils/scaledStore';
 import { SafeImage } from '../common/SafeImage';
-import { DEFAULT_WHATSAPP_WELCOME_MESSAGE, WhatsAppIcon } from '../common/WhatsAppButton';
+import { PRODUCT_WHATSAPP_INTRO, WhatsAppIcon } from '../common/WhatsAppButton';
 
 interface CheckoutModalProps {
   open: boolean;
@@ -334,7 +335,7 @@ export function CheckoutModal({
                 return (
                   <a
                     href={`https://wa.me/${waNum}?text=${encodeURIComponent(
-                      `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\nOrder ID: ${confirmedOrder.id}\nনাম: ${confirmedOrder.customerName}\nমোট: ${formatBDT(confirmedOrder.total)}`
+                      `আসসালামু আলাইকুম! আমি একটি অর্ডার করেছি।${confirmedOrder.items[0]?.sku ? `\n\n${getProductShareUrl(confirmedOrder.items[0].sku)}` : ''}\n\nOrder ID: ${confirmedOrder.id}\nনাম: ${confirmedOrder.customerName}\nমোট: ${formatBDT(confirmedOrder.total)}`
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -837,7 +838,7 @@ export function CheckoutModal({
                 return (
                   <a
                     href={`https://wa.me/${waNum}?text=${encodeURIComponent(
-                      `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n${items
+                      `${PRODUCT_WHATSAPP_INTRO}${items[0]?.sku ? `\n\n${getProductShareUrl(items[0].sku)}` : ''}\n\n${items
                         .map(
                           (i, idx) =>
                             `• ${i.name}${getItemVariant(i, idx) ? ` (সাইজ: ${getItemVariant(i, idx)})` : ''} x${i.quantity} - ${formatBDT(i.price * i.quantity)}`

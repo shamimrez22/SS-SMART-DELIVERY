@@ -25,7 +25,7 @@ import { getLandingPageUrl, getProductAutoLandingUrl } from '../../utils/scaledS
 import { trackLandingEvent } from '../../utils/trackingManager';
 import { BrandLogo } from '../common/BrandLogo';
 import { SafeImage } from '../common/SafeImage';
-import { DEFAULT_WHATSAPP_WELCOME_MESSAGE } from '../common/WhatsAppButton';
+import { buildProductWhatsAppMessage } from '../common/WhatsAppButton';
 
 interface LandingPageViewProps {
   config: LandingPageConfig;
@@ -306,10 +306,12 @@ export function LandingPageView({
   const deliveryCharge = area === 'dhaka' ? effectiveDhakaCharge : effectiveOutsideCharge;
   const total = subtotal + deliveryCharge;
   const saveAmount = Math.max(0, (effectiveRegularPrice - unitPrice) * qty);
-  const shareUrl =
-    config.id.startsWith('auto-lp-') && displayProduct?.sku
+  const baseShareUrl =
+    (isUsingOverride || config.id.startsWith('auto-lp-')) && displayProduct?.sku
       ? getProductAutoLandingUrl(displayProduct.sku)
       : getLandingPageUrl(config.slug);
+  const shareUrl =
+    activeImageIdx > 0 ? `${baseShareUrl}&img=${activeImageIdx}` : baseShareUrl;
 
   const handleCopyShareLink = async () => {
     try {
@@ -527,7 +529,16 @@ export function LandingPageView({
             <div className="flex justify-center -mt-6 sm:-mt-7 mb-3 relative z-10">
               <a
                 href={`https://wa.me/${sanitizePhoneForWhatsApp(settings.whatsapp)}?text=${encodeURIComponent(
-                  `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n• পণ্য: ${displayProduct?.name || config.headline} (${formatBDT(unitPrice)})\n• লিংক: ${shareUrl}`
+                  buildProductWhatsAppMessage({
+                    name: displayProduct?.name || config.headline,
+                    sku: displayProduct?.sku,
+                    postId: displayProduct?.postId,
+                    variant: selectedVariant || undefined,
+                    quantity: qty,
+                    priceText: formatBDT(total),
+                    productUrl: shareUrl,
+                    imageUrl: activeImage || displayProduct?.image,
+                  })
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -663,7 +674,16 @@ export function LandingPageView({
                       </div>
                       <a
                         href={`https://wa.me/${sanitizePhoneForWhatsApp(settings.whatsapp)}?text=${encodeURIComponent(
-                          `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n• পণ্য: ${displayProduct?.name || config.headline} (${formatBDT(unitPrice)})\n• লিংক: ${shareUrl}`
+                          buildProductWhatsAppMessage({
+                            name: displayProduct?.name || config.headline,
+                            sku: displayProduct?.sku,
+                            postId: displayProduct?.postId,
+                            variant: selectedVariant || undefined,
+                            quantity: qty,
+                            priceText: formatBDT(total),
+                            productUrl: shareUrl,
+                            imageUrl: activeImage || displayProduct?.image,
+                          })
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -1067,9 +1087,16 @@ export function LandingPageView({
               href={`https://wa.me/${sanitizePhoneForWhatsApp(
                 settings.whatsapp || settings.phone || DEFAULT_SITE_SETTINGS.whatsapp
               )}?text=${encodeURIComponent(
-                `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n• পণ্য: "${displayProduct?.name || config.headline}" (${formatBDT(
-                  total
-                )})`
+                buildProductWhatsAppMessage({
+                  name: displayProduct?.name || config.headline,
+                  sku: displayProduct?.sku,
+                  postId: displayProduct?.postId,
+                  variant: selectedVariant || undefined,
+                  quantity: qty,
+                  priceText: formatBDT(total),
+                  productUrl: shareUrl,
+                  imageUrl: activeImage || displayProduct?.image,
+                })
               )}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -1106,9 +1133,16 @@ export function LandingPageView({
               href={`https://wa.me/${sanitizePhoneForWhatsApp(
                 settings.whatsapp || settings.phone || DEFAULT_SITE_SETTINGS.whatsapp
               )}?text=${encodeURIComponent(
-                `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n• পণ্য: "${displayProduct?.name || config.headline}" (${formatBDT(
-                  total
-                )})`
+                buildProductWhatsAppMessage({
+                  name: displayProduct?.name || config.headline,
+                  sku: displayProduct?.sku,
+                  postId: displayProduct?.postId,
+                  variant: selectedVariant || undefined,
+                  quantity: qty,
+                  priceText: formatBDT(total),
+                  productUrl: shareUrl,
+                  imageUrl: activeImage || displayProduct?.image,
+                })
               )}`}
               target="_blank"
               rel="noopener noreferrer"

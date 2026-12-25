@@ -6,6 +6,40 @@ import { sanitizePhoneForWhatsApp } from '../../utils/formatters';
 export const DEFAULT_WHATSAPP_WELCOME_MESSAGE =
   'আসসালামু আলাইকুম! SS Smart Delivery-তে আপনাকে স্বাগতম। এই পণ্য বা যেকোনো পণ্য সম্পর্কে জানতে এখানে মেসেজ করুন, আমাদের প্রতিনিধি আপনার সাথে যোগাযোগ করবে।';
 
+export const PRODUCT_WHATSAPP_INTRO =
+  'আসসালামু আলাইকুম! আমি এই পণ্য সম্পর্কে জানতে চাই এবং নিতে চাই।';
+
+export function buildProductWhatsAppMessage(params: {
+  name: string;
+  priceText: string;
+  sku?: string;
+  postId?: string;
+  variant?: string;
+  quantity?: number;
+  productUrl?: string;
+  imageUrl?: string;
+}): string {
+  const lines: string[] = [PRODUCT_WHATSAPP_INTRO, ''];
+  if (params.productUrl) {
+    lines.push(params.productUrl);
+    lines.push('');
+  }
+  lines.push(`• পণ্য: ${params.name}`);
+  if (params.sku) lines.push(`• SKU: ${params.sku}`);
+  if (params.postId) lines.push(`• POST ID: ${params.postId}`);
+  if (params.variant) lines.push(`• সাইজ: ${params.variant}`);
+  if (params.quantity && params.quantity > 0) lines.push(`• পরিমাণ: ${params.quantity} পিস`);
+  lines.push(`• মূল্য: ${params.priceText}`);
+  if (
+    params.imageUrl &&
+    /^https?:\/\//i.test(params.imageUrl.trim()) &&
+    params.imageUrl.trim().length <= 500
+  ) {
+    lines.push(`• ছবি: ${params.imageUrl.trim()}`);
+  }
+  return lines.join('\n');
+}
+
 export function WhatsAppIcon({ className = 'w-5 h-5' }: { className?: string }) {
   return (
     <svg

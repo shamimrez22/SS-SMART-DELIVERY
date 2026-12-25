@@ -22,8 +22,9 @@ import {
   sanitizePhoneForLink,
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
+import { getProductShareUrl } from '../../utils/scaledStore';
 import { SafeImage } from '../common/SafeImage';
-import { DEFAULT_WHATSAPP_WELCOME_MESSAGE } from '../common/WhatsAppButton';
+import { buildProductWhatsAppMessage } from '../common/WhatsAppButton';
 
 function WhatsAppIcon({ className = 'w-5 h-5' }: { className?: string }) {
   return (
@@ -103,8 +104,20 @@ export function ProductDetailPage({
   const outOfStock = product.stock <= 0;
   const whatsappNumber = sanitizePhoneForWhatsApp(settings?.whatsapp || settings?.phone || '01711004422');
   const callNumber = sanitizePhoneForLink(settings?.phone || settings?.whatsapp || '+8801711004422');
+  const baseProductShareUrl = getProductShareUrl(product.sku || product.id);
+  const productShareUrl =
+    activeThumbIdx > 0 ? `${baseProductShareUrl}&img=${activeThumbIdx}` : baseProductShareUrl;
   const whatsappMessage = encodeURIComponent(
-    `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n• পণ্য: ${product.name}\n• SKU: ${product.sku}${product.postId ? `\n• POST ID: ${product.postId}` : ''}${selectedVariant ? `\n• সাইজ: ${selectedVariant}` : ''}\n• পরিমাণ: ${quantity} পিস\n• মূল্য: ${formatBDT(finalPrice * quantity)}`
+    buildProductWhatsAppMessage({
+      name: product.name,
+      sku: product.sku,
+      postId: product.postId,
+      variant: selectedVariant || undefined,
+      quantity,
+      priceText: formatBDT(finalPrice * quantity),
+      productUrl: productShareUrl,
+      imageUrl: galleryImages[activeThumbIdx] || product.image,
+    })
   );
 
   const handleCopySku = async () => {
