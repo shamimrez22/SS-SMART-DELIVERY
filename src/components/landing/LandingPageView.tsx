@@ -25,6 +25,7 @@ import { getLandingPageUrl, getProductAutoLandingUrl } from '../../utils/scaledS
 import { trackLandingEvent } from '../../utils/trackingManager';
 import { BrandLogo } from '../common/BrandLogo';
 import { SafeImage } from '../common/SafeImage';
+import { DEFAULT_WHATSAPP_WELCOME_MESSAGE } from '../common/WhatsAppButton';
 
 interface LandingPageViewProps {
   config: LandingPageConfig;
@@ -526,7 +527,7 @@ export function LandingPageView({
             <div className="flex justify-center -mt-6 sm:-mt-7 mb-3 relative z-10">
               <a
                 href={`https://wa.me/${sanitizePhoneForWhatsApp(settings.whatsapp)}?text=${encodeURIComponent(
-                  `HELLO, I WANT TO ORDER: ${displayProduct?.name || config.headline} (${formatBDT(unitPrice)}) - ${shareUrl}`
+                  `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n• পণ্য: ${displayProduct?.name || config.headline} (${formatBDT(unitPrice)})\n• লিংক: ${shareUrl}`
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -662,7 +663,7 @@ export function LandingPageView({
                       </div>
                       <a
                         href={`https://wa.me/${sanitizePhoneForWhatsApp(settings.whatsapp)}?text=${encodeURIComponent(
-                          `HELLO, I WANT TO ORDER: ${displayProduct?.name || config.headline} (${formatBDT(unitPrice)}) - ${shareUrl}`
+                          `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n• পণ্য: ${displayProduct?.name || config.headline} (${formatBDT(unitPrice)})\n• লিংক: ${shareUrl}`
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -1066,9 +1067,9 @@ export function LandingPageView({
               href={`https://wa.me/${sanitizePhoneForWhatsApp(
                 settings.whatsapp || settings.phone || DEFAULT_SITE_SETTINGS.whatsapp
               )}?text=${encodeURIComponent(
-                `Assalamu Alaikum! "${displayProduct?.name || config.headline}" (${formatBDT(
+                `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n• পণ্য: "${displayProduct?.name || config.headline}" (${formatBDT(
                   total
-                )}) অর্ডার করতে চাই।`
+                )})`
               )}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -1105,9 +1106,9 @@ export function LandingPageView({
               href={`https://wa.me/${sanitizePhoneForWhatsApp(
                 settings.whatsapp || settings.phone || DEFAULT_SITE_SETTINGS.whatsapp
               )}?text=${encodeURIComponent(
-                `Assalamu Alaikum! "${displayProduct?.name || config.headline}" (${formatBDT(
+                `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n• পণ্য: "${displayProduct?.name || config.headline}" (${formatBDT(
                   total
-                )}) অর্ডার করতে চাই।`
+                )})`
               )}`}
               target="_blank"
               rel="noopener noreferrer"

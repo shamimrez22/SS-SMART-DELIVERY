@@ -23,6 +23,7 @@ import {
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
 import { SafeImage } from '../common/SafeImage';
+import { DEFAULT_WHATSAPP_WELCOME_MESSAGE } from '../common/WhatsAppButton';
 
 function WhatsAppIcon({ className = 'w-5 h-5' }: { className?: string }) {
   return (
@@ -103,7 +104,7 @@ export function ProductDetailPage({
   const whatsappNumber = sanitizePhoneForWhatsApp(settings?.whatsapp || settings?.phone || '01711004422');
   const callNumber = sanitizePhoneForLink(settings?.phone || settings?.whatsapp || '+8801711004422');
   const whatsappMessage = encodeURIComponent(
-    `আসসালামু আলাইকুম! আমি এই পণ্যটি অর্ডার করতে চাই:\n• পণ্য: ${product.name}\n• SKU: ${product.sku}${product.postId ? `\n• POST ID: ${product.postId}` : ''}${selectedVariant ? `\n• সাইজ: ${selectedVariant}` : ''}\n• পরিমাণ: ${quantity} পিস\n• মূল্য: ${formatBDT(finalPrice * quantity)}`
+    `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n• পণ্য: ${product.name}\n• SKU: ${product.sku}${product.postId ? `\n• POST ID: ${product.postId}` : ''}${selectedVariant ? `\n• সাইজ: ${selectedVariant}` : ''}\n• পরিমাণ: ${quantity} পিস\n• মূল্য: ${formatBDT(finalPrice * quantity)}`
   );
 
   const handleCopySku = async () => {

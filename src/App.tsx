@@ -13,7 +13,6 @@ import { AnnouncementNoticeBar } from './components/common/AnnouncementNoticeBar
 import { BkashPaymentModal } from './components/common/BkashPaymentModal';
 import { PaginationBar } from './components/common/PaginationBar';
 import { FloatingWhatsAppButton } from './components/common/WhatsAppButton';
-import { WhatsAppWelcomeModal } from './components/common/WhatsAppWelcomeModal';
 import { ContactPage } from './components/contact/ContactPage';
 import { InvoiceReportModal } from './components/invoice/InvoiceReportModal';
 import { LandingPageView } from './components/landing/LandingPageView';
@@ -1447,8 +1446,6 @@ export default function App() {
         settings={settings}
         raiseAboveSupport={!isStandaloneLanding && settings.showLiveSupport !== false}
       />
-
-      <WhatsAppWelcomeModal settings={settings} />
     </div>
   );
 }

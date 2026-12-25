@@ -16,7 +16,7 @@ import { formatBDT, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
 import { submitPaymentMessage } from '../../utils/paymentMessagesManager';
 import { SafeImage } from '../common/SafeImage';
-import { WhatsAppIcon } from '../common/WhatsAppButton';
+import { DEFAULT_WHATSAPP_WELCOME_MESSAGE, WhatsAppIcon } from '../common/WhatsAppButton';
 
 interface CheckoutModalProps {
   open: boolean;
@@ -334,7 +334,7 @@ export function CheckoutModal({
                 return (
                   <a
                     href={`https://wa.me/${waNum}?text=${encodeURIComponent(
-                      `Assalamu Alaikum! আমি একটি অর্ডার করেছি।\nOrder ID: ${confirmedOrder.id}\nনাম: ${confirmedOrder.customerName}\nমোট: ${formatBDT(confirmedOrder.total)}`
+                      `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\nOrder ID: ${confirmedOrder.id}\nনাম: ${confirmedOrder.customerName}\nমোট: ${formatBDT(confirmedOrder.total)}`
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -837,7 +837,7 @@ export function CheckoutModal({
                 return (
                   <a
                     href={`https://wa.me/${waNum}?text=${encodeURIComponent(
-                      `Assalamu Alaikum! আমি অর্ডার করতে চাই:\n${items
+                      `${DEFAULT_WHATSAPP_WELCOME_MESSAGE}\n\n${items
                         .map(
                           (i, idx) =>
                             `• ${i.name}${getItemVariant(i, idx) ? ` (সাইজ: ${getItemVariant(i, idx)})` : ''} x${i.quantity} - ${formatBDT(i.price * i.quantity)}`

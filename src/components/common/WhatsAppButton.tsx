@@ -3,6 +3,9 @@ import type { SiteSettings } from '../../types';
 import { trackFbContact } from '../../utils/facebookPixel';
 import { sanitizePhoneForWhatsApp } from '../../utils/formatters';
 
+export const DEFAULT_WHATSAPP_WELCOME_MESSAGE =
+  'আসসালামু আলাইকুম! SS Smart Delivery-তে আপনাকে স্বাগতম। এই পণ্য বা যেকোনো পণ্য সম্পর্কে জানতে এখানে মেসেজ করুন, আমাদের প্রতিনিধি আপনার সাথে যোগাযোগ করবে।';
+
 export function WhatsAppIcon({ className = 'w-5 h-5' }: { className?: string }) {
   return (
     <svg
@@ -30,9 +33,7 @@ export function FloatingWhatsAppButton({
   );
   if (!waNumber) return null;
 
-  const message = encodeURIComponent(
-    `Assalamu Alaikum! ${settings.siteName} থেকে একটি পণ্য সম্পর্কে জানতে চাই।`
-  );
+  const message = encodeURIComponent(DEFAULT_WHATSAPP_WELCOME_MESSAGE);
 
   return (
     <a

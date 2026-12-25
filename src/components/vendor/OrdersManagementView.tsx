@@ -993,7 +993,6 @@ export function OrdersManagementView({
                           )}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          data-wa-direct="true"
                           title="WHATSAPP MESSAGE"
                           className="w-6.5 h-6.5 rounded-xs bg-[#25D366] hover:bg-[#1EBE5D] text-white flex items-center justify-center transition-colors shadow-2xs"
                         >

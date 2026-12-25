@@ -24,7 +24,7 @@ import {
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
 import { BrandLogo } from '../common/BrandLogo';
-import { WhatsAppIcon } from '../common/WhatsAppButton';
+import { DEFAULT_WHATSAPP_WELCOME_MESSAGE, WhatsAppIcon } from '../common/WhatsAppButton';
 
 interface FooterProps {
   settings: SiteSettings;
@@ -139,7 +139,7 @@ export function Footer({
                 <div className="pt-1.5">
                   <a
                     href={`https://wa.me/${safeWhatsAppHref}?text=${encodeURIComponent(
-                      `Assalamu Alaikum! ${settings.siteName} থেকে যোগাযোগ করছি।`
+                      DEFAULT_WHATSAPP_WELCOME_MESSAGE
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
