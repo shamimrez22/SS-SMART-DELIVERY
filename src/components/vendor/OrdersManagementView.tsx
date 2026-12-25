@@ -671,21 +671,21 @@ export function OrdersManagementView({
                       />
                     </td>
 
-                    {/* 1. CUSTOMER INFO + BIGGER COPY BUTTONS + ORDER ID & TIME (Tight Gaps, Bold Readable Text) */}
-                    <td className="py-1 px-2">
-                      <div className="space-y-0.5 max-w-[385px]">
-                        <div className="flex items-center justify-between gap-1.5 leading-none">
-                          <div className="min-w-0 text-[14px] font-black text-[#000000] normal-case flex items-center gap-1 leading-[1.12]">
-                            <span className="text-[11.5px] font-black text-[#1E293B] uppercase shrink-0">
-                              NAME -
+                    {/* 1. CUSTOMER INFO + INLINE COPY BUTTONS + ORDER ID & TIME */}
+                    <td className="py-1.5 px-2.5 align-middle font-sans">
+                      <div className="space-y-0.5 max-w-[360px]">
+                        <div className="flex items-center gap-1.5 leading-snug">
+                          <span className="text-[11px] font-semibold text-[#64748B] shrink-0">
+                            NAME:
+                          </span>
+                          <span className="text-[13px] font-bold text-[#0F172A] truncate max-w-[230px] normal-case">
+                            {order.customerName}
+                          </span>
+                          {isDoubleOrder && (
+                            <span className="px-1 py-px text-[9.5px] font-bold bg-[#FFFBEB] text-[#B45309] border border-[#F59E0B]/70 rounded-[3px] shrink-0">
+                              {phoneOrderCount}X
                             </span>
-                            <span className="truncate max-w-[225px]">{order.customerName}</span>
-                            {isDoubleOrder && (
-                              <span className="px-1 py-0 text-[10px] font-black bg-white text-[#B45309] border border-[#F59E0B] rounded-xs">
-                                {phoneOrderCount}X
-                              </span>
-                            )}
-                          </div>
+                          )}
                           <button
                             type="button"
                             onClick={() =>
@@ -696,23 +696,23 @@ export function OrdersManagementView({
                               )
                             }
                             title="COPY NAME"
-                            className="shrink-0 w-6 h-6 rounded-xs bg-white hover:bg-[#E2E8F0] border-2 border-[#64748B] text-[#0F172A] flex items-center justify-center cursor-pointer transition-colors"
+                            className="shrink-0 w-5.5 h-5.5 rounded-[3px] bg-white hover:bg-[#ECFDF5] border border-[#CBD5E1] hover:border-[#10B981] text-[#475569] hover:text-[#047857] flex items-center justify-center cursor-pointer transition-colors"
                           >
                             {copiedToken === `name-${order.id}` ? (
-                              <Check className="w-3.5 h-3.5 text-[#059669]" strokeWidth={3} />
+                              <Check className="w-3 h-3 text-[#059669]" strokeWidth={2.8} />
                             ) : (
-                              <Copy className="w-3.5 h-3.5" strokeWidth={2.5} />
+                              <Copy className="w-3 h-3" strokeWidth={2.2} />
                             )}
                           </button>
                         </div>
 
-                        <div className="flex items-center justify-between gap-1.5 leading-none">
-                          <div className="min-w-0 text-[14px] font-mono font-black text-[#000000] flex items-center gap-1 leading-[1.12]">
-                            <span className="font-sans text-[11.5px] font-black text-[#1E293B] uppercase shrink-0">
-                              MOBILE -
-                            </span>
-                            <span className="truncate">{order.customerPhone}</span>
-                          </div>
+                        <div className="flex items-center gap-1.5 leading-snug">
+                          <span className="text-[11px] font-semibold text-[#64748B] shrink-0">
+                            MOBILE:
+                          </span>
+                          <span className="text-[13px] font-bold text-[#0F172A] tabular-nums truncate">
+                            {order.customerPhone}
+                          </span>
                           <button
                             type="button"
                             onClick={() =>
@@ -723,23 +723,23 @@ export function OrdersManagementView({
                               )
                             }
                             title="COPY MOBILE NUMBER"
-                            className="shrink-0 w-6 h-6 rounded-xs bg-white hover:bg-[#E2E8F0] border-2 border-[#64748B] text-[#0F172A] flex items-center justify-center cursor-pointer transition-colors"
+                            className="shrink-0 w-5.5 h-5.5 rounded-[3px] bg-white hover:bg-[#ECFDF5] border border-[#CBD5E1] hover:border-[#10B981] text-[#475569] hover:text-[#047857] flex items-center justify-center cursor-pointer transition-colors"
                           >
                             {copiedToken === `ph-${order.id}` ? (
-                              <Check className="w-3.5 h-3.5 text-[#059669]" strokeWidth={3} />
+                              <Check className="w-3 h-3 text-[#059669]" strokeWidth={2.8} />
                             ) : (
-                              <Copy className="w-3.5 h-3.5" strokeWidth={2.5} />
+                              <Copy className="w-3 h-3" strokeWidth={2.2} />
                             )}
                           </button>
                         </div>
 
-                        <div className="flex items-center justify-between gap-1.5 leading-none">
+                        <div className="flex items-start gap-1.5 leading-snug">
                           <div
                             title={fullAddressText}
-                            className="min-w-0 text-[13px] font-extrabold text-[#0F172A] normal-case leading-[1.12] line-clamp-2"
+                            className="min-w-0 text-[12px] font-medium text-[#1E293B] normal-case leading-[1.28] line-clamp-2"
                           >
-                            <span className="text-[11px] font-black text-[#1E293B] uppercase mr-1">
-                              ADDRESS -
+                            <span className="text-[10.5px] font-semibold text-[#64748B] mr-1">
+                              ADDRESS:
                             </span>
                             <span>{fullAddressText}</span>
                           </div>
@@ -753,35 +753,35 @@ export function OrdersManagementView({
                               )
                             }
                             title="COPY ADDRESS"
-                            className="shrink-0 w-6 h-6 rounded-xs bg-white hover:bg-[#E2E8F0] border-2 border-[#64748B] text-[#0F172A] flex items-center justify-center cursor-pointer transition-colors"
+                            className="shrink-0 mt-0.5 w-5.5 h-5.5 rounded-[3px] bg-white hover:bg-[#ECFDF5] border border-[#CBD5E1] hover:border-[#10B981] text-[#475569] hover:text-[#047857] flex items-center justify-center cursor-pointer transition-colors"
                           >
                             {copiedToken === `addr-${order.id}` ? (
-                              <Check className="w-3.5 h-3.5 text-[#059669]" strokeWidth={3} />
+                              <Check className="w-3 h-3 text-[#059669]" strokeWidth={2.8} />
                             ) : (
-                              <Copy className="w-3.5 h-3.5" strokeWidth={2.5} />
+                              <Copy className="w-3 h-3" strokeWidth={2.2} />
                             )}
                           </button>
                         </div>
 
-                        <div className="mt-0.5 flex items-center gap-1.5 flex-wrap leading-none">
-                          <span className="inline-flex items-center px-1.5 py-px rounded-xs bg-white border border-[#0F172A]/50 font-mono text-[12.5px] font-black text-[#000000] leading-none">
+                        <div className="pt-0.5 flex items-center gap-1.5 flex-wrap leading-none">
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-[3px] bg-white border border-[#94A3B8] text-[11px] font-bold text-[#0F172A] tabular-nums tracking-tight leading-none">
                             {order.id}
                           </span>
                           {isNewOrder && (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-px rounded-xs bg-[#DC2626] text-white text-[10px] font-black tracking-wide uppercase leading-none">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[#DC2626] text-white text-[9.5px] font-bold tracking-wide uppercase leading-none">
                               <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
                               NEW
                             </span>
                           )}
-                          <span className="text-[11px] font-extrabold text-[#334155] leading-none">
+                          <span className="text-[10.5px] font-semibold text-[#64748B] tabular-nums leading-none">
                             {formatOrderTimestamp(order.createdAt)}
                           </span>
                         </div>
                       </div>
                     </td>
 
-                    {/* 2. CRISP PRODUCT PHOTO + BOLD DETAILS */}
-                    <td className="py-1 px-2">
+                    {/* 2. CRISP PRODUCT PHOTO + CLEAN DETAILS */}
+                    <td className="py-1.5 px-2 align-middle font-sans">
                       <div className="space-y-1">
                         {order.items.flatMap((item, itemIdx) => {
                           const rawQty = Math.max(1, Math.floor(Number(item.quantity) || 1));
@@ -796,7 +796,7 @@ export function OrdersManagementView({
                             return (
                               <div
                                 key={`${item.sku}-${itemIdx}-pcs-${pieceIdx}`}
-                                className="flex items-center gap-2.5"
+                                className="flex items-center gap-2"
                               >
                                 <button
                                   type="button"
@@ -808,7 +808,7 @@ export function OrdersManagementView({
                                     })
                                   }
                                   title="বড় করে ছবি দেখতে ক্লিক করুন"
-                                  className="w-[72px] h-[72px] shrink-0 border-2 border-[#64748B] hover:border-[#007562] bg-white overflow-hidden rounded-xs shadow-xs flex items-center justify-center cursor-zoom-in transition-all"
+                                  className="w-[62px] h-[62px] shrink-0 border border-[#CBD5E1] hover:border-[#007562] bg-white overflow-hidden rounded-[4px] shadow-2xs flex items-center justify-center cursor-zoom-in transition-all"
                                 >
                                   <SafeImage
                                     src={item.image}
@@ -817,8 +817,8 @@ export function OrdersManagementView({
                                     className="w-full h-full object-cover"
                                   />
                                 </button>
-                                <div className="min-w-0 flex-1 space-y-0.5 leading-none">
-                                  <div className="text-[14px] font-black text-[#000000] truncate max-w-[290px] leading-tight">
+                                <div className="min-w-0 flex-1 space-y-1 leading-none">
+                                  <div className="text-[13px] font-bold text-[#0F172A] truncate max-w-[260px] leading-snug normal-case">
                                     {item.name}
                                   </div>
 
@@ -833,19 +833,17 @@ export function OrdersManagementView({
                                         )
                                       }
                                       title="COPY SKU ID"
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#ECFDF5] hover:bg-[#D1FAE5] border-2 border-[#10B981] text-[#047857] text-[12.5px] font-mono font-black rounded-xs cursor-pointer transition-colors max-w-[210px]"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#10B981]/80 text-[#047857] text-[11px] font-bold tabular-nums rounded-[3px] cursor-pointer transition-colors max-w-[195px]"
                                     >
-                                      <span className="font-sans font-black text-[#065F46]">
-                                        SKU:
-                                      </span>
+                                      <span className="font-semibold text-[#065F46]">SKU:</span>
                                       <span className="truncate">{item.sku}</span>
                                       {copiedToken === skuCopyToken ? (
                                         <Check
-                                          className="w-3.5 h-3.5 text-[#059669] shrink-0"
-                                          strokeWidth={3}
+                                          className="w-3 h-3 text-[#059669] shrink-0"
+                                          strokeWidth={2.8}
                                         />
                                       ) : (
-                                        <Copy className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
+                                        <Copy className="w-3 h-3 shrink-0" strokeWidth={2.2} />
                                       )}
                                     </button>
 
@@ -860,28 +858,29 @@ export function OrdersManagementView({
                                           )
                                         }
                                         title="COPY POST ID"
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#EFF6FF] hover:bg-[#DBEAFE] border-2 border-[#60A5FA] text-[#1D4ED8] text-[12px] font-mono font-black rounded-xs cursor-pointer transition-colors max-w-[205px]"
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#60A5FA]/80 text-[#1D4ED8] text-[11px] font-bold tabular-nums rounded-[3px] cursor-pointer transition-colors max-w-[195px]"
                                       >
-                                        <span className="font-sans font-black text-[#1E3A8A]">
-                                          POST:
-                                        </span>
+                                        <span className="font-semibold text-[#1E3A8A]">POST:</span>
                                         <span className="truncate">{postId}</span>
                                         {copiedToken === postCopyToken ? (
                                           <Check
-                                            className="w-3.5 h-3.5 text-[#059669] shrink-0"
-                                            strokeWidth={3}
+                                            className="w-3 h-3 text-[#059669] shrink-0"
+                                            strokeWidth={2.8}
                                           />
                                         ) : (
-                                          <Copy className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
+                                          <Copy className="w-3 h-3 shrink-0" strokeWidth={2.2} />
                                         )}
                                       </button>
                                     )}
                                   </div>
 
-                                  <div className="flex flex-wrap items-center gap-2.5">
+                                  <div className="flex flex-wrap items-center gap-2">
                                     {item.variant && (
-                                      <div className="inline-flex items-center gap-1 text-[13px] font-black text-[#000000]">
-                                        <span>SIZE: {item.variant}</span>
+                                      <div className="inline-flex items-center gap-1 text-[11.5px]">
+                                        <span className="font-semibold text-[#64748B]">SIZE:</span>
+                                        <span className="font-bold text-[#0F172A]">
+                                          {item.variant}
+                                        </span>
                                         <button
                                           type="button"
                                           onClick={() =>
@@ -892,26 +891,27 @@ export function OrdersManagementView({
                                             )
                                           }
                                           title="COPY SIZE"
-                                          className="w-6 h-6 rounded-xs bg-white hover:bg-[#E2E8F0] border-2 border-[#64748B] text-[#0F172A] flex items-center justify-center cursor-pointer"
+                                          className="w-5 h-5 rounded-[3px] bg-white hover:bg-[#ECFDF5] border border-[#CBD5E1] hover:border-[#10B981] text-[#475569] hover:text-[#047857] flex items-center justify-center cursor-pointer transition-colors"
                                         >
                                           {copiedToken === sizeCopyToken ? (
                                             <Check
-                                              className="w-3.5 h-3.5 text-[#059669]"
-                                              strokeWidth={3}
+                                              className="w-2.5 h-2.5 text-[#059669]"
+                                              strokeWidth={2.8}
                                             />
                                           ) : (
-                                            <Copy className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                            <Copy className="w-2.5 h-2.5" strokeWidth={2.2} />
                                           )}
                                         </button>
                                       </div>
                                     )}
 
-                                    <div className="inline-flex items-center gap-1 text-[13px] font-black text-[#0F172A]">
-                                      <span>
-                                        {rawQty > 1
-                                          ? `PCS ${pieceIdx + 1}/${rawQty}`
-                                          : `QTY: ${rawQty}`}
+                                    <div className="inline-flex items-center gap-1 text-[11.5px] tabular-nums">
+                                      <span className="font-semibold text-[#64748B]">
+                                        {rawQty > 1 ? `PCS ${pieceIdx + 1}/${rawQty}` : 'QTY:'}
                                       </span>
+                                      {rawQty <= 1 && (
+                                        <span className="font-bold text-[#0F172A]">{rawQty}</span>
+                                      )}
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -922,15 +922,15 @@ export function OrdersManagementView({
                                           )
                                         }
                                         title="COPY QTY"
-                                        className="w-6 h-6 rounded-xs bg-white hover:bg-[#E2E8F0] border-2 border-[#64748B] text-[#0F172A] flex items-center justify-center cursor-pointer"
+                                        className="w-5 h-5 rounded-[3px] bg-white hover:bg-[#ECFDF5] border border-[#CBD5E1] hover:border-[#10B981] text-[#475569] hover:text-[#047857] flex items-center justify-center cursor-pointer transition-colors"
                                       >
                                         {copiedToken === qtyCopyToken ? (
                                           <Check
-                                            className="w-3.5 h-3.5 text-[#059669]"
-                                            strokeWidth={3}
+                                            className="w-2.5 h-2.5 text-[#059669]"
+                                            strokeWidth={2.8}
                                           />
                                         ) : (
-                                          <Copy className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                          <Copy className="w-2.5 h-2.5" strokeWidth={2.2} />
                                         )}
                                       </button>
                                     </div>
@@ -943,7 +943,7 @@ export function OrdersManagementView({
                             rows.push(
                               <div
                                 key={`${item.sku}-${itemIdx}-overflow`}
-                                className="text-[10.5px] font-black text-[#B45309] bg-[#FEF3C7] border border-[#F59E0B] px-2 py-0.5 rounded-xs inline-block"
+                                className="text-[10px] font-bold text-[#B45309] bg-[#FEF3C7] border border-[#F59E0B]/70 px-1.5 py-0.5 rounded-[3px] inline-block"
                               >
                                 +{overflowCount} MORE PCS ({item.sku})
                               </div>
@@ -954,13 +954,13 @@ export function OrdersManagementView({
                       </div>
                     </td>
 
-                    {/* 3. COMPACT 2x2 CONTACT & QUICK ACTION ICON GRID (Call / Edit / Phone QR / WhatsApp) */}
-                    <td className="py-1 px-1">
-                      <div className="grid grid-cols-2 gap-0.5 w-fit mx-auto">
+                    {/* 3. COMPACT 2x2 CONTACT & QUICK ACTION ICON GRID */}
+                    <td className="py-1.5 px-1.5 align-middle">
+                      <div className="grid grid-cols-2 gap-1 w-fit mx-auto">
                         <a
                           href={`tel:${sanitizePhoneForLink(order.customerPhone)}`}
                           title="CALL CUSTOMER"
-                          className="w-6.5 h-6.5 rounded-xs bg-[#2563EB] hover:bg-[#1D4ED8] text-white flex items-center justify-center transition-colors shadow-2xs"
+                          className="w-6.5 h-6.5 rounded-[3px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white flex items-center justify-center transition-colors shadow-2xs"
                         >
                           <Phone className="w-3.5 h-3.5 fill-white" strokeWidth={2} />
                         </a>
@@ -968,9 +968,9 @@ export function OrdersManagementView({
                           type="button"
                           onClick={() => openEditModal(order)}
                           title="EDIT CUSTOMER / NOTE"
-                          className="w-6.5 h-6.5 rounded-xs bg-[#0D9488] hover:bg-[#0F766E] text-white flex items-center justify-center cursor-pointer transition-colors shadow-2xs"
+                          className="w-6.5 h-6.5 rounded-[3px] bg-[#0D9488] hover:bg-[#0F766E] text-white flex items-center justify-center cursor-pointer transition-colors shadow-2xs"
                         >
-                          <PencilLine className="w-3.5 h-3.5" strokeWidth={2.4} />
+                          <PencilLine className="w-3.5 h-3.5" strokeWidth={2.3} />
                         </button>
                         <button
                           type="button"
@@ -983,9 +983,9 @@ export function OrdersManagementView({
                           onFocus={(e) => openQrPreview(order, e.currentTarget)}
                           onBlur={() => setHoveredQr(null)}
                           title="বড় QR Code দেখতে ক্লিক করুন (মোবাইলে স্ক্যান করলেই কল নম্বর আসবে)"
-                          className="w-6.5 h-6.5 rounded-xs bg-[#0F172A] hover:bg-[#1E293B] text-white flex items-center justify-center cursor-pointer transition-colors shadow-2xs"
+                          className="w-6.5 h-6.5 rounded-[3px] bg-[#0F172A] hover:bg-[#1E293B] text-white flex items-center justify-center cursor-pointer transition-colors shadow-2xs"
                         >
-                          <QrCode className="w-3.5 h-3.5" strokeWidth={2.4} />
+                          <QrCode className="w-3.5 h-3.5" strokeWidth={2.3} />
                         </button>
                         <a
                           href={`https://wa.me/${sanitizePhoneForWhatsApp(order.customerPhone)}?text=${encodeURIComponent(
@@ -994,7 +994,7 @@ export function OrdersManagementView({
                           target="_blank"
                           rel="noopener noreferrer"
                           title="WHATSAPP MESSAGE"
-                          className="w-6.5 h-6.5 rounded-xs bg-[#25D366] hover:bg-[#1EBE5D] text-white flex items-center justify-center transition-colors shadow-2xs"
+                          className="w-6.5 h-6.5 rounded-[3px] bg-[#25D366] hover:bg-[#1EBE5D] text-white flex items-center justify-center transition-colors shadow-2xs"
                         >
                           <WhatsAppLogo className="w-3.5 h-3.5" />
                         </a>
@@ -1002,17 +1002,17 @@ export function OrdersManagementView({
                     </td>
 
                     {/* 4. PAYMENT BADGE */}
-                    <td className="py-1 px-1 text-center">
+                    <td className="py-1.5 px-1.5 text-center align-middle font-sans">
                       <div className="inline-flex flex-col items-center gap-0.5">
-                        <span className="inline-block px-2 py-0 text-[12.5px] font-black uppercase border-2 border-[#000000] bg-white rounded-xs text-[#000000] leading-tight">
+                        <span className="inline-block px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-wide border border-[#0F172A] bg-white rounded-[3px] text-[#0F172A] leading-none">
                           {order.paymentMethod}
                         </span>
-                        <span className="text-[10.5px] font-black text-[#1E293B] uppercase leading-tight">
+                        <span className="text-[10px] font-semibold text-[#64748B] uppercase leading-tight">
                           {order.status}
                         </span>
                         {order.paymentSenderNumber && (
                           <span
-                            className={`text-[10.5px] font-mono font-black border px-1 rounded-xs leading-tight whitespace-nowrap ${
+                            className={`text-[10.5px] font-semibold tabular-nums border px-1.5 py-px rounded-[3px] leading-tight whitespace-nowrap ${
                               order.paymentMethod === 'nagad'
                                 ? 'text-[#9A3412] bg-orange-50 border-[#FDBA74]'
                                 : 'text-[#9D174D] bg-pink-50 border-[#F9A8D4]'
@@ -1022,7 +1022,7 @@ export function OrdersManagementView({
                           </span>
                         )}
                         {order.transactionId && (
-                          <span className="text-[10.5px] font-mono font-black text-[#0F172A] bg-white border border-[#94A3B8] px-1 rounded-xs leading-tight whitespace-nowrap">
+                          <span className="text-[10.5px] font-semibold tabular-nums text-[#334155] bg-white border border-[#CBD5E1] px-1.5 py-px rounded-[3px] leading-tight whitespace-nowrap">
                             {order.transactionId}
                           </span>
                         )}
@@ -1030,23 +1030,23 @@ export function OrdersManagementView({
                     </td>
 
                     {/* 5. PRICE / DELIVERY / TOTAL */}
-                    <td className="py-1 px-2">
-                      <div className="text-[13px] space-y-0 tabular-nums w-38 leading-[1.15]">
-                        <div className="flex justify-between text-[#1E293B] font-extrabold">
+                    <td className="py-1.5 px-2 align-middle font-sans">
+                      <div className="text-[12px] space-y-0.5 tabular-nums w-[124px] leading-tight">
+                        <div className="flex justify-between text-[#475569] font-semibold">
                           <span>PRICE:</span>
-                          <span className="font-black text-[#000000]">
+                          <span className="font-bold text-[#0F172A]">
                             {formatBDT(order.subtotal)}
                           </span>
                         </div>
-                        <div className="flex justify-between text-[#1E293B] font-extrabold">
+                        <div className="flex justify-between text-[#475569] font-semibold">
                           <span>DELIVERY:</span>
-                          <span className="font-black text-[#000000]">
+                          <span className="font-bold text-[#0F172A]">
                             {order.deliveryCharge === 0
                               ? 'FREE'
                               : formatBDT(order.deliveryCharge)}
                           </span>
                         </div>
-                        <div className="flex justify-between pt-0.5 border-t-2 border-[#64748B] text-[15.5px] font-black text-[#C2410C]">
+                        <div className="flex justify-between pt-0.5 border-t border-[#CBD5E1] text-[14px] font-extrabold text-[#C2410C]">
                           <span>TOTAL:</span>
                           <span>{formatBDT(order.total)}</span>
                         </div>
@@ -1054,14 +1054,14 @@ export function OrdersManagementView({
                     </td>
 
                     {/* 6. STATUS DROPDOWN */}
-                    <td className="py-1.5 px-1.5 text-center">
+                    <td className="py-1.5 px-1.5 text-center align-middle font-sans">
                       <select
                         value={order.status}
                         onChange={(e) =>
                           updateOrderStatus(order.id, e.target.value as OrderStatus, authToken)
                         }
                         aria-label="ORDER STATUS"
-                        className={`px-2 py-1 text-[12px] font-black border-2 rounded-xs cursor-pointer focus:outline-none ${STATUS_SELECT_STYLE[order.status]}`}
+                        className={`px-2 py-1 text-[11px] font-bold tracking-wide border rounded-[3px] cursor-pointer focus:outline-none ${STATUS_SELECT_STYLE[order.status]}`}
                       >
                         <option value="Pending">PENDING</option>
                         <option value="Processing">PROCESSING</option>
@@ -1071,31 +1071,31 @@ export function OrdersManagementView({
                     </td>
 
                     {/* 7. ACTION BUTTONS (Invoice / Edit / Delete) */}
-                    <td className="py-1.5 px-2.5">
+                    <td className="py-1.5 px-2 align-middle">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"
                           onClick={() => onOpenInvoice(order)}
                           title="PRINT INVOICE / PDF"
-                          className="w-7.5 h-7.5 border-2 border-[#F59E0B] bg-[#FFFBEB] hover:bg-[#F59E0B] text-[#B45309] hover:text-white rounded-xs flex items-center justify-center cursor-pointer transition-colors"
+                          className="w-7 h-7 border border-[#F59E0B] bg-[#FFFBEB] hover:bg-[#F59E0B] text-[#B45309] hover:text-white rounded-[3px] flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <FileText className="w-3.5 h-3.5" strokeWidth={2.5} />
+                          <FileText className="w-3.5 h-3.5" strokeWidth={2.2} />
                         </button>
                         <button
                           type="button"
                           onClick={() => openEditModal(order)}
                           title="EDIT ORDER"
-                          className="w-7.5 h-7.5 border-2 border-[#3B82F6] bg-[#EFF6FF] hover:bg-[#2563EB] text-[#1D4ED8] hover:text-white rounded-xs flex items-center justify-center cursor-pointer transition-colors"
+                          className="w-7 h-7 border border-[#3B82F6] bg-[#EFF6FF] hover:bg-[#2563EB] text-[#1D4ED8] hover:text-white rounded-[3px] flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <Edit3 className="w-3.5 h-3.5" strokeWidth={2.5} />
+                          <Edit3 className="w-3.5 h-3.5" strokeWidth={2.2} />
                         </button>
                         <button
                           type="button"
                           onClick={() => setDeletingOrder(order)}
                           title="DELETE ORDER"
-                          className="w-7.5 h-7.5 border-2 border-[#EF4444] bg-[#FEF2F2] hover:bg-[#DC2626] text-[#B91C1C] hover:text-white rounded-xs flex items-center justify-center cursor-pointer transition-colors"
+                          className="w-7 h-7 border border-[#EF4444] bg-[#FEF2F2] hover:bg-[#DC2626] text-[#B91C1C] hover:text-white rounded-[3px] flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <Trash2 className="w-3.5 h-3.5" strokeWidth={2.5} />
+                          <Trash2 className="w-3.5 h-3.5" strokeWidth={2.2} />
                         </button>
                       </div>
                     </td>

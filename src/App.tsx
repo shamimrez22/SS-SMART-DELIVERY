@@ -69,6 +69,11 @@ import {
 } from './utils/facebookPixel';
 import { getSiteSettings, subscribeSiteSettings } from './utils/siteSettings';
 import { getSpecialOffers, subscribeSpecialOffers } from './utils/specialOfferManager';
+import {
+  MAIN_WEBSITE_TRACKING_HEADLINE,
+  MAIN_WEBSITE_TRACKING_SLUG,
+  trackLandingEvent,
+} from './utils/trackingManager';
 
 const CART_KEY = 'bt-cart-v1';
 const WISHLIST_KEY = 'bt-wishlist-v1';
@@ -297,6 +302,53 @@ export default function App() {
     const topProductUrls = products.slice(0, 24).map((p) => p.image);
     void preloadImageUrls([...heroUrls, ...topProductUrls], 32);
   }, [offers.heroSlides, products]);
+
+  // Track main website visits & exits (guarded to once per session, skipped for admin dashboard or standalone landing pages)
+  const siteVisitLoggedRef = useRef(false);
+  const siteOrderedRef = useRef(false);
+  const siteExitLoggedRef = useRef(false);
+  useEffect(() => {
+    const onWebsiteOrder = () => {
+      siteOrderedRef.current = true;
+    };
+    window.addEventListener('bt-website-order-placed', onWebsiteOrder);
+    return () => window.removeEventListener('bt-website-order-placed', onWebsiteOrder);
+  }, []);
+
+  useEffect(() => {
+    if (activePage === 'landing' || adminOpen) return;
+    if (!siteVisitLoggedRef.current) {
+      const storageKey = 'ss-main-site-visit-logged';
+      let alreadyLogged = false;
+      try {
+        alreadyLogged = sessionStorage.getItem(storageKey) === '1';
+        if (!alreadyLogged) sessionStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      siteVisitLoggedRef.current = true;
+      if (!alreadyLogged) {
+        trackLandingEvent({
+          slug: MAIN_WEBSITE_TRACKING_SLUG,
+          headline: MAIN_WEBSITE_TRACKING_HEADLINE,
+          type: 'visit',
+        });
+      }
+    }
+
+    const handlePageHide = () => {
+      if (!siteOrderedRef.current && !siteExitLoggedRef.current) {
+        siteExitLoggedRef.current = true;
+        trackLandingEvent({
+          slug: MAIN_WEBSITE_TRACKING_SLUG,
+          headline: MAIN_WEBSITE_TRACKING_HEADLINE,
+          type: 'exit',
+        });
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, [activePage, adminOpen]);
 
   // Sync URL query params (?lp=slug or ?product=SKU) when IndexedDB hydrates
   useEffect(() => {

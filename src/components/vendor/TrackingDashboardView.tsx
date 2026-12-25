@@ -11,6 +11,8 @@ import {
 import type { LandingPageConfig } from '../../types';
 import { formatBDT } from '../../utils/formatters';
 import {
+  MAIN_WEBSITE_TRACKING_HEADLINE,
+  MAIN_WEBSITE_TRACKING_SLUG,
   fetchAdminTrackingStats,
   resetAdminTrackingStats,
   type LandingPageStat,
@@ -47,6 +49,7 @@ export function TrackingDashboardView({
 }: TrackingDashboardViewProps) {
   const [summary, setSummary] = useState<TrackingSummary>({ perPage: {}, recentEvents: [] });
   const [loading, setLoading] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'website' | 'landing'>('all');
 
   const loadStats = useCallback(async () => {
     setLoading(true);
@@ -75,6 +78,16 @@ export function TrackingDashboardView({
 
   const rows: LandingPageStat[] = useMemo(() => {
     const map = new Map<string, LandingPageStat>();
+    // Always include Main Website row
+    map.set(MAIN_WEBSITE_TRACKING_SLUG, {
+      slug: MAIN_WEBSITE_TRACKING_SLUG,
+      headline: MAIN_WEBSITE_TRACKING_HEADLINE,
+      visits: 0,
+      orders: 0,
+      exits: 0,
+      revenue: 0,
+      lastActivity: '',
+    });
     // Ensure every configured landing page appears in the table even with 0 visits yet
     landingPages.forEach((lp) => {
       map.set(lp.slug, {
@@ -90,8 +103,29 @@ export function TrackingDashboardView({
     Object.values(summary.perPage).forEach((stat) => {
       map.set(stat.slug, stat);
     });
-    return Array.from(map.values()).sort((a, b) => b.visits - a.visits || b.orders - a.orders);
-  }, [landingPages, summary.perPage]);
+    const all = Array.from(map.values()).sort((a, b) => {
+      if (a.slug === MAIN_WEBSITE_TRACKING_SLUG) return -1;
+      if (b.slug === MAIN_WEBSITE_TRACKING_SLUG) return 1;
+      return b.visits - a.visits || b.orders - a.orders;
+    });
+    if (sourceFilter === 'website') {
+      return all.filter((r) => r.slug === MAIN_WEBSITE_TRACKING_SLUG);
+    }
+    if (sourceFilter === 'landing') {
+      return all.filter((r) => r.slug !== MAIN_WEBSITE_TRACKING_SLUG);
+    }
+    return all;
+  }, [landingPages, summary.perPage, sourceFilter]);
+
+  const filteredEvents = useMemo(() => {
+    if (sourceFilter === 'website') {
+      return summary.recentEvents.filter((evt) => evt.slug === MAIN_WEBSITE_TRACKING_SLUG);
+    }
+    if (sourceFilter === 'landing') {
+      return summary.recentEvents.filter((evt) => evt.slug !== MAIN_WEBSITE_TRACKING_SLUG);
+    }
+    return summary.recentEvents;
+  }, [summary.recentEvents, sourceFilter]);
 
   const totals = useMemo(() => {
     return rows.reduce(
@@ -112,7 +146,7 @@ export function TrackingDashboardView({
     const ok = await resetAdminTrackingStats(authToken);
     if (ok) {
       setSummary({ perPage: {}, recentEvents: [] });
-      onToast('LANDING PAGE TRACKING RESET.');
+      onToast('WEBSITE & LANDING PAGE TRACKING RESET.');
     }
   };
 
@@ -123,14 +157,37 @@ export function TrackingDashboardView({
         <div>
           <h2 className="text-base sm:text-lg font-black text-[#0F172A] flex items-center gap-2">
             <Activity className="w-5 h-5 text-[#007562]" strokeWidth={2.5} />
-            <span>LANDING PAGE TRACKING (ভিজিটর, অর্ডার ও ফেরত হিসাব)</span>
+            <span>WEBSITE &amp; LANDING PAGE TRACKING (ভিজিটর, অর্ডার ও ফেরত হিসাব)</span>
           </h2>
           <p className="text-[11px] font-bold text-[#64748B] mt-0.5">
-            REAL-TIME TRACKING OF HOW MANY VISITORS ARRIVED, ORDERED, OR LEFT. (২৪ ঘণ্টা পর ডাটা অটো ডিলিট হয়ে যাবে)
+            REAL-TIME TRACKING FOR BOTH MAIN WEBSITE &amp; ALL LANDING PAGES. (২৪ ঘণ্টা পর ডাটা অটো ডিলিট হয়ে যাবে)
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex border border-[#CBD5E1] rounded-xs overflow-hidden bg-[#F8FAFC]">
+            {(
+              [
+                { id: 'all', label: 'ALL' },
+                { id: 'website', label: 'WEBSITE' },
+                { id: 'landing', label: 'LANDING PAGES' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSourceFilter(tab.id)}
+                className={`h-9 px-3 text-[11px] font-black cursor-pointer transition-colors ${
+                  sourceFilter === tab.id
+                    ? 'bg-[#007562] text-white'
+                    : 'bg-white text-[#334155] hover:bg-[#F1F5F9]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={() => void loadStats()}
@@ -199,13 +256,13 @@ export function TrackingDashboardView({
         </div>
       </div>
 
-      {/* Per-Landing-Page Breakdown Table */}
-      <WpMetaBox title="PER LANDING PAGE PERFORMANCE" noPadding>
+      {/* Per-Source Breakdown Table */}
+      <WpMetaBox title="WEBSITE & LANDING PAGE PERFORMANCE" noPadding>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] text-left border-collapse">
             <thead>
               <tr className="bg-[#F1F5F9] border-b border-[#94A3B8] text-[11px] font-black text-[#0F172A]">
-                <th className="py-2.5 px-4">LANDING PAGE</th>
+                <th className="py-2.5 px-4">PAGE / SOURCE</th>
                 <th className="py-2.5 px-3 text-center">VISITS (এসেছে)</th>
                 <th className="py-2.5 px-3 text-center">ORDERS (অর্ডার)</th>
                 <th className="py-2.5 px-3 text-center">EXITS (ফেরত)</th>
@@ -217,21 +274,36 @@ export function TrackingDashboardView({
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-[#64748B]">
-                    NO LANDING PAGES OR TRACKING DATA YET.
+                    NO TRACKING DATA YET.
                   </td>
                 </tr>
               ) : (
                 rows.map((row) => {
+                  const isMainSite = row.slug === MAIN_WEBSITE_TRACKING_SLUG;
                   const rate =
                     row.visits > 0 ? Math.min(100, Math.round((row.orders / row.visits) * 100)) : 0;
                   return (
-                    <tr key={row.slug} className="hover:bg-[#F8FAFC]">
+                    <tr
+                      key={row.slug}
+                      className={isMainSite ? 'bg-[#EFF6FF]/50 hover:bg-[#EFF6FF]' : 'hover:bg-[#F8FAFC]'}
+                    >
                       <td className="py-3 px-4">
-                        <div className="font-black text-[#0F172A] truncate max-w-[280px]">
-                          {row.headline}
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-1.5 py-0.5 rounded-xs text-[9.5px] font-black border shrink-0 ${
+                              isMainSite
+                                ? 'bg-blue-100 text-blue-800 border-blue-300'
+                                : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            }`}
+                          >
+                            {isMainSite ? 'WEBSITE' : 'LANDING'}
+                          </span>
+                          <div className="font-black text-[#0F172A] truncate max-w-[260px]">
+                            {row.headline}
+                          </div>
                         </div>
-                        <div className="font-mono text-[10px] text-[#007562] normal-case">
-                          /?lp={row.slug}
+                        <div className="font-mono text-[10px] text-[#007562] normal-case mt-0.5">
+                          {isMainSite ? '/' : `/?lp=${row.slug}`}
                         </div>
                       </td>
                       <td className="py-3 px-3 text-center font-black text-[#1E40AF] tabular-nums">
@@ -269,14 +341,15 @@ export function TrackingDashboardView({
       </WpMetaBox>
 
       {/* Live Recent Activity Feed */}
-      <WpMetaBox title={`RECENT VISITOR ACTIVITY (${summary.recentEvents.length})`}>
-        {summary.recentEvents.length === 0 ? (
+      <WpMetaBox title={`RECENT VISITOR ACTIVITY (${filteredEvents.length})`}>
+        {filteredEvents.length === 0 ? (
           <p className="text-xs font-bold text-[#64748B]">
-            NO ACTIVITY RECORDED YET. OPEN ANY LANDING PAGE TO START LIVE TRACKING.
+            NO ACTIVITY RECORDED YET. OPEN THE WEBSITE OR ANY LANDING PAGE TO START LIVE TRACKING.
           </p>
         ) : (
           <div className="divide-y divide-[#E2E8F0] max-h-72 overflow-y-auto">
-            {summary.recentEvents.slice(0, 25).map((evt) => {
+            {filteredEvents.slice(0, 25).map((evt) => {
+              const isMainSiteEvt = evt.slug === MAIN_WEBSITE_TRACKING_SLUG;
               const badge =
                 evt.type === 'order'
                   ? { label: 'অর্ডার করেছে', cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' }
@@ -291,6 +364,15 @@ export function TrackingDashboardView({
                   <div className="flex items-center gap-2 min-w-0">
                     <span className={`px-2 py-0.5 rounded-xs border text-[10px] font-black shrink-0 ${badge.cls}`}>
                       {badge.label}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-xs border text-[9px] font-black shrink-0 ${
+                        isMainSiteEvt
+                          ? 'bg-blue-50 text-blue-700 border-blue-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      }`}
+                    >
+                      {isMainSiteEvt ? 'WEBSITE' : 'LANDING'}
                     </span>
                     <span className="font-extrabold text-[#0F172A] truncate max-w-[260px]">
                       {evt.headline || evt.slug}

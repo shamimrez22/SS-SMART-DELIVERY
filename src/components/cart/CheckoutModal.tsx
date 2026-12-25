@@ -16,6 +16,11 @@ import { formatBDT, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
 import { submitPaymentMessage } from '../../utils/paymentMessagesManager';
 import { getProductShareUrl } from '../../utils/scaledStore';
+import {
+  MAIN_WEBSITE_TRACKING_HEADLINE,
+  MAIN_WEBSITE_TRACKING_SLUG,
+  trackLandingEvent,
+} from '../../utils/trackingManager';
 import { SafeImage } from '../common/SafeImage';
 import { PRODUCT_WHATSAPP_INTRO, WhatsAppIcon } from '../common/WhatsAppButton';
 
@@ -256,6 +261,13 @@ export function CheckoutModal({
         quantity: item.quantity,
       })),
     });
+    trackLandingEvent({
+      slug: MAIN_WEBSITE_TRACKING_SLUG,
+      headline: MAIN_WEBSITE_TRACKING_HEADLINE,
+      type: 'order',
+      amount: created.total,
+    });
+    window.dispatchEvent(new CustomEvent('bt-website-order-placed'));
     setConfirmedOrder(created);
     onOrderConfirmed(created);
   };

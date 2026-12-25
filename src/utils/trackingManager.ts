@@ -29,6 +29,8 @@ export interface TrackingSummary {
 
 const LOCAL_TRACKING_KEY = 'ss-lp-tracking-v1';
 export const TRACKING_RETENTION_MS = 24 * 60 * 60 * 1000;
+export const MAIN_WEBSITE_TRACKING_SLUG = '__website__';
+export const MAIN_WEBSITE_TRACKING_HEADLINE = 'MAIN WEBSITE (মূল ওয়েবসাইট)';
 const MAX_TRACKING_EVENTS = 500;
 
 export function pruneTrackingSummary(input: TrackingSummary): {
