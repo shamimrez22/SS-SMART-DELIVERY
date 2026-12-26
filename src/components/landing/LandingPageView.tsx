@@ -982,29 +982,39 @@ export function LandingPageView({
                         <button
                           type="button"
                           onClick={() => setArea('dhaka')}
-                          className={`min-h-[48px] px-2 py-1.5 border-2 rounded-xs font-extrabold cursor-pointer leading-snug flex flex-col items-center justify-center text-center whitespace-nowrap ${
+                          className={`min-h-[56px] px-2.5 py-2 border-2 rounded-xs font-extrabold cursor-pointer leading-snug flex flex-col items-center justify-center text-center ${
                             area === 'dhaka'
                               ? 'border-[#008000] bg-[#ECFDF5] text-[#065F46]'
                               : 'border-gray-200 bg-white text-gray-700'
                           }`}
                         >
-                          <span>ঢাকার ভিতরে</span>
-                          <span className="font-mono text-[11px] font-black mt-0.5">
-                            {effectiveDhakaCharge === 0 ? 'ফ্রি' : formatBDT(effectiveDhakaCharge)}
+                          <span className="flex items-center justify-center gap-1.5 whitespace-nowrap">
+                            <span>ঢাকার ভিতরে</span>
+                            <span className="font-mono text-[11px] font-black">
+                              {effectiveDhakaCharge === 0 ? 'ফ্রি' : formatBDT(effectiveDhakaCharge)}
+                            </span>
+                          </span>
+                          <span className="text-[10px] font-semibold opacity-90 mt-0.5 normal-case leading-tight">
+                            সর্বোচ্চ ৭ দিন (আগেও হতে পারে)
                           </span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setArea('outside')}
-                          className={`min-h-[48px] px-2 py-1.5 border-2 rounded-xs font-extrabold cursor-pointer leading-snug flex flex-col items-center justify-center text-center whitespace-nowrap ${
+                          className={`min-h-[56px] px-2.5 py-2 border-2 rounded-xs font-extrabold cursor-pointer leading-snug flex flex-col items-center justify-center text-center ${
                             area === 'outside'
                               ? 'border-[#008000] bg-[#ECFDF5] text-[#065F46]'
                               : 'border-gray-200 bg-white text-gray-700'
                           }`}
                         >
-                          <span>ঢাকার বাইরে</span>
-                          <span className="font-mono text-[11px] font-black mt-0.5">
-                            {effectiveOutsideCharge === 0 ? 'ফ্রি' : formatBDT(effectiveOutsideCharge)}
+                          <span className="flex items-center justify-center gap-1.5 whitespace-nowrap">
+                            <span>ঢাকার বাইরে</span>
+                            <span className="font-mono text-[11px] font-black">
+                              {effectiveOutsideCharge === 0 ? 'ফ্রি' : formatBDT(effectiveOutsideCharge)}
+                            </span>
+                          </span>
+                          <span className="text-[10px] font-semibold opacity-90 mt-0.5 normal-case leading-tight">
+                            সর্বোচ্চ ৭ দিন (আগেও হতে পারে)
                           </span>
                         </button>
                       </div>
@@ -1078,7 +1088,7 @@ export function LandingPageView({
                 <div className="grid grid-cols-2 gap-2 text-[11px] sm:max-w-md pt-1">
                   <div className="p-2 rounded-xs bg-[#ECFDF5] border border-[#008000]/25 flex items-center gap-1.5 font-extrabold text-[#065F46]">
                     <Truck className="w-3.5 h-3.5 shrink-0" />
-                    <span>সর্বনিম্ন ৬ দিন (আগেও হতে পারে)</span>
+                    <span>সর্বোচ্চ ৭ দিন (আগেও হতে পারে)</span>
                   </div>
                   <div className="p-2 rounded-xs bg-[#FFF7ED] border border-[#F59E0B]/40 flex items-center gap-1.5 font-extrabold text-[#9A3412]">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />

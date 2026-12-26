@@ -39,6 +39,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   noticeBarText:
     'SS SMART DELIVERY · NATIONWIDE CASH ON DELIVERY · FREE DELIVERY ON ORDERS OVER ৳4,000 · FIRST ORDER COUPON: TAAT10 (10% OFF)',
   showNoticeBar: true,
+  showCategoryStrip: true,
   announcementBadge: 'ANNOUNCEMENT',
   announcementTopEnabled: true,
   announcementTopText:

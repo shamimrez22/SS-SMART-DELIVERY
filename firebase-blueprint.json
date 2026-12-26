@@ -291,6 +291,9 @@
         "showLiveSupport": {
           "type": "boolean"
         },
+        "showCategoryStrip": {
+          "type": "boolean"
+        },
         "courierName": {
           "type": "string",
           "maxLength": 80

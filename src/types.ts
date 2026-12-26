@@ -172,6 +172,7 @@ export interface SiteSettings {
   primaryColor?: string;
   gridCols?: StoreGridColumns;
   showLiveSupport?: boolean;
+  showCategoryStrip?: boolean;
   courierName?: string;
 }
 

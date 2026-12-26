@@ -172,7 +172,7 @@ service cloud.firestore {
           'privacyUrl', 'termsUrl', 'refundPolicyUrl', 'shippingPolicyUrl',
           'bkashNumber', 'nagadNumber', 'metaPixelEnabled', 'metaPixelId',
           'seoTitle', 'seoKeywords', 'seoDescription',
-          'primaryColor', 'gridCols', 'showLiveSupport', 'courierName',
+          'primaryColor', 'gridCols', 'showLiveSupport', 'showCategoryStrip', 'courierName',
           'freeDeliveryThreshold', 'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
         ])
         && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120
@@ -215,6 +215,7 @@ service cloud.firestore {
         && isSafeHexColor(data.primaryColor, 30)
         && data.gridCols is number && data.gridCols >= 2 && data.gridCols <= 6
         && data.showLiveSupport is bool
+        && isOptionalBool(data, 'showCategoryStrip')
         && data.courierName is string && data.courierName.size() <= 80
         && data.freeDeliveryThreshold is number && data.freeDeliveryThreshold >= 0 && data.freeDeliveryThreshold <= 10000000
         && data.dhakaDeliveryCharge is number && data.dhakaDeliveryCharge >= 0 && data.dhakaDeliveryCharge <= 100000
@@ -414,7 +415,7 @@ service cloud.firestore {
           'privacyUrl', 'termsUrl', 'refundPolicyUrl', 'shippingPolicyUrl',
           'bkashNumber', 'nagadNumber', 'metaPixelEnabled', 'metaPixelId',
           'seoTitle', 'seoKeywords', 'seoDescription',
-          'primaryColor', 'gridCols', 'showLiveSupport', 'courierName',
+          'primaryColor', 'gridCols', 'showLiveSupport', 'showCategoryStrip', 'courierName',
           'freeDeliveryThreshold', 'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
         ])
         && isAdmin();

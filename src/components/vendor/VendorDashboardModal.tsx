@@ -2952,6 +2952,48 @@ export function VendorDashboardModal({
             {section === 'categories' && (
               <div className="space-y-4">
                 <WpMetaBox title="CATEGORIES MANAGER (নাম ও ছবি)">
+                  <div className="mb-3 p-2.5 sm:p-3 rounded-xs border-2 border-[#007562]/35 bg-[#F0FDF9] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={settingsDraft.showCategoryStrip !== false}
+                        onChange={async (e) => {
+                          const checked = e.target.checked;
+                          const next = { ...settingsDraft, showCategoryStrip: checked };
+                          setSettingsDraft(next);
+                          const status = await saveSiteSettingsAsync(next, authToken);
+                          showToast(
+                            status.cloudSynced || status.serverSynced
+                              ? checked
+                                ? 'হোম পেজে স্লাইড বারের নিচে ক্যাটাগরি চালু করা হয়েছে!'
+                                : 'হোম পেজে স্লাইড বারের নিচে ক্যাটাগরি বন্ধ করা হয়েছে!'
+                              : status.error
+                                ? `Cloud sync failed: ${formatFirestoreErrorForToast(status.error)}`
+                                : 'Saved on THIS browser only — connect Live Cloud!'
+                          );
+                        }}
+                        className="w-4.5 h-4.5 accent-[#007562] cursor-pointer shrink-0"
+                      />
+                      <span className="normal-case text-xs sm:text-[13px] font-extrabold text-[#0B3D2E] leading-snug">
+                        স্লাইড বারের নিচে ক্যাটাগরি শো করাও
+                        <span className="block text-[10.5px] font-semibold text-[#065F46]/80">
+                          {settingsDraft.showCategoryStrip !== false
+                            ? 'চালু আছে — হোম পেজে স্লাইডারের নিচে ক্যাটাগরি দেখাবে'
+                            : 'বন্ধ আছে — হোম পেজে স্লাইডারের নিচে ক্যাটাগরি দেখাবে না'}
+                        </span>
+                      </span>
+                    </label>
+                    <span
+                      className={`inline-flex items-center justify-center px-2.5 py-0.5 rounded-[3px] text-[10px] font-black tracking-wide self-start sm:self-center shrink-0 ${
+                        settingsDraft.showCategoryStrip !== false
+                          ? 'bg-[#007562] text-white'
+                          : 'bg-[#CBD5E1] text-[#334155]'
+                      }`}
+                    >
+                      {settingsDraft.showCategoryStrip !== false ? 'VISIBLE' : 'HIDDEN'}
+                    </span>
+                  </div>
+
                   <form onSubmit={handleAddCategory} className="space-y-2.5">
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                       <input

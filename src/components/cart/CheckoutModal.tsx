@@ -535,9 +535,14 @@ export function CheckoutModal({
                         : 'border-gray-300 bg-gray-50 text-[#0B1E40]'
                     }`}
                   >
-                    <div className="text-xs font-extrabold">INSIDE DHAKA</div>
-                    <div className="text-xs opacity-90 tabular-nums mt-0.5 normal-case">
-                      {effectiveDhakaCharge === 0 ? 'FREE DELIVERY' : formatBDT(effectiveDhakaCharge)} · সর্বনিম্ন ৬ দিন (আগেও হতে পারে)
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold">INSIDE DHAKA</span>
+                      <span className="text-xs font-black tabular-nums normal-case">
+                        {effectiveDhakaCharge === 0 ? 'ফ্রি' : formatBDT(effectiveDhakaCharge)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-semibold opacity-95 mt-1 leading-snug normal-case">
+                      সর্বোচ্চ ৭ দিন (এর আগেও হতে পারে)
                     </div>
                   </button>
                   <button
@@ -549,9 +554,14 @@ export function CheckoutModal({
                         : 'border-gray-300 bg-gray-50 text-[#0B1E40]'
                     }`}
                   >
-                    <div className="text-xs font-extrabold">OUTSIDE DHAKA</div>
-                    <div className="text-xs opacity-90 tabular-nums mt-0.5 normal-case">
-                      {effectiveOutsideCharge === 0 ? 'FREE DELIVERY' : formatBDT(effectiveOutsideCharge)} · সর্বনিম্ন ৬ দিন (আগেও হতে পারে)
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold">OUTSIDE DHAKA</span>
+                      <span className="text-xs font-black tabular-nums normal-case">
+                        {effectiveOutsideCharge === 0 ? 'ফ্রি' : formatBDT(effectiveOutsideCharge)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-semibold opacity-95 mt-1 leading-snug normal-case">
+                      সর্বোচ্চ ৭ দিন (এর আগেও হতে পারে)
                     </div>
                   </button>
                 </div>

@@ -606,6 +606,7 @@ export async function saveSiteSettingsToFirestore(settings: SiteSettings): Promi
     primaryColor: clampString(settings.primaryColor, 30),
     gridCols: Math.max(2, Math.min(6, Math.round(Number(settings.gridCols) || 6))),
     showLiveSupport: settings.showLiveSupport !== false,
+    showCategoryStrip: settings.showCategoryStrip !== false,
     courierName: clampString(settings.courierName, 80),
     freeDeliveryThreshold: Math.max(0, Math.min(10000000, Math.round(Number(settings.freeDeliveryThreshold) || 0))),
     dhakaDeliveryCharge: Math.max(0, Math.min(100000, Math.round(Number(settings.dhakaDeliveryCharge) || 0))),

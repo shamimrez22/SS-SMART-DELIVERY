@@ -425,27 +425,30 @@ export function ProductDetailPage({
                 </span>
                 <div className="min-w-0 leading-tight">
                   <div className="text-[11px] font-black text-[#0B1E40]">CASH ON DELIVERY</div>
-                  <div className="text-[10px] font-semibold text-gray-500">
-                    DHAKA:{' '}
+                  <div className="text-[10px] font-semibold text-gray-600 normal-case mt-0.5 tabular-nums">
+                    ঢাকা:{' '}
                     {(typeof product.dhakaDeliveryCharge === 'number'
                       ? product.dhakaDeliveryCharge
                       : (settings?.dhakaDeliveryCharge ?? 60)) === 0
-                      ? 'FREE'
+                      ? 'ফ্রি'
                       : formatBDT(
                           typeof product.dhakaDeliveryCharge === 'number'
                             ? product.dhakaDeliveryCharge
                             : (settings?.dhakaDeliveryCharge ?? 60)
                         )}{' '}
-                    · OUT:{' '}
+                    · বাইরে:{' '}
                     {(typeof product.outsideDeliveryCharge === 'number'
                       ? product.outsideDeliveryCharge
                       : (settings?.outsideDeliveryCharge ?? 120)) === 0
-                      ? 'FREE'
+                      ? 'ফ্রি'
                       : formatBDT(
                           typeof product.outsideDeliveryCharge === 'number'
                             ? product.outsideDeliveryCharge
                             : (settings?.outsideDeliveryCharge ?? 120)
                         )}
+                  </div>
+                  <div className="text-[10px] font-semibold text-[#C2410C] normal-case mt-0.5">
+                    সর্বোচ্চ ৭ দিন (আগেও হতে পারে)
                   </div>
                 </div>
               </div>

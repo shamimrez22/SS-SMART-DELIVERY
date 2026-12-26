@@ -1346,12 +1346,14 @@ export default function App() {
               onExplore={(cat) => navigate('shop', cat || 'all')}
             />
 
-            <CategoryStrip
-              categories={categories}
-              products={products}
-              activeCategoryKey={activeHomeCategory?.key}
-              onSelectCategory={(catSlug) => navigate('shop', catSlug || 'all')}
-            />
+            {settings.showCategoryStrip !== false && (
+              <CategoryStrip
+                categories={categories}
+                products={products}
+                activeCategoryKey={activeHomeCategory?.key}
+                onSelectCategory={(catSlug) => navigate('shop', catSlug || 'all')}
+              />
+            )}
 
             {settings.announcementMiddleEnabled && settings.announcementMiddleText?.trim() && (
               <div className="pt-1.5">

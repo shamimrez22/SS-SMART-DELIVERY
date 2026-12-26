@@ -41,6 +41,40 @@ export function CartDrawer({
       : 0;
   const remainingForFreeShip = Math.max(0, settings.freeDeliveryThreshold - subtotal);
   const estimatedTotal = Math.max(0, subtotal - discountAmount);
+  const isCouponFreeShipping =
+    Boolean(appliedCoupon && appliedCoupon.type === 'free_shipping' && subtotal >= appliedCoupon.minOrder);
+  const hasCustomDhaka = items.some((i) => typeof i.dhakaDeliveryCharge === 'number');
+  const hasCustomOutside = items.some((i) => typeof i.outsideDeliveryCharge === 'number');
+  const effectiveDhakaCharge = isCouponFreeShipping
+    ? 0
+    : hasCustomDhaka
+      ? Math.max(
+          ...items.map((i) =>
+            typeof i.dhakaDeliveryCharge === 'number'
+              ? i.dhakaDeliveryCharge
+              : subtotal >= settings.freeDeliveryThreshold
+                ? 0
+                : settings.dhakaDeliveryCharge
+          )
+        )
+      : subtotal >= settings.freeDeliveryThreshold
+        ? 0
+        : settings.dhakaDeliveryCharge;
+  const effectiveOutsideCharge = isCouponFreeShipping
+    ? 0
+    : hasCustomOutside
+      ? Math.max(
+          ...items.map((i) =>
+            typeof i.outsideDeliveryCharge === 'number'
+              ? i.outsideDeliveryCharge
+              : subtotal >= settings.freeDeliveryThreshold
+                ? 0
+                : settings.outsideDeliveryCharge
+          )
+        )
+      : subtotal >= settings.freeDeliveryThreshold
+        ? 0
+        : settings.outsideDeliveryCharge;
 
   const activeCoupons = coupons.filter((c) => c.active !== false);
   const couponHints = activeCoupons.map((c) => c.code).join(' / ');
@@ -261,9 +295,17 @@ export function CartDrawer({
                   <span className="font-bold tabular-nums">−{formatBDT(discountAmount)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-xs text-gray-500">
-                <span>DELIVERY CHARGE</span>
-                <span>CALCULATED AT CHECKOUT</span>
+              <div className="flex items-start justify-between gap-2 text-xs text-gray-600">
+                <span className="shrink-0 font-semibold">DELIVERY CHARGE</span>
+                <span className="text-right normal-case leading-snug">
+                  <span className="font-bold text-[#0B1E40] tabular-nums">
+                    ঢাকা: {effectiveDhakaCharge === 0 ? 'ফ্রি' : formatBDT(effectiveDhakaCharge)} · বাইরে:{' '}
+                    {effectiveOutsideCharge === 0 ? 'ফ্রি' : formatBDT(effectiveOutsideCharge)}
+                  </span>
+                  <span className="block text-[10.5px] font-semibold text-[#C2410C]">
+                    সর্বোচ্চ ৭ দিন (এর আগেও হতে পারে)
+                  </span>
+                </span>
               </div>
               <div className="flex justify-between text-base font-extrabold pt-2 border-t border-gray-300">
                 <span>TOTAL</span>
