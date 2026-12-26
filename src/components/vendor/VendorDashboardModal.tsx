@@ -518,7 +518,7 @@ export function VendorDashboardModal({
       },
       (err) => {
         setOrdersSyncReady(true);
-        showToast(`Orders live sync error: ${formatFirestoreErrorForToast(err.message)}`);
+        console.warn('Orders live sync paused:', err.message);
       }
     );
     return () => {
@@ -540,7 +540,7 @@ export function VendorDashboardModal({
         applyAuthoritativePaymentMessages(remoteMsgs);
       },
       (err) => {
-        showToast(`Messages sync error: ${formatFirestoreErrorForToast(err.message)}`);
+        console.warn('Payment messages live sync paused:', err.message);
       }
     );
     return () => {
@@ -2036,7 +2036,7 @@ export function VendorDashboardModal({
           </div>
         )}
 
-        {toast && (() => {
+        {toast && !/quota\s*limit\s*exceeded|quota\s*exceeded|enable\s*billing|resource[-_ ]exhausted/i.test(toast) && (() => {
           const isWarning = /THIS browser only|locally|failed|error|connect Live Cloud|LOGIN TO LIVE/i.test(
             toast
           );

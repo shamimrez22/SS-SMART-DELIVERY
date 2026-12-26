@@ -33,6 +33,16 @@ import {
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
+import {
+  enqueueCloudSyncItem,
+  isQueueableCloudError,
+  registerAdminReadyCheck,
+  registerCloudSyncExecutor,
+  scheduleCloudSyncFlush,
+  type CloudSyncOp,
+  type CloudSyncQueueItem,
+  type CloudSyncResult,
+} from './cloudSyncQueue';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type {
   Category,
@@ -61,6 +71,15 @@ const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 // productsManager handles ultra-fast localStorage/IndexedDB caching cleanly without blocking.
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+async function enqueueOnTransientError(
+  error: unknown,
+  item: { key: string; op: CloudSyncOp; payload: unknown; requiresAdmin: boolean }
+): Promise<boolean> {
+  if (!isQueueableCloudError(error)) return false;
+  await enqueueCloudSyncItem(item);
+  return true;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -477,6 +496,16 @@ export async function saveProductToFirestore(product: Product): Promise<boolean>
     await setDoc(ref, payload, { merge: false });
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `product:${docId}`,
+        op: 'product:save',
+        payload: { ...product, id: docId },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -489,6 +518,16 @@ export async function deleteProductFromFirestore(productId: string): Promise<boo
     await deleteDoc(doc(db, 'products', docId));
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `product:${docId}`,
+        op: 'product:delete',
+        payload: { productId: docId },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
@@ -543,6 +582,16 @@ export async function saveLandingPageToFirestore(lp: LandingPageConfig): Promise
     await setDoc(ref, payload, { merge: false });
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `landing:${docId}`,
+        op: 'landing:save',
+        payload: { ...lp, id: docId },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -555,11 +604,24 @@ export async function deleteLandingPageFromFirestore(landingPageId: string): Pro
     await deleteDoc(doc(db, 'landingPages', docId));
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `landing:${docId}`,
+        op: 'landing:delete',
+        payload: { landingPageId: docId },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
-export async function saveSiteSettingsToFirestore(settings: SiteSettings): Promise<boolean> {
+export async function saveSiteSettingsToFirestore(
+  settings: SiteSettings,
+  skipQueue = false
+): Promise<boolean> {
   if (!isVerifiedFirebaseAdmin(auth.currentUser)) {
     console.warn('saveSiteSettingsToFirestore skipped: verified Firebase admin not signed in.');
     return false;
@@ -631,6 +693,19 @@ export async function saveSiteSettingsToFirestore(settings: SiteSettings): Promi
     await setDoc(doc(db, 'siteSettings', 'global'), payload, { merge: false });
     return true;
   } catch (error) {
+    if (skipQueue) {
+      throw error;
+    }
+    if (
+      await enqueueOnTransientError(error, {
+        key: 'siteSettings:global',
+        op: 'settings:save',
+        payload: settings,
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -679,6 +754,16 @@ export async function saveStoreMetaToFirestore(patch: StoreMetaData): Promise<bo
     await setDoc(doc(db, 'storeMeta', 'global'), payload, { merge: true });
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: 'storeMeta:global',
+        op: 'storeMeta:save',
+        payload: patch,
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -741,6 +826,16 @@ export async function saveCategoryToFirestore(
     await setDoc(doc(db, 'categories', docId), payload, { merge: false });
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `category:${docId}`,
+        op: 'category:save',
+        payload: { cat: { ...cat, id: docId }, sortOrder },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -752,6 +847,16 @@ export async function deleteCategoryFromFirestore(categoryId: string): Promise<b
     await deleteDoc(doc(db, 'categories', docId));
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `category:${docId}`,
+        op: 'category:delete',
+        payload: { categoryId: docId },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.DELETE, `categories/${docId}`);
   }
 }
@@ -811,6 +916,16 @@ export async function saveCouponToFirestore(coupon: CouponDefinition): Promise<b
     await setDoc(doc(db, 'coupons', docId), payload, { merge: false });
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `coupon:${docId}`,
+        op: 'coupon:save',
+        payload: coupon,
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -822,6 +937,16 @@ export async function deleteCouponFromFirestore(code: string): Promise<boolean> 
     await deleteDoc(doc(db, 'coupons', docId));
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `coupon:${docId}`,
+        op: 'coupon:delete',
+        payload: { code: docId },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.DELETE, `coupons/${docId}`);
   }
 }
@@ -877,6 +1002,16 @@ export async function saveHeroSlideToFirestore(
     await setDoc(doc(db, 'heroSlides', docId), payload, { merge: false });
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `heroSlide:${docId}`,
+        op: 'heroSlide:save',
+        payload: { slide: { ...slide, id: docId }, sortOrder },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -888,6 +1023,16 @@ export async function deleteHeroSlideFromFirestore(slideId: string): Promise<boo
     await deleteDoc(doc(db, 'heroSlides', docId));
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `heroSlide:${docId}`,
+        op: 'heroSlide:delete',
+        payload: { slideId: docId },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.DELETE, `heroSlides/${docId}`);
   }
 }
@@ -1440,6 +1585,16 @@ export async function createOrderInFirestore(order: Order): Promise<boolean> {
     await setDoc(doc(db, 'orders', docId), payload, { merge: false });
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `order:${docId}`,
+        op: 'order:create',
+        payload: { ...order, id: docId, status: 'Pending' },
+        requiresAdmin: false,
+      })
+    ) {
+      return true;
+    }
     console.warn('Firestore order save skipped:', path, error instanceof Error ? error.message : error);
     return false;
   }
@@ -1503,6 +1658,16 @@ export async function updateOrderInFirestore(order: Order): Promise<boolean> {
     await updateDoc(doc(db, 'orders', docId), payload);
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `order:${docId}`,
+        op: 'order:update',
+        payload: { ...order, id: docId },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -1515,6 +1680,16 @@ export async function deleteOrderFromFirestore(orderId: string): Promise<boolean
     await deleteDoc(doc(db, 'orders', docId));
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `order:${docId}`,
+        op: 'order:delete',
+        payload: { orderId: docId },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
@@ -1571,14 +1746,24 @@ export async function savePaymentMessageToFirestore(msg: PaymentMessage): Promis
     await setDoc(doc(db, 'paymentMessages', docId), payload, { merge: false });
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `paymentMessage:${docId}`,
+        op: 'paymentMessage:create',
+        payload: { ...msg, id: docId, status: 'Unread' },
+        requiresAdmin: false,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
 export async function fetchPaymentMessagesFromFirestore(): Promise<PaymentMessage[]> {
   if (!isVerifiedFirebaseAdmin(auth.currentUser)) return [];
-  const q = query(collection(db, 'paymentMessages'), limit(200));
-  const snap = await getDocsFromServer(q).catch(() => getDocs(q));
+  const q = query(collection(db, 'paymentMessages'), limit(60));
+  const snap = await getDocs(q);
   return snap.docs
     .map((d) => mapDocToPaymentMessage(d.data() as Record<string, unknown>, d.id))
     .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
@@ -1588,10 +1773,9 @@ export function subscribePaymentMessagesFromFirestore(
   onUpdate: (messages: PaymentMessage[], serverConfirmed: boolean) => void,
   onError?: (error: Error) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'paymentMessages'), limit(200));
+  const q = query(collection(db, 'paymentMessages'), limit(60));
   return onSnapshot(
     q,
-    { includeMetadataChanges: true },
     (snap) => {
       const list = snap.docs
         .map((d) => mapDocToPaymentMessage(d.data() as Record<string, unknown>, d.id))
@@ -1619,6 +1803,16 @@ export async function updatePaymentMessageStatusInFirestore(
     });
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `paymentMessage:${docId}`,
+        op: 'paymentMessage:status',
+        payload: { messageId: docId, status },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -1631,7 +1825,289 @@ export async function deletePaymentMessageFromFirestore(messageId: string): Prom
     await deleteDoc(doc(db, 'paymentMessages', docId));
     return true;
   } catch (error) {
+    if (
+      await enqueueOnTransientError(error, {
+        key: `paymentMessage:${docId}`,
+        op: 'paymentMessage:delete',
+        payload: { messageId: docId },
+        requiresAdmin: true,
+      })
+    ) {
+      return true;
+    }
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// --- Silent Background Auto-Sync Replay (runs automatically when quota resets or online) ---
+async function executeQueuedCloudItem(item: CloudSyncQueueItem): Promise<CloudSyncResult> {
+  if (item.requiresAdmin && !isVerifiedFirebaseAdmin(auth.currentUser)) {
+    return 'skip-auth';
+  }
+  try {
+    switch (item.op) {
+      case 'product:save':
+        await setDoc(
+          doc(db, 'products', sanitizeFirestoreId((item.payload as Product).id)),
+          (() => {
+            const p = item.payload as Product;
+            const docId = sanitizeFirestoreId(p.id);
+            const payload: Record<string, unknown> = {
+              id: docId,
+              sku: clampString(p.sku || `SS-${docId.slice(-4)}`, 80) || 'SS-ITEM',
+              name: clampString(p.name, 240) || 'PRODUCT',
+              category: clampString(p.category, 100) || 'GENERAL',
+              price: Math.max(0, Math.min(100000000, Number(p.price) || 0)),
+              stock: Math.max(0, Math.min(10000000, Number(p.stock) || 0)),
+              image: sanitizeImageForFirestore(p.image),
+              updatedAt: serverTimestamp(),
+            };
+            if (p.postId?.trim()) payload.postId = clampString(p.postId, 80);
+            if (p.subcategory?.trim()) payload.subcategory = clampString(p.subcategory, 100);
+            if (p.nameEn) payload.nameEn = clampString(p.nameEn, 240);
+            if (typeof p.discountPercent === 'number') {
+              payload.discountPercent = Math.max(0, Math.min(99, p.discountPercent));
+            }
+            if (typeof p.dhakaDeliveryCharge === 'number') {
+              payload.dhakaDeliveryCharge = Math.max(0, Math.min(100000, Math.round(p.dhakaDeliveryCharge)));
+            }
+            if (typeof p.outsideDeliveryCharge === 'number') {
+              payload.outsideDeliveryCharge = Math.max(0, Math.min(100000, Math.round(p.outsideDeliveryCharge)));
+            }
+            if (p.unit) payload.unit = clampString(p.unit, 60);
+            if (p.material) payload.material = clampString(p.material, 200);
+            if (p.origin) payload.origin = clampString(p.origin, 160);
+            if (p.description) payload.description = clampString(p.description, 4000);
+            if (p.descriptionEn) payload.descriptionEn = clampString(p.descriptionEn, 4000);
+            if (p.careInstructions) payload.careInstructions = clampString(p.careInstructions, 1000);
+            if (p.gallery?.length) {
+              const mainImgLen = String(payload.image || '').length;
+              const remainingBudget = Math.max(0, 580000 - mainImgLen);
+              const safeGallery: string[] = [];
+              let used = 0;
+              for (const rawUrl of p.gallery.slice(0, 8)) {
+                const cleaned = sanitizeImageForFirestore(rawUrl);
+                if (!cleaned) continue;
+                if (used + cleaned.length > remainingBudget) break;
+                safeGallery.push(cleaned);
+                used += cleaned.length;
+              }
+              if (safeGallery.length > 0) {
+                payload.gallery = safeGallery;
+              }
+            }
+            if (p.variants?.length) payload.variants = sanitizeStringList(p.variants, 24, 80);
+            if (p.tags?.length) payload.tags = sanitizeStringList(p.tags, 20, 60);
+            if (typeof p.featured === 'boolean') payload.featured = p.featured;
+            if (typeof p.directToLanding === 'boolean') payload.directToLanding = p.directToLanding;
+            if (typeof p.rating === 'number') payload.rating = Math.max(0, Math.min(5, p.rating));
+            if (p.vendorId) payload.vendorId = clampString(p.vendorId, 100);
+            if (p.createdAt) payload.createdAt = clampString(p.createdAt, 60);
+            return payload;
+          })(),
+          { merge: true }
+        );
+        return 'ok';
+      case 'product:delete':
+        await deleteDoc(doc(db, 'products', sanitizeFirestoreId((item.payload as { productId: string }).productId)));
+        return 'ok';
+      case 'landing:save': {
+        const lp = item.payload as LandingPageConfig;
+        const docId = sanitizeFirestoreId(lp.id);
+        const cleanSlug =
+          String(lp.slug || '')
+            .toLowerCase()
+            .replace(/[^a-z0-9-]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 100) || `offer-${Date.now()}`;
+        const payload: Record<string, unknown> = {
+          id: docId,
+          slug: cleanSlug,
+          headline: clampString(lp.headline, 260) || 'SPECIAL OFFER',
+          productId: clampString(lp.productId || 'general', 128),
+          offerPrice: Math.max(0, Math.min(100000000, Number(lp.offerPrice) || 0)),
+          regularPrice: Math.max(0, Math.min(100000000, Number(lp.regularPrice) || 0)),
+          active: lp.active !== false,
+          updatedAt: serverTimestamp(),
+        };
+        if (lp.subheadline) payload.subheadline = clampString(lp.subheadline, 600);
+        if (lp.mainImage) {
+          const safeImg = sanitizeImageForFirestore(lp.mainImage);
+          if (safeImg) payload.mainImage = safeImg;
+        }
+        if (lp.relatedCategory) payload.relatedCategory = clampString(lp.relatedCategory, 100);
+        if (lp.relatedProductIds?.length) {
+          payload.relatedProductIds = sanitizeStringList(lp.relatedProductIds, 8, 128);
+        }
+        if (lp.badgeText) payload.badgeText = clampString(lp.badgeText, 120);
+        if (lp.highlights?.length) payload.highlights = sanitizeStringList(lp.highlights, 16, 200);
+        if (lp.ctaText) payload.ctaText = clampString(lp.ctaText, 120);
+        if (lp.createdAt) payload.createdAt = clampString(lp.createdAt, 60);
+        await setDoc(doc(db, 'landingPages', docId), payload, { merge: true });
+        return 'ok';
+      }
+      case 'landing:delete':
+        await deleteDoc(
+          doc(db, 'landingPages', sanitizeFirestoreId((item.payload as { landingPageId: string }).landingPageId))
+        );
+        return 'ok';
+      case 'settings:save':
+        await saveSiteSettingsToFirestore(item.payload as SiteSettings, true);
+        return 'ok';
+      case 'storeMeta:save':
+        await setDoc(
+          doc(db, 'storeMeta', 'global'),
+          { ...(item.payload as Record<string, unknown>), updatedAt: serverTimestamp() },
+          { merge: true }
+        );
+        return 'ok';
+      case 'category:save': {
+        const { cat, sortOrder } = item.payload as { cat: Category; sortOrder: number };
+        const docId = sanitizeFirestoreId(cat.id || cat.slug);
+        const payload: Record<string, unknown> = {
+          id: docId,
+          slug: clampString(cat.slug || docId, 128),
+          name: clampString(cat.name, 160) || 'CATEGORY',
+          nameEn: clampString(cat.nameEn || cat.name, 160),
+          subtitle: clampString(cat.subtitle, 300),
+          image: sanitizeImageForFirestore(cat.image),
+          sortOrder: Math.max(0, Math.min(10000, Math.floor(sortOrder || 0))),
+          subcategories: sanitizeStringList(cat.subcategories || [], 30, 80),
+          updatedAt: serverTimestamp(),
+        };
+        if (cat.promoBanner) {
+          const safePromo = sanitizeImageForFirestore(cat.promoBanner);
+          if (safePromo) payload.promoBanner = safePromo;
+        }
+        await setDoc(doc(db, 'categories', docId), payload, { merge: false });
+        return 'ok';
+      }
+      case 'category:delete':
+        await deleteDoc(
+          doc(db, 'categories', sanitizeFirestoreId((item.payload as { categoryId: string }).categoryId))
+        );
+        return 'ok';
+      case 'coupon:save': {
+        const coupon = item.payload as CouponDefinition;
+        const docId = sanitizeFirestoreId(coupon.code.toUpperCase());
+        await setDoc(
+          doc(db, 'coupons', docId),
+          {
+            id: docId,
+            code: clampString(coupon.code.toUpperCase(), 60),
+            label: clampString(coupon.label, 160),
+            type: coupon.type === 'free_shipping' ? 'free_shipping' : 'percent',
+            value: Math.max(0, Math.min(10000000, Number(coupon.value) || 0)),
+            minOrder: Math.max(0, Math.min(10000000, Number(coupon.minOrder) || 0)),
+            active: coupon.active !== false,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: false }
+        );
+        return 'ok';
+      }
+      case 'coupon:delete':
+        await deleteDoc(
+          doc(db, 'coupons', sanitizeFirestoreId((item.payload as { code: string }).code.toUpperCase()))
+        );
+        return 'ok';
+      case 'heroSlide:save': {
+        const { slide, sortOrder } = item.payload as { slide: HeroSlide; sortOrder: number };
+        const docId = sanitizeFirestoreId(slide.id);
+        await setDoc(
+          doc(db, 'heroSlides', docId),
+          {
+            id: docId,
+            kicker: clampString(slide.kicker, 120),
+            title: clampString(slide.title, 240),
+            subtitle: clampString(slide.subtitle, 600),
+            ctaLabel: clampString(slide.ctaLabel, 80),
+            ctaCategory: clampString(slide.ctaCategory, 120),
+            image: sanitizeImageForFirestore(slide.image),
+            fullBanner: Boolean(slide.fullBanner),
+            gradient: clampString(slide.gradient, 200),
+            sortOrder: Math.max(0, Math.min(10000, Math.floor(sortOrder || 0))),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: false }
+        );
+        return 'ok';
+      }
+      case 'heroSlide:delete':
+        await deleteDoc(
+          doc(db, 'heroSlides', sanitizeFirestoreId((item.payload as { slideId: string }).slideId))
+        );
+        return 'ok';
+      case 'order:create': {
+        const ord = item.payload as Order;
+        const docId = sanitizeFirestoreId(ord.id);
+        const payload = serializeOrderForFirestore({ ...ord, id: docId, status: 'Pending' }, true);
+        await setDoc(doc(db, 'orders', docId), payload, { merge: false });
+        return 'ok';
+      }
+      case 'order:update': {
+        const ord = item.payload as Order;
+        const docId = sanitizeFirestoreId(ord.id);
+        const payload = serializeOrderForFirestore({ ...ord, id: docId }, false);
+        delete payload.id;
+        delete payload.userId;
+        delete payload.createdAt;
+        await updateDoc(doc(db, 'orders', docId), payload);
+        return 'ok';
+      }
+      case 'order:delete':
+        await deleteDoc(doc(db, 'orders', sanitizeFirestoreId((item.payload as { orderId: string }).orderId)));
+        return 'ok';
+      case 'paymentMessage:create': {
+        const msg = item.payload as PaymentMessage;
+        const docId = sanitizeFirestoreId(msg.id);
+        const payload: Record<string, unknown> = {
+          id: docId,
+          method: msg.method === 'nagad' ? 'nagad' : 'bkash',
+          senderNumber: clampString(msg.senderNumber, 40),
+          transactionId: clampString(msg.transactionId, 80),
+          status: 'Unread',
+          createdAt: clampString(msg.createdAt || new Date().toISOString(), 60),
+          updatedAt: serverTimestamp(),
+        };
+        if (typeof msg.amount === 'number' && Number.isFinite(msg.amount) && msg.amount >= 0) {
+          payload.amount = Math.min(100000000, Math.round(msg.amount));
+        }
+        if (msg.customerName?.trim()) payload.customerName = clampString(msg.customerName, 140);
+        if (msg.orderId?.trim()) payload.orderId = clampString(msg.orderId, 80);
+        if (msg.note?.trim()) payload.note = clampString(msg.note, 500);
+        await setDoc(doc(db, 'paymentMessages', docId), payload, { merge: false });
+        return 'ok';
+      }
+      case 'paymentMessage:status': {
+        const { messageId, status } = item.payload as {
+          messageId: string;
+          status: PaymentMessageStatus;
+        };
+        await updateDoc(doc(db, 'paymentMessages', sanitizeFirestoreId(messageId)), {
+          status: status === 'Verified' ? 'Verified' : 'Unread',
+          updatedAt: serverTimestamp(),
+        });
+        return 'ok';
+      }
+      case 'paymentMessage:delete':
+        await deleteDoc(
+          doc(db, 'paymentMessages', sanitizeFirestoreId((item.payload as { messageId: string }).messageId))
+        );
+        return 'ok';
+      default:
+        return 'ok';
+    }
+  } catch (error) {
+    return isQueueableCloudError(error) ? 'retry' : 'ok';
+  }
+}
+
+registerAdminReadyCheck(() => isVerifiedFirebaseAdmin(auth.currentUser));
+registerCloudSyncExecutor(executeQueuedCloudItem);
+onAuthStateChanged(auth, (user) => {
+  if (isVerifiedFirebaseAdmin(user)) {
+    scheduleCloudSyncFlush(1200);
+  }
+});
 

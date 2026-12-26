@@ -79,6 +79,8 @@ export function PaymentMessagesView({
     try {
       await onRefresh();
       onToast?.('পেমেন্ট মেসেজ রিফ্রেশ হয়েছে!');
+    } catch {
+      onToast?.('এখন সার্ভার ব্যস্ত আছে, একটু পরে আবার চেষ্টা করুন।');
     } finally {
       setRefreshing(false);
     }

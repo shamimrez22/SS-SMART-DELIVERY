@@ -1,8 +1,6 @@
 import type { Product, ProductReview } from '../types';
 import {
   deleteProductFromFirestore,
-  FIREBASE_DATABASE_ID,
-  FIREBASE_PROJECT_ID,
   saveProductToFirestore,
   saveStoreMetaToFirestore,
   subscribeLiveProductsFromFirestore,
@@ -20,7 +18,6 @@ export const PRODUCTS_READY_EVENT = 'bt-products-ready';
 let memoryCache: Product[] | null = null;
 let hydratedFromIdb = false;
 let hydratedFromServer = false;
-let hydratedFirstBatch = false;
 let realtimeAttached = false;
 let cloudProductsAuthoritative = false;
 let cloudProductsSyncedFlag = false;
@@ -176,105 +173,6 @@ export function hasPersistedProductCache(): boolean {
   }
 }
 
-type FirestoreRestValue = {
-  stringValue?: string;
-  integerValue?: string;
-  doubleValue?: number;
-  booleanValue?: boolean;
-  nullValue?: null;
-  arrayValue?: { values?: FirestoreRestValue[] };
-  mapValue?: { fields?: Record<string, FirestoreRestValue> };
-};
-
-function decodeFirestoreRestValue(v?: FirestoreRestValue): unknown {
-  if (!v) return undefined;
-  if ('stringValue' in v) return v.stringValue;
-  if ('integerValue' in v) return Number(v.integerValue);
-  if ('doubleValue' in v) return Number(v.doubleValue);
-  if ('booleanValue' in v) return Boolean(v.booleanValue);
-  if ('nullValue' in v) return null;
-  if (v.arrayValue) {
-    return Array.isArray(v.arrayValue.values)
-      ? v.arrayValue.values.map(decodeFirestoreRestValue)
-      : [];
-  }
-  if (v.mapValue?.fields) {
-    const out: Record<string, unknown> = {};
-    for (const [k, val] of Object.entries(v.mapValue.fields)) {
-      out[k] = decodeFirestoreRestValue(val);
-    }
-    return out;
-  }
-  return undefined;
-}
-
-async function fetchProductsFastFromFirestoreRest(pageSize = 24): Promise<Product[]> {
-  if (!FIREBASE_PROJECT_ID || !FIREBASE_DATABASE_ID) return [];
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    FIREBASE_PROJECT_ID
-  )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/products?pageSize=${pageSize}`;
-  try {
-    const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) return [];
-    const json = (await res.json()) as {
-      documents?: { fields?: Record<string, FirestoreRestValue> }[];
-    };
-    const docs = Array.isArray(json.documents) ? json.documents : [];
-    const parsed: Product[] = [];
-    for (const docItem of docs) {
-      const fields = docItem.fields;
-      if (!fields) continue;
-      const data: Record<string, unknown> = {};
-      for (const [k, val] of Object.entries(fields)) {
-        data[k] = decodeFirestoreRestValue(val);
-      }
-      const id = String(data.id || '').trim();
-      if (!id) continue;
-      parsed.push({
-        id,
-        sku: String(data.sku || ''),
-        postId: typeof data.postId === 'string' && data.postId.trim() ? data.postId.trim() : undefined,
-        name: String(data.name || ''),
-        nameEn: typeof data.nameEn === 'string' ? data.nameEn : String(data.name || ''),
-        category: String(data.category || ''),
-        subcategory:
-          typeof data.subcategory === 'string' && data.subcategory.trim()
-            ? data.subcategory.trim()
-            : undefined,
-        price: Number(data.price) || 0,
-        discountPercent: typeof data.discountPercent === 'number' ? data.discountPercent : undefined,
-        dhakaDeliveryCharge:
-          typeof data.dhakaDeliveryCharge === 'number' ? data.dhakaDeliveryCharge : undefined,
-        outsideDeliveryCharge:
-          typeof data.outsideDeliveryCharge === 'number' ? data.outsideDeliveryCharge : undefined,
-        stock: Number(data.stock) || 0,
-        unit: typeof data.unit === 'string' ? data.unit : undefined,
-        material: typeof data.material === 'string' ? data.material : undefined,
-        origin: typeof data.origin === 'string' ? data.origin : undefined,
-        description: String(data.description || ''),
-        descriptionEn: typeof data.descriptionEn === 'string' ? data.descriptionEn : undefined,
-        careInstructions:
-          typeof data.careInstructions === 'string' ? data.careInstructions : undefined,
-        image: String(data.image || ''),
-        gallery: Array.isArray(data.gallery) ? data.gallery.map(String) : undefined,
-        variants: Array.isArray(data.variants) ? data.variants.map(String) : undefined,
-        tags: Array.isArray(data.tags) ? data.tags.map(String) : undefined,
-        featured: Boolean(data.featured),
-        directToLanding: Boolean(data.directToLanding),
-        rating: typeof data.rating === 'number' ? data.rating : 5,
-        reviews: [],
-        vendorId: typeof data.vendorId === 'string' ? data.vendorId : 'v-rupgonj',
-        createdAt: typeof data.createdAt === 'string' ? data.createdAt : new Date().toISOString(),
-      });
-    }
-    return parsed.sort(
-      (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
-    );
-  } catch {
-    return [];
-  }
-}
-
 export function hydrateProductsFromDB(): void {
   if (!hydratedFromIdb && typeof window !== 'undefined') {
     hydratedFromIdb = true;
@@ -299,19 +197,6 @@ export function hydrateProductsFromDB(): void {
         memoryCache = stored;
         void preloadImageUrls(stored.slice(0, 18).map((p) => p.image), 18);
         window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: stored }));
-      }
-    });
-  }
-
-  if (!hydratedFirstBatch && typeof window !== 'undefined' && !hasPersistedProductCache()) {
-    hydratedFirstBatch = true;
-    void fetchProductsFastFromFirestoreRest(24).then((batch) => {
-      if (cloudProductsAuthoritative || batch.length === 0) return;
-      if (!memoryCache || memoryCache.length === 0) {
-        memoryCache = batch;
-        void preloadImageUrls(batch.slice(0, 12).map((p) => p.image), 12);
-        markProductsResolved();
-        window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: batch }));
       }
     });
   }

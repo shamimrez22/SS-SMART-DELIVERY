@@ -11,10 +11,7 @@ import type {
 } from '../../types';
 import {
   ADMIN_FIREBASE_EMAIL,
-  fetchAdminOrdersFromFirestore,
-  fetchPaymentMessagesFromFirestore,
   isVerifiedFirebaseAdmin,
-  loadProductsFromFirestore,
   sendAdminPasswordReset,
   signInAdminWithEmailPassword,
   signInAdminWithGoogle,
@@ -22,12 +19,9 @@ import {
 } from '../../utils/firebase';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import {
-  applyAuthoritativeOrders,
   setOrdersCloudAuthoritative,
   syncAdminOrdersFromServer,
 } from '../../utils/ordersManager';
-import { applyAuthoritativePaymentMessages } from '../../utils/paymentMessagesManager';
-import { applyAuthoritativeProducts } from '../../utils/productsManager';
 
 // Separate the heavy Dashboard bundle so clicking the Logo opens the Login Popup in 0ms
 const loadVendorDashboardModal = () =>
@@ -67,30 +61,10 @@ function clearAllAdminStorage(): void {
   }
 }
 
-// Non-blocking background hydration so the Admin Dashboard renders IMMEDIATELY upon sign-in
+// Live onSnapshot listeners in VendorDashboardModal & productsManager handle syncing without
+// redundant full-collection reads that exhaust Firestore quota on every admin sign-in.
 function hydrateCloudDataInBackground(): void {
   setOrdersCloudAuthoritative(true);
-  void fetchAdminOrdersFromFirestore()
-    .then((latestOrders) => {
-      applyAuthoritativeOrders(latestOrders);
-    })
-    .catch(() => {
-      // Live listener retries if transiently offline
-    });
-  void loadProductsFromFirestore()
-    .then((latestProducts) => {
-      applyAuthoritativeProducts(latestProducts);
-    })
-    .catch(() => {
-      // Live listener retries if transiently offline
-    });
-  void fetchPaymentMessagesFromFirestore()
-    .then((latestMessages) => {
-      applyAuthoritativePaymentMessages(latestMessages);
-    })
-    .catch(() => {
-      // Live listener retries if transiently offline
-    });
 }
 
 export function VendorHub({
@@ -312,11 +286,6 @@ export function VendorHub({
       setEmailInput('');
       setPasswordInput('');
       void syncAdminOrdersFromServer(token, true).catch(() => {});
-      void loadProductsFromFirestore()
-        .then((latestProducts) => {
-          applyAuthoritativeProducts(latestProducts);
-        })
-        .catch(() => {});
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Gmail / Username অথবা পাসওয়ার্ড সঠিক নয়।'
