@@ -648,7 +648,7 @@ export default function App() {
       productId?: string | null;
       lpSlug?: string | null;
       lpId?: string | null;
-    }) => {
+    }): boolean => {
       try {
         const state: HistoryNavState = {
           btNav: true,
@@ -670,15 +670,17 @@ export default function App() {
           cur.productSku === state.productSku &&
           cur.lpSlug === state.lpSlug
         ) {
-          return;
+          return false;
         }
         window.history.pushState(
           state,
           '',
           buildHistoryUrl(state.page, state.lpSlug, state.productSku)
         );
+        return true;
       } catch {
         // Ignore history API restrictions in embedded frames
+        return false;
       }
     },
     [buildHistoryUrl]
@@ -716,12 +718,46 @@ export default function App() {
   const internalHistoryDepthRef = useRef(0);
   const activePageRef = useRef<ActivePage>(activePage);
   activePageRef.current = activePage;
+  const shopCategoryRef = useRef<string>(shopCategory);
+  shopCategoryRef.current = shopCategory;
+  const submittedSearchRef = useRef<string>(submittedSearch);
+  submittedSearchRef.current = submittedSearch;
+  const navPageStackRef = useRef<
+    { page: ActivePage; category: string; search: string; productId: string | null; productSku: string | null }[]
+  >([]);
   const activeLandingIdRef = useRef<string | null>(activeLandingId);
   activeLandingIdRef.current = activeLandingId;
   const activeProductIdRef = useRef<string | null>(activeProductId);
   activeProductIdRef.current = activeProductId;
   const autoLandingProductIdRef = useRef<string | null>(autoLandingProductId);
   autoLandingProductIdRef.current = autoLandingProductId;
+
+  const pushPrevPageSnapshot = useCallback(() => {
+    const curPage = activePageRef.current;
+    if (curPage === 'landing') return;
+    const curProdId = curPage === 'product' ? activeProductIdRef.current : null;
+    const curProd = curProdId ? productsRef.current.find((p) => p.id === curProdId) : null;
+    const entry = {
+      page: curPage,
+      category: curPage === 'shop' ? shopCategoryRef.current : 'all',
+      search: curPage === 'shop' ? submittedSearchRef.current : '',
+      productId: curProdId,
+      productSku: curProd?.sku || null,
+    };
+    const stack = navPageStackRef.current;
+    const last = stack[stack.length - 1];
+    if (
+      last &&
+      last.page === entry.page &&
+      last.category === entry.category &&
+      last.search === entry.search &&
+      last.productId === entry.productId
+    ) {
+      return;
+    }
+    stack.push(entry);
+    if (stack.length > 20) stack.shift();
+  }, []);
 
   // Keep a direct ?lp= or ?product= link's initial history entry untouched until the first real
   // user gesture so Chromium's History Manipulation Intervention does NOT skip Home on Back.
@@ -902,6 +938,7 @@ export default function App() {
 
       const state = event.state as Partial<HistoryNavState> | null;
       if (internalHistoryDepthRef.current > 0) internalHistoryDepthRef.current -= 1;
+      if (navPageStackRef.current.length > 0) navPageStackRef.current.pop();
       directLandingNeedsGuardRef.current = false;
       userNavigatedFromUrlRef.current = true;
       if (state?.btNav) {
@@ -1006,6 +1043,7 @@ export default function App() {
     (page: ActivePage, category = 'all') => {
       userNavigatedFromUrlRef.current = true;
       directLandingNeedsGuardRef.current = false;
+      pushPrevPageSnapshot();
       let nextSearch = submittedSearch;
       if (page === 'shop') {
         setShopCategory(category);
@@ -1017,88 +1055,109 @@ export default function App() {
       }
       setAutoLandingProductId(null);
       setActivePage(page);
-      internalHistoryDepthRef.current += 1;
-      pushNavHistory({
-        page,
-        category: page === 'shop' ? category : 'all',
-        search: page === 'shop' ? nextSearch : '',
-      });
+      if (
+        pushNavHistory({
+          page,
+          category: page === 'shop' ? category : 'all',
+          search: page === 'shop' ? nextSearch : '',
+        })
+      ) {
+        internalHistoryDepthRef.current += 1;
+      }
       window.scrollTo({ top: 0, behavior: 'auto' });
     },
-    [pushNavHistory, submittedSearch]
+    [pushNavHistory, pushPrevPageSnapshot, submittedSearch]
   );
 
   const handleLandingBack = useCallback(() => {
     userNavigatedFromUrlRef.current = true;
     directLandingNeedsGuardRef.current = false;
-    if (internalHistoryDepthRef.current > 0) {
-      try {
-        window.history.back();
-        return;
-      } catch {
-        // Fallback below
-      }
+    // Never call window.history.back() on the X/Back button — always step back 1 page inside
+    // the app (Shop/Product/Home) so closing a landing page can never exit the website.
+    const prev = navPageStackRef.current.pop();
+    const targetPage: ActivePage = prev && prev.page !== 'landing' ? prev.page : 'home';
+    const targetCategory = targetPage === 'shop' ? prev?.category || 'all' : 'all';
+    const targetSearch = targetPage === 'shop' ? prev?.search || '' : '';
+    const targetProdId = targetPage === 'product' ? prev?.productId || null : null;
+    const targetProdSku = targetPage === 'product' ? prev?.productSku || null : null;
+
+    setAutoLandingProductId(null);
+    if (targetPage === 'shop') {
+      setShopCategory(targetCategory);
+      setHeaderSearch(targetSearch);
+      setSubmittedSearch(targetSearch);
+    } else if (targetPage === 'product' && targetProdId) {
+      setActiveProductId(targetProdId);
     }
-    const homeState: HistoryNavState = {
+    setActivePage(targetPage);
+
+    const prevState: HistoryNavState = {
       btNav: true,
-      page: 'home',
-      category: 'all',
-      search: '',
-      productSku: null,
-      productId: null,
+      page: targetPage,
+      category: targetCategory,
+      search: targetSearch,
+      productSku: targetProdSku,
+      productId: targetProdId,
       lpSlug: null,
       lpId: null,
     };
     try {
-      window.history.replaceState(homeState, '', buildHistoryUrl('home', null, null));
+      window.history.replaceState(prevState, '', buildHistoryUrl(targetPage, null, targetProdSku));
     } catch {
       // Ignore history API restrictions in embedded frames
     }
-    setAutoLandingProductId(null);
-    setActivePage('home');
+    if (internalHistoryDepthRef.current > 0) internalHistoryDepthRef.current -= 1;
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [buildHistoryUrl]);
 
   const handleHeaderSearchSubmit = (q: string) => {
     userNavigatedFromUrlRef.current = true;
     directLandingNeedsGuardRef.current = false;
+    pushPrevPageSnapshot();
     const clean = q.trim();
     setAutoLandingProductId(null);
     setSubmittedSearch(clean);
     setShopCategory('all');
     setActivePage('shop');
-    internalHistoryDepthRef.current += 1;
-    pushNavHistory({ page: 'shop', category: 'all', search: clean });
+    if (pushNavHistory({ page: 'shop', category: 'all', search: clean })) {
+      internalHistoryDepthRef.current += 1;
+    }
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleSelectSubcategory = (categorySlug: string, subcategoryName: string) => {
     userNavigatedFromUrlRef.current = true;
     directLandingNeedsGuardRef.current = false;
+    pushPrevPageSnapshot();
     setAutoLandingProductId(null);
     setShopCategory(categorySlug);
     setHeaderSearch(subcategoryName);
     setSubmittedSearch(subcategoryName);
     setActivePage('shop');
-    internalHistoryDepthRef.current += 1;
-    pushNavHistory({ page: 'shop', category: categorySlug, search: subcategoryName });
+    if (pushNavHistory({ page: 'shop', category: categorySlug, search: subcategoryName })) {
+      internalHistoryDepthRef.current += 1;
+    }
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handlePreviewLandingPage = (pageId: string) => {
     userNavigatedFromUrlRef.current = true;
     directLandingNeedsGuardRef.current = false;
+    pushPrevPageSnapshot();
     const target = landingPages.find((lp) => lp.id === pageId);
     setAutoLandingProductId(null);
     setActiveLandingId(pageId);
     setAdminOpen(false);
     setActivePage('landing');
-    internalHistoryDepthRef.current += 1;
-    pushNavHistory({
-      page: 'landing',
-      lpSlug: target?.slug || null,
-      lpId: pageId,
-    });
+    if (
+      pushNavHistory({
+        page: 'landing',
+        lpSlug: target?.slug || null,
+        lpId: pageId,
+      })
+    ) {
+      internalHistoryDepthRef.current += 1;
+    }
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -1106,6 +1165,7 @@ export default function App() {
     (prod: Product) => {
       userNavigatedFromUrlRef.current = true;
       directLandingNeedsGuardRef.current = false;
+      pushPrevPageSnapshot();
       setActiveProductId(prod.id);
       setRecentlyViewedIds((prev) => [prod.id, ...prev.filter((id) => id !== prod.id)].slice(0, 12));
       if (prod.directToLanding) {
@@ -1117,13 +1177,16 @@ export default function App() {
           setActiveLandingId(resolved.config.id);
         }
         setActivePage('landing');
-        internalHistoryDepthRef.current += 1;
-        pushNavHistory({
-          page: 'landing',
-          productSku: prod.sku,
-          productId: prod.id,
-          lpId: resolved.isAuto ? null : resolved.config.id,
-        });
+        if (
+          pushNavHistory({
+            page: 'landing',
+            productSku: prod.sku,
+            productId: prod.id,
+            lpId: resolved.isAuto ? null : resolved.config.id,
+          })
+        ) {
+          internalHistoryDepthRef.current += 1;
+        }
         window.scrollTo({ top: 0, behavior: 'auto' });
         return;
       }
@@ -1135,15 +1198,18 @@ export default function App() {
         price: getDiscountedPrice(prod.price, prod.discountPercent),
         category: prod.category,
       });
-      internalHistoryDepthRef.current += 1;
-      pushNavHistory({
-        page: 'product',
-        productSku: prod.sku,
-        productId: prod.id,
-      });
+      if (
+        pushNavHistory({
+          page: 'product',
+          productSku: prod.sku,
+          productId: prod.id,
+        })
+      ) {
+        internalHistoryDepthRef.current += 1;
+      }
       window.scrollTo({ top: 0, behavior: 'auto' });
     },
-    [pushNavHistory]
+    [pushNavHistory, pushPrevPageSnapshot]
   );
 
   const handleAddToCart = useCallback(
@@ -1196,6 +1262,7 @@ export default function App() {
       if (product.directToLanding && activePage !== 'product') {
         userNavigatedFromUrlRef.current = true;
         directLandingNeedsGuardRef.current = false;
+        pushPrevPageSnapshot();
         const resolved = resolveProductLandingPage(product, landingPagesRef.current);
         setActiveProductId(product.id);
         if (resolved.isAuto) {
@@ -1205,13 +1272,16 @@ export default function App() {
           setActiveLandingId(resolved.config.id);
         }
         setActivePage('landing');
-        internalHistoryDepthRef.current += 1;
-        pushNavHistory({
-          page: 'landing',
-          productSku: product.sku,
-          productId: product.id,
-          lpId: resolved.isAuto ? null : resolved.config.id,
-        });
+        if (
+          pushNavHistory({
+            page: 'landing',
+            productSku: product.sku,
+            productId: product.id,
+            lpId: resolved.isAuto ? null : resolved.config.id,
+          })
+        ) {
+          internalHistoryDepthRef.current += 1;
+        }
         window.scrollTo({ top: 0, behavior: 'auto' });
         return;
       }
@@ -1241,7 +1311,7 @@ export default function App() {
       ]);
       setCheckoutOpen(true);
     },
-    [activePage, pushNavHistory]
+    [activePage, pushNavHistory, pushPrevPageSnapshot]
   );
 
   const handleUpdateCartQty = (productId: string, variant: string | undefined, qty: number) => {
