@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Truck,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
 import type {
@@ -53,6 +54,17 @@ function pad2(n: number): string {
   return String(Math.max(0, Math.floor(n))).padStart(2, '0');
 }
 
+const NO_AUTOFILL_INPUT_PROPS = {
+  autoComplete: 'nope',
+  autoCorrect: 'off',
+  autoCapitalize: 'off',
+  spellCheck: false,
+  'data-lpignore': 'true',
+  'data-1p-ignore': 'true',
+  'data-bwignore': 'true',
+  'data-form-type': 'other',
+} as const;
+
 export function LandingPageView({
   config,
   product,
@@ -91,6 +103,7 @@ export function LandingPageView({
     () => displayProduct?.variants?.[0] || ''
   );
   const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [zoomOpen, setZoomOpen] = useState(false);
   const [confirmed, setConfirmed] = useState<Order | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -458,10 +471,10 @@ export function LandingPageView({
 
       {/* COMPACT GREEN CAMPAIGN BAR — Keeps Product Front & Center Above the Fold */}
       <section className="w-full bg-[#008000] text-white shadow-sm">
-        <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4">
+        <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-col sm:flex-row items-center justify-between gap-1.5 sm:gap-4">
           {/* Headline + Price */}
           <div className="min-w-0 text-center sm:text-left">
-            <h1 className="text-base sm:text-xl font-black leading-tight tracking-tight text-white line-clamp-1">
+            <h1 className="text-[15px] sm:text-xl font-black leading-tight tracking-tight text-white line-clamp-1">
               {config.headline}
             </h1>
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2.5 gap-y-0.5 text-[11px] sm:text-xs font-bold mt-0.5">
@@ -482,7 +495,7 @@ export function LandingPageView({
           </div>
 
           {/* Right: Compact Countdown Timer + Instant Order CTA + Close X */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <div
               className="flex items-center gap-1"
               aria-label="Offer countdown timer"
@@ -493,15 +506,15 @@ export function LandingPageView({
                 { value: pad2(seconds), label: 'S' },
               ].map((unit, idx) => (
                 <div key={unit.label} className="flex items-center gap-1">
-                  <div className="w-10 h-9 sm:w-11 sm:h-10 bg-[#1B8E1B] border border-white/30 rounded-xs flex flex-col items-center justify-center leading-none">
-                    <span className="text-sm sm:text-base font-black tabular-nums">
+                  <div className="w-9 h-8 sm:w-11 sm:h-10 bg-[#1B8E1B] border border-white/30 rounded-xs flex flex-col items-center justify-center leading-none">
+                    <span className="text-xs sm:text-base font-black tabular-nums">
                       {unit.value}
                     </span>
-                    <span className="text-[8px] font-bold text-white/85 mt-0.5">
+                    <span className="text-[7px] sm:text-[8px] font-bold text-white/85 mt-0.5">
                       {unit.label}
                     </span>
                   </div>
-                  {idx < 2 && <span className="text-sm font-black text-white/80">:</span>}
+                  {idx < 2 && <span className="text-xs sm:text-sm font-black text-white/80">:</span>}
                 </div>
               ))}
             </div>
@@ -509,7 +522,7 @@ export function LandingPageView({
             <button
               type="button"
               onClick={focusOrderForm}
-              className="px-4 sm:px-5 h-9 sm:h-10 bg-[#FF9800] hover:bg-[#E68900] text-white font-black text-xs sm:text-sm rounded-xs shadow-md transition-colors whitespace-nowrap cursor-pointer"
+              className="px-3.5 sm:px-5 h-8 sm:h-10 bg-[#FF9800] hover:bg-[#E68900] text-white font-black text-xs sm:text-sm rounded-xs shadow-md transition-colors whitespace-nowrap cursor-pointer"
             >
               অর্ডার করুন
             </button>
@@ -519,20 +532,20 @@ export function LandingPageView({
               onClick={handleExitLanding}
               aria-label="EXIT LANDING PAGE"
               title="CLOSE / BACK TO STORE"
-              className="w-9 h-9 sm:w-10 sm:h-10 bg-white/15 hover:bg-red-600 border border-white/40 text-white rounded-xs flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              className="w-8 h-8 sm:w-10 sm:h-10 bg-white/15 hover:bg-red-600 border border-white/40 text-white rounded-xs flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
-              <X className="w-5 h-5" strokeWidth={2.8} />
+              <X className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={2.8} />
             </button>
           </div>
         </div>
       </section>
 
-      {/* MAIN ABOVE-THE-FOLD SHOWCASE: Big Product Photo + Instant 1-Page Fast Order Form */}
-      <section ref={showcaseRef} className="w-full px-3 sm:px-6 lg:px-8 pt-6 sm:pt-7 pb-4 scroll-mt-2">
+      {/* MAIN ABOVE-THE-FOLD SHOWCASE: Compact Mobile Product + Instant 1-Page Fast Order Form */}
+      <section ref={showcaseRef} className="w-full px-2.5 sm:px-6 lg:px-8 pt-4 sm:pt-7 pb-4 scroll-mt-2">
         <div className="w-full max-w-6xl mx-auto">
-          <div className="relative bg-white border-[3px] border-[#F59E0B] rounded-xs p-3 sm:p-5 shadow-sm">
+          <div className="relative bg-white border-[3px] border-[#F59E0B] rounded-xs p-2.5 sm:p-5 shadow-sm">
             {/* Compact Overlapping Green WhatsApp Support Button */}
-            <div className="flex justify-center -mt-6 sm:-mt-7 mb-3 relative z-10">
+            <div className="flex justify-center -mt-5 sm:-mt-7 mb-2 sm:mb-3 relative z-10">
               <a
                 href={`https://wa.me/${sanitizePhoneForWhatsApp(settings.whatsapp)}?text=${encodeURIComponent(
                   buildProductWhatsAppMessage({
@@ -548,33 +561,90 @@ export function LandingPageView({
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-5 py-1.5 bg-[#008A00] hover:bg-[#007000] text-white font-black text-xs rounded-xs shadow-md transition-colors"
+                className="inline-flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-1 sm:py-1.5 bg-[#008A00] hover:bg-[#007000] text-white font-black text-[11px] sm:text-xs rounded-xs shadow-md transition-colors"
               >
                 <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>প্রয়োজনে হোয়াটসঅ্যাপ করুন</span>
               </a>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
-              {/* LEFT: Primary Product Showcase & Color/Design Options */}
-              <div className="lg:col-span-6 space-y-3">
-                <div className="aspect-square w-full bg-white border border-gray-200 rounded-xs overflow-hidden p-2 flex items-center justify-center">
-                  <SafeImage
-                    src={activeImage}
-                    alt={displayProduct?.name || config.headline}
-                    eager
-                    className="w-full h-full object-contain"
-                  />
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-7 items-start">
+              {/* LEFT: Primary Product Showcase — Compact Horizontal Row on Mobile, Full Square on Desktop */}
+              <div className="lg:col-span-6 space-y-2 lg:space-y-3">
+                <div className="flex flex-row lg:flex-col items-start gap-3 lg:gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setZoomOpen(true)}
+                    aria-label="ছবি বড় করে দেখুন"
+                    className="relative group shrink-0 w-[116px] h-[116px] sm:w-[156px] sm:h-[156px] lg:w-full lg:h-auto lg:aspect-square bg-white border border-gray-200 rounded-xs overflow-hidden p-1.5 lg:p-2 flex items-center justify-center cursor-zoom-in"
+                  >
+                    <SafeImage
+                      src={activeImage}
+                      alt={displayProduct?.name || config.headline}
+                      eager
+                      className="w-full h-full object-contain"
+                    />
+                    <span className="lg:hidden absolute bottom-1 right-1 px-1.5 py-0.5 rounded-xs bg-[#0B1E40]/75 text-white text-[9px] font-bold inline-flex items-center gap-0.5 leading-none">
+                      <ZoomIn className="w-2.5 h-2.5" />
+                      <span>বড় করুন</span>
+                    </span>
+                  </button>
+
+                  {/* Mobile-only compact title + price + thumbnails right beside the photo */}
+                  <div className="flex-1 min-w-0 lg:hidden space-y-1.5">
+                    <h2 className="normal-case text-[13.5px] sm:text-base font-black text-[#0B1E40] leading-snug line-clamp-2">
+                      {displayProduct?.name || config.headline}
+                    </h2>
+
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span className="text-[15px] sm:text-lg font-black text-[#E65100] tabular-nums">
+                        {formatBDT(unitPrice)}
+                      </span>
+                      {effectiveRegularPrice > unitPrice && (
+                        <span className="text-[11px] font-bold text-gray-400 line-through tabular-nums">
+                          {formatBDT(effectiveRegularPrice)}
+                        </span>
+                      )}
+                    </div>
+
+                    {galleryImages.length > 1 && (
+                      <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                        {galleryImages.map((img, idx) => (
+                          <button
+                            key={`mob-${idx}-${img.slice(-12)}`}
+                            type="button"
+                            onClick={() => setActiveImageIdx(idx)}
+                            className={`w-9 h-9 sm:w-11 sm:h-11 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer transition-all ${
+                              idx === activeImageIdx
+                                ? 'border-[#008000] shadow-xs'
+                                : 'border-gray-200 opacity-85'
+                            }`}
+                          >
+                            <SafeImage
+                              src={img}
+                              alt={`OPTION ${idx + 1}`}
+                              className="w-full h-full object-contain"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="text-[10.5px] font-extrabold text-[#008000] leading-tight pt-0.5">
+                      নিচে আপনার নাম, মোবাইল ও ঠিকানা দিন ↓
+                    </div>
+                  </div>
                 </div>
 
+                {/* Desktop gallery thumbnails */}
                 {galleryImages.length > 1 && (
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="hidden lg:flex items-center gap-2 flex-wrap">
                     {galleryImages.map((img, idx) => (
                       <button
                         key={`${idx}-${img.slice(-12)}`}
                         type="button"
                         onClick={() => setActiveImageIdx(idx)}
-                        className={`w-16 h-16 sm:w-20 sm:h-20 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer transition-all ${
+                        className={`w-20 h-20 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer transition-all ${
                           idx === activeImageIdx
                             ? 'border-[#008000] shadow-xs'
                             : 'border-gray-200 opacity-85 hover:opacity-100 hover:border-[#F59E0B]'
@@ -590,8 +660,9 @@ export function LandingPageView({
                   </div>
                 )}
 
-                <div className="pt-1 space-y-2.5">
-                  <h2 className="normal-case text-lg sm:text-xl font-black text-[#0B1E40] leading-snug">
+                {/* Desktop title + variants */}
+                <div className="hidden lg:block pt-1 space-y-2.5">
+                  <h2 className="normal-case text-xl font-black text-[#0B1E40] leading-snug">
                     {displayProduct?.name || config.headline}
                   </h2>
 
@@ -624,7 +695,7 @@ export function LandingPageView({
               {/* RIGHT: Instant Fast-Track Cash on Delivery Order Form */}
               <div
                 ref={formRef}
-                className="lg:col-span-6 bg-[#FAFAFA] border-2 border-[#008000] rounded-xs p-4 sm:p-5 scroll-mt-16"
+                className="lg:col-span-6 bg-[#FAFAFA] border-2 border-[#008000] rounded-xs p-3 sm:p-5 scroll-mt-16"
               >
                 {confirmed ? (
                   <div className="text-center py-8 space-y-4">
@@ -668,14 +739,19 @@ export function LandingPageView({
                     </div>
                   </div>
                 ) : (
-                  <form onSubmit={handleSubmit} className="space-y-3">
-                    <div className="pb-2.5 border-b border-gray-200 flex items-center justify-between gap-2">
+                  <form
+                    onSubmit={handleSubmit}
+                    autoComplete="off"
+                    data-form-type="other"
+                    className="space-y-2.5 sm:space-y-3"
+                  >
+                    <div className="pb-2 sm:pb-2.5 border-b border-gray-200 flex items-center justify-between gap-2">
                       <div>
-                        <h2 className="text-base sm:text-lg font-black text-[#6B1D2C] leading-snug">
+                        <h2 className="text-[15px] sm:text-lg font-black text-[#6B1D2C] leading-snug">
                           দ্রুত অর্ডার কনফার্ম করুন
                         </h2>
-                        <p className="text-[11px] font-bold text-gray-500">
-                          কোনো অগ্রিম নেই — হাতে পেয়ে টাকা দিন।
+                        <p className="text-[11px] font-bold text-gray-600">
+                          নিচে নাম, মোবাইল ও ঠিকানা লিখুন — হাতে পেয়ে টাকা দিন।
                         </p>
                       </div>
                       <a
@@ -729,40 +805,44 @@ export function LandingPageView({
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5">
                       <div>
-                        <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-1">
+                        <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-0.5 sm:mb-1">
                           আপনার নাম *
                         </label>
                         <input
                           ref={nameInputRef}
                           type="text"
+                          name="lp_fld_1"
                           required
-                          autoComplete="name"
+                          enterKeyHint="next"
+                          {...NO_AUTOFILL_INPUT_PROPS}
                           value={name}
                           onChange={(e) => setName(e.target.value)}
                           placeholder="পূর্ণ নাম লিখুন / Full Name"
-                          className="normal-case w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
+                          className="normal-case w-full h-9 sm:h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-1">
+                        <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-0.5 sm:mb-1">
                           মোবাইল নম্বর *
                         </label>
                         <input
-                          type="tel"
+                          type="text"
+                          name="lp_fld_2"
                           required
-                          autoComplete="tel"
                           inputMode="tel"
+                          enterKeyHint="next"
+                          {...NO_AUTOFILL_INPUT_PROPS}
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
                           placeholder="01XXXXXXXXX"
-                          className="normal-case w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-mono font-bold focus:border-[#008000] focus:outline-none"
+                          className="normal-case w-full h-9 sm:h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-mono font-bold focus:border-[#008000] focus:outline-none"
                         />
                       </div>
                     </div>
 
-                    <div className="space-y-2">
+                    <div className="space-y-1.5 sm:space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-1">
                         <span className="text-[11px] font-extrabold text-[#0B1E40]">
                           ঠিকানা (গ্রাম, থানা, জেলা) *
@@ -779,7 +859,10 @@ export function LandingPageView({
                           </label>
                           <input
                             type="text"
+                            name="lp_fld_3"
                             required
+                            enterKeyHint="next"
+                            {...NO_AUTOFILL_INPUT_PROPS}
                             value={village}
                             onChange={(e) => setVillage(e.target.value)}
                             placeholder="গ্রামের নাম"
@@ -792,7 +875,10 @@ export function LandingPageView({
                           </label>
                           <input
                             type="text"
+                            name="lp_fld_4"
                             required
+                            enterKeyHint="next"
+                            {...NO_AUTOFILL_INPUT_PROPS}
                             value={thana}
                             onChange={(e) => setThana(e.target.value)}
                             placeholder="থানার নাম"
@@ -805,7 +891,10 @@ export function LandingPageView({
                           </label>
                           <input
                             type="text"
+                            name="lp_fld_5"
                             required
+                            enterKeyHint="next"
+                            {...NO_AUTOFILL_INPUT_PROPS}
                             value={district}
                             onChange={(e) => setDistrict(e.target.value)}
                             placeholder="জেলার নাম"
@@ -823,7 +912,9 @@ export function LandingPageView({
                         </label>
                         <textarea
                           rows={2}
-                          autoComplete="street-address"
+                          name="lp_fld_6"
+                          enterKeyHint="done"
+                          {...NO_AUTOFILL_INPUT_PROPS}
                           value={address}
                           onChange={(e) => setAddress(e.target.value)}
                           placeholder="বাসা/বাড়ি নং, রোড, বাজার বা পরিচিত স্থান (বাংলা বা ইংরেজি)"
@@ -1166,6 +1257,58 @@ export function LandingPageView({
           >
             অর্ডার করতে চাই (COD)
           </button>
+        </div>
+      )}
+
+      {zoomOpen && activeImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="পণ্যের বড় ছবি"
+          onClick={() => setZoomOpen(false)}
+          className="fixed inset-0 z-50 bg-black/80 p-4 flex flex-col items-center justify-center gap-3"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomOpen(false)}
+            aria-label="বন্ধ করুন"
+            className="self-end w-10 h-10 rounded-full bg-white text-[#0B1E40] flex items-center justify-center shadow-lg cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[75vh] bg-white rounded-xs p-2 flex items-center justify-center overflow-hidden shadow-2xl"
+          >
+            <SafeImage
+              src={activeImage}
+              alt={displayProduct?.name || config.headline}
+              className="w-full h-full max-h-[70vh] object-contain"
+            />
+          </div>
+          {galleryImages.length > 1 && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex items-center gap-2 flex-wrap justify-center"
+            >
+              {galleryImages.map((img, idx) => (
+                <button
+                  key={`zoom-${idx}-${img.slice(-12)}`}
+                  type="button"
+                  onClick={() => setActiveImageIdx(idx)}
+                  className={`w-12 h-12 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer ${
+                    idx === activeImageIdx ? 'border-[#FF9800]' : 'border-white/50 opacity-80'
+                  }`}
+                >
+                  <SafeImage
+                    src={img}
+                    alt={`OPTION ${idx + 1}`}
+                    className="w-full h-full object-contain"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

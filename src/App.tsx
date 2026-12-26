@@ -80,6 +80,7 @@ const WISHLIST_KEY = 'bt-wishlist-v1';
 const USER_KEY = 'bt-user-profile-v1';
 const RECENT_KEY = 'bt-recently-viewed-v1';
 const HOME_PAGE_SIZE = 50;
+const HOME_CATEGORY_ROTATION_MS = 10 * 60 * 1000; // Rotate home category every 10 minutes
 
 export default function App() {
   const [settings, setSettings] = useState<SiteSettings>(() => getSiteSettings());
@@ -1119,13 +1120,106 @@ export default function App() {
     return copy;
   }, [products]);
 
-  // Home page displays up to 50 products per page with bordered numbered pagination serial underneath
-  const homeTotalPages = Math.max(1, Math.ceil(latestProducts.length / HOME_PAGE_SIZE));
+  // Track current 10-minute wall-clock slot so home page rotates categories automatically even across reloads
+  const [rotationSlot, setRotationSlot] = useState<number>(() =>
+    Math.floor(Date.now() / HOME_CATEGORY_ROTATION_MS)
+  );
+
+  useEffect(() => {
+    let timeoutId: number | null = null;
+    const syncSlotAndScheduleNext = () => {
+      const now = Date.now();
+      const nextSlot = Math.floor(now / HOME_CATEGORY_ROTATION_MS);
+      setRotationSlot((prev) => (prev === nextSlot ? prev : nextSlot));
+      const msUntilNextBoundary =
+        HOME_CATEGORY_ROTATION_MS - (now % HOME_CATEGORY_ROTATION_MS) + 100;
+      timeoutId = window.setTimeout(syncSlotAndScheduleNext, msUntilNextBoundary);
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
+        syncSlotAndScheduleNext();
+      }
+    };
+
+    syncSlotAndScheduleNext();
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  // Build non-empty category buckets (strictly skip any category with 0 products)
+  const nonEmptyHomeCategories = useMemo(() => {
+    const norm = (value: string) => (value || '').trim().toLowerCase();
+    const matchedProductIds = new Set<string>();
+    const groups: { key: string; slug: string; label: string; products: Product[] }[] = [];
+
+    for (const cat of categories) {
+      const slugKey = norm(cat.slug);
+      const nameKey = norm(cat.name);
+      if (!slugKey && !nameKey) continue;
+      const items = latestProducts.filter((p) => {
+        const pCat = norm(p.category);
+        if (!pCat) return false;
+        return (slugKey && pCat === slugKey) || (nameKey && pCat === nameKey);
+      });
+      if (items.length === 0) continue;
+      for (const item of items) matchedProductIds.add(item.id);
+      groups.push({
+        key: slugKey || nameKey,
+        slug: cat.slug || cat.name,
+        label: cat.name || cat.slug,
+        products: items,
+      });
+    }
+
+    // Include any product categories that aren't explicitly listed in the categories array
+    const extraMap = new Map<string, { slug: string; label: string; products: Product[] }>();
+    for (const p of latestProducts) {
+      if (matchedProductIds.has(p.id)) continue;
+      const rawCat = (p.category || '').trim();
+      const key = norm(rawCat);
+      if (!key) continue;
+      const existing = extraMap.get(key);
+      if (existing) {
+        existing.products.push(p);
+      } else {
+        extraMap.set(key, { slug: rawCat, label: rawCat, products: [p] });
+      }
+    }
+    for (const [key, group] of extraMap.entries()) {
+      if (group.products.length > 0) {
+        groups.push({ key, slug: group.slug, label: group.label, products: group.products });
+      }
+    }
+
+    return groups;
+  }, [categories, latestProducts]);
+
+  const activeHomeCategory = useMemo(() => {
+    if (nonEmptyHomeCategories.length === 0) return null;
+    const idx = ((rotationSlot % nonEmptyHomeCategories.length) + nonEmptyHomeCategories.length) %
+      nonEmptyHomeCategories.length;
+    return nonEmptyHomeCategories[idx];
+  }, [nonEmptyHomeCategories, rotationSlot]);
+
+  // Reset pagination to page 1 when the 10-minute rotation advances to the next category
+  useEffect(() => {
+    setHomePage(1);
+  }, [activeHomeCategory?.key]);
+
+  const activeHomeProducts = activeHomeCategory ? activeHomeCategory.products : latestProducts;
+
+  // Home page displays up to 50 products per page for the active category with bordered numbered pagination
+  const homeTotalPages = Math.max(1, Math.ceil(activeHomeProducts.length / HOME_PAGE_SIZE));
   const safeHomePage = Math.min(homePage, homeTotalPages);
   const homeProducts = useMemo(() => {
     const start = (safeHomePage - 1) * HOME_PAGE_SIZE;
-    return latestProducts.slice(start, start + HOME_PAGE_SIZE);
-  }, [latestProducts, safeHomePage]);
+    return activeHomeProducts.slice(start, start + HOME_PAGE_SIZE);
+  }, [activeHomeProducts, safeHomePage]);
 
   const handleHomePageChange = (page: number) => {
     setHomePage(page);
@@ -1224,6 +1318,7 @@ export default function App() {
             <CategoryStrip
               categories={categories}
               products={products}
+              activeCategoryKey={activeHomeCategory?.key}
               onSelectCategory={(catSlug) => navigate('shop', catSlug || 'all')}
             />
 
@@ -1236,11 +1331,15 @@ export default function App() {
               </div>
             )}
 
-            {/* Home Catalog (Always newest uploaded serially, 50 per page + numbered pagination) */}
+            {/* Home Catalog (Rotates one non-empty category every 10 minutes, up to 50 per page) */}
             <div id="home-catalog-top" className="scroll-mt-24">
               <ProductGrid
-                kicker="RECENTLY UPLOADED"
-                title={`LATEST PRODUCTS (${products.length})`}
+                kicker={activeHomeCategory ? 'CATEGORY SHOWCASE' : 'RECENTLY UPLOADED'}
+                title={
+                  activeHomeCategory
+                    ? `${activeHomeCategory.label} (${activeHomeCategory.products.length})`
+                    : `LATEST PRODUCTS (${products.length})`
+                }
                 products={homeProducts}
                 wishlistIds={wishlistIds}
                 gridCols={settings.gridCols}
@@ -1248,14 +1347,14 @@ export default function App() {
                 onAddToCart={(prod) => handleAddToCart(prod, 1)}
                 onOrderNow={(prod) => handleDirectOrder(prod, 1)}
                 onToggleWishlist={handleToggleWishlist}
-                onViewAll={() => navigate('shop', 'all')}
+                onViewAll={() => navigate('shop', activeHomeCategory?.slug || 'all')}
               />
 
               <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pb-4">
                 <div className="glass-surface rounded-sm px-3 sm:px-4">
                   <PaginationBar
                     currentPage={safeHomePage}
-                    totalItems={latestProducts.length}
+                    totalItems={activeHomeProducts.length}
                     pageSize={HOME_PAGE_SIZE}
                     onPageChange={handleHomePageChange}
                   />

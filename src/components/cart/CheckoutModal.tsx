@@ -37,6 +37,17 @@ interface CheckoutModalProps {
   onOpenInvoice: (order: Order) => void;
 }
 
+const NO_AUTOFILL_INPUT_PROPS = {
+  autoComplete: 'nope',
+  autoCorrect: 'off',
+  autoCapitalize: 'off',
+  spellCheck: false,
+  'data-lpignore': 'true',
+  'data-1p-ignore': 'true',
+  'data-bwignore': 'true',
+  'data-form-type': 'other',
+} as const;
+
 export function CheckoutModal({
   open,
   items,
@@ -377,7 +388,12 @@ export function CheckoutModal({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-7">
+          <form
+            onSubmit={handleSubmit}
+            autoComplete="off"
+            data-form-type="other"
+            className="p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-7"
+          >
             {/* Left Form */}
             <div className="lg:col-span-7 space-y-5">
               {errorMsg && (
@@ -393,7 +409,10 @@ export function CheckoutModal({
                   </label>
                   <input
                     type="text"
+                    name="co_fld_1"
                     required
+                    enterKeyHint="next"
+                    {...NO_AUTOFILL_INPUT_PROPS}
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="পূর্ণ নাম লিখুন / Full Name"
@@ -405,8 +424,12 @@ export function CheckoutModal({
                     MOBILE NUMBER *
                   </label>
                   <input
-                    type="tel"
+                    type="text"
+                    name="co_fld_2"
                     required
+                    inputMode="tel"
+                    enterKeyHint="next"
+                    {...NO_AUTOFILL_INPUT_PROPS}
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
                     placeholder="01XXXXXXXXX"
@@ -432,7 +455,10 @@ export function CheckoutModal({
                     </label>
                     <input
                       type="text"
+                      name="co_fld_3"
                       required
+                      enterKeyHint="next"
+                      {...NO_AUTOFILL_INPUT_PROPS}
                       value={village}
                       onChange={(e) => setVillage(e.target.value)}
                       placeholder="গ্রাম বা এলাকার নাম"
@@ -445,7 +471,10 @@ export function CheckoutModal({
                     </label>
                     <input
                       type="text"
+                      name="co_fld_4"
                       required
+                      enterKeyHint="next"
+                      {...NO_AUTOFILL_INPUT_PROPS}
                       value={thana}
                       onChange={(e) => setThana(e.target.value)}
                       placeholder="থানা বা উপজেলার নাম"
@@ -458,7 +487,10 @@ export function CheckoutModal({
                     </label>
                     <input
                       type="text"
+                      name="co_fld_5"
                       required
+                      enterKeyHint="next"
+                      {...NO_AUTOFILL_INPUT_PROPS}
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
                       placeholder="জেলার নাম লিখুন"
@@ -476,6 +508,9 @@ export function CheckoutModal({
                   </label>
                   <textarea
                     rows={2}
+                    name="co_fld_6"
+                    enterKeyHint="next"
+                    {...NO_AUTOFILL_INPUT_PROPS}
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     placeholder="বাসা/বাড়ি নং, রোড, বাজার বা পরিচিত স্থান (Bangla / English)"
@@ -694,7 +729,11 @@ export function CheckoutModal({
                             {methodLabel} নম্বর (যে নম্বর থেকে পাঠিয়েছেন) *
                           </label>
                           <input
-                            type="tel"
+                            type="text"
+                            name="co_fld_7"
+                            inputMode="tel"
+                            enterKeyHint="next"
+                            {...NO_AUTOFILL_INPUT_PROPS}
                             value={paymentSenderNumber}
                             onChange={(e) => setPaymentSenderNumber(e.target.value)}
                             placeholder="01XXXXXXXXX"
@@ -707,6 +746,9 @@ export function CheckoutModal({
                           </label>
                           <input
                             type="text"
+                            name="co_fld_8"
+                            enterKeyHint="done"
+                            {...NO_AUTOFILL_INPUT_PROPS}
                             value={transactionId}
                             onChange={(e) => setTransactionId(e.target.value)}
                             placeholder="যেমন: BKH92KL81X"
@@ -728,6 +770,9 @@ export function CheckoutModal({
                 </label>
                 <input
                   type="text"
+                  name="co_fld_9"
+                  enterKeyHint="done"
+                  {...NO_AUTOFILL_INPUT_PROPS}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="যেমন: সন্ধ্যার পর ডেলিভারি দিন / e.g. Deliver in the evening"
