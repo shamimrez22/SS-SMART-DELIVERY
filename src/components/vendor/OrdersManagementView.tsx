@@ -76,11 +76,11 @@ function WhatsAppLogo({ className = 'w-3.5 h-3.5' }: { className?: string }) {
 }
 
 const STATUS_TABS: { key: 'All' | OrderStatus; label: string }[] = [
-  { key: 'All', label: 'ALL ORDERS' },
-  { key: 'Pending', label: 'PENDING' },
+  { key: 'Pending', label: 'NEW ORDERS' },
   { key: 'Processing', label: 'PROCESSING' },
   { key: 'Delivered', label: 'DELIVERED' },
   { key: 'Canceled', label: 'CANCELED' },
+  { key: 'All', label: 'ALL ORDERS' },
 ];
 
 const STATUS_SELECT_STYLE: Record<OrderStatus, string> = {
@@ -116,7 +116,7 @@ export function OrdersManagementView({
   onOpenInvoice,
   onToast,
 }: OrdersManagementViewProps) {
-  const [statusFilter, setStatusFilter] = useState<'All' | OrderStatus>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | OrderStatus>('Pending');
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -340,6 +340,7 @@ export function OrdersManagementView({
       });
     void bulkOrdersOnServer(ids, 'status', authToken, nextStatus);
     setSelectedIds([]);
+    onToast?.(`${ids.length} টি অর্ডার ${nextStatus.toUpperCase()} ঘরে পাঠানো হয়েছে!`);
   };
 
   const handleBulkDelete = () => {
@@ -637,7 +638,9 @@ export function OrdersManagementView({
             ) : visibleOrders.length === 0 ? (
               <tr>
                 <td colSpan={8} className="py-10 text-center text-xs font-bold text-[#475569]">
-                  NO ORDERS FOUND MATCHING THIS FILTER.
+                  {statusFilter === 'Pending'
+                    ? 'কোনো নতুন অর্ডার বাকি নেই — সবগুলো প্রসেসিং বা ডেলিভারি ঘরে চলে গেছে।'
+                    : `NO ${statusFilter.toUpperCase()} ORDERS FOUND.`}
                 </td>
               </tr>
             ) : (
@@ -1067,9 +1070,15 @@ export function OrdersManagementView({
                     <td className="py-1.5 px-1.5 text-center align-middle font-sans">
                       <select
                         value={order.status}
-                        onChange={(e) =>
-                          updateOrderStatus(order.id, e.target.value as OrderStatus, authToken)
-                        }
+                        onChange={(e) => {
+                          const nextStatus = e.target.value as OrderStatus;
+                          updateOrderStatus(order.id, nextStatus, authToken);
+                          const targetLabel =
+                            nextStatus === 'Pending'
+                              ? 'NEW ORDERS'
+                              : nextStatus.toUpperCase();
+                          onToast?.(`অর্ডার ${order.id} → ${targetLabel} ঘরে চলে গেছে!`);
+                        }}
                         aria-label="ORDER STATUS"
                         className={`px-2 py-1 text-[11px] font-bold tracking-wide border rounded-[3px] cursor-pointer focus:outline-none ${STATUS_SELECT_STYLE[order.status]}`}
                       >
@@ -1637,7 +1646,6 @@ export function OrdersManagementView({
           `Name: ${dOrder.customerName}`,
           `Mobile: ${dOrder.customerPhone}`,
           `Address: ${fullAddress}`,
-          `Payment: ${dOrder.paymentMethod.toUpperCase()}${dOrder.paymentSenderNumber ? ` (${dOrder.paymentSenderNumber})` : ''}${dOrder.transactionId ? ` | TrxID: ${dOrder.transactionId}` : ''}`,
           `Products: ${dOrder.items.map((it) => `${it.name}${it.variant ? ` [${it.variant}]` : ''} (SKU: ${it.sku}) x${it.quantity}`).join(' | ')}`,
           `Total: ${formatBDT(dOrder.total)}`,
           dOrder.note ? `Note: ${dOrder.note}` : '',
@@ -1698,7 +1706,129 @@ export function OrdersManagementView({
 
               {/* Scrollable Body */}
               <div className="p-4 space-y-3 overflow-y-auto flex-1">
-                {/* Customer Info Box with Easy Individual Copy Buttons */}
+                {/* 1. Product Photo + Large Copyable SKU / POST / SIZE / QTY Cards at TOP */}
+                <div className="bg-[#F8FAFC] border border-[#CBD5E1] rounded-sm p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#CBD5E1]">
+                    <span className="text-[11px] font-black text-[#0F172A] tracking-wide">
+                      ORDERED PRODUCTS ({dOrder.items.reduce((s, i) => s + Math.max(1, i.quantity || 1), 0)} PCS)
+                    </span>
+                  </div>
+                  <div className="space-y-3">
+                    {dOrder.items.map((item, iIdx) => {
+                      const postId = getItemPostId(item);
+                      const productFields = [
+                        {
+                          label: 'SKU',
+                          value: item.sku,
+                          token: `md-sku-${dOrder.id}-${iIdx}`,
+                          toast: `SKU কপি হয়েছে: ${item.sku}`,
+                        },
+                        ...(postId
+                          ? [
+                              {
+                                label: 'POST ID',
+                                value: postId,
+                                token: `md-post-${dOrder.id}-${iIdx}`,
+                                toast: `POST ID কপি হয়েছে: ${postId}`,
+                              },
+                            ]
+                          : []),
+                        ...(item.variant
+                          ? [
+                              {
+                                label: 'SIZE',
+                                value: item.variant,
+                                token: `md-var-${dOrder.id}-${iIdx}`,
+                                toast: `সাইজ কপি হয়েছে: ${item.variant}`,
+                              },
+                            ]
+                          : []),
+                        {
+                          label: 'QUANTITY',
+                          value: String(item.quantity),
+                          token: `md-qty-${dOrder.id}-${iIdx}`,
+                          toast: `পরিমাণ কপি হয়েছে: ${item.quantity}`,
+                        },
+                      ];
+
+                      return (
+                        <div
+                          key={`md-item-${dOrder.id}-${item.sku}-${iIdx}`}
+                          className="space-y-2"
+                        >
+                          {/* Big Prominent Product Photo + Title */}
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewImage({
+                                  src: item.image,
+                                  name: item.name,
+                                  sku: item.sku,
+                                })
+                              }
+                              title="বড় করে ছবি দেখতে ক্লিক করুন"
+                              className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 border border-[#CBD5E1] hover:border-[#007562] rounded-[5px] overflow-hidden bg-white shadow-xs cursor-zoom-in"
+                            >
+                              <SafeImage
+                                src={item.image}
+                                alt={item.name}
+                                eager
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[14px] sm:text-[15px] font-extrabold text-[#0F172A] leading-snug normal-case break-words">
+                                {item.name}
+                              </div>
+                              <div className="text-xs font-bold text-[#059669] tabular-nums mt-1">
+                                {formatBDT(item.price)}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Large Copyable SKU / POST ID / SIZE / QUANTITY Cards (matching Name/Mobile/Address style) */}
+                          <div className="space-y-1.5">
+                            {productFields.map((pf) => (
+                              <div
+                                key={pf.token}
+                                className="bg-white border border-[#CBD5E1] rounded-[3px] px-2.5 py-2 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[10px] font-extrabold text-[#475569] leading-none mb-1">
+                                    {pf.label}
+                                  </div>
+                                  <div className="text-[13px] font-bold text-[#0F172A] tabular-nums break-words normal-case leading-snug">
+                                    {pf.value}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => void copyText(pf.value, pf.token, pf.toast)}
+                                  className="shrink-0 inline-flex items-center gap-1 px-2 py-1 bg-[#ECFDF5] hover:bg-[#059669] border border-[#10B981] text-[#047857] hover:text-white rounded-[3px] text-[10.5px] font-extrabold cursor-pointer transition-colors"
+                                >
+                                  {copiedToken === pf.token ? (
+                                    <>
+                                      <Check className="w-3 h-3" strokeWidth={2.8} />
+                                      <span>COPIED</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3 h-3" strokeWidth={2.3} />
+                                      <span>COPY</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. Customer Info Box with Easy Individual Copy Buttons */}
                 <div className="bg-[#ECFDF5] border border-[#10B981]/60 rounded-sm p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#10B981]/30">
                     <span className="text-[11px] font-black text-[#065F46] tracking-wide">
@@ -1731,7 +1861,7 @@ export function OrdersManagementView({
                       value: dOrder.customerName,
                       token: `md-name-${dOrder.id}`,
                       toast: `নাম কপি হয়েছে: ${dOrder.customerName}`,
-                      bold: true,
+                      mono: false,
                     },
                     {
                       label: 'MOBILE',
@@ -1745,6 +1875,7 @@ export function OrdersManagementView({
                       value: fullAddress,
                       token: `md-addr-${dOrder.id}`,
                       toast: 'ঠিকানা কপি হয়েছে',
+                      mono: false,
                     },
                     ...(dOrder.city
                       ? [
@@ -1753,6 +1884,7 @@ export function OrdersManagementView({
                             value: dOrder.city,
                             token: `md-city-${dOrder.id}`,
                             toast: `জেলা কপি হয়েছে: ${dOrder.city}`,
+                            mono: false,
                           },
                         ]
                       : []),
@@ -1763,6 +1895,7 @@ export function OrdersManagementView({
                             value: dOrder.note,
                             token: `md-note-${dOrder.id}`,
                             toast: 'নোট কপি হয়েছে',
+                            mono: false,
                           },
                         ]
                       : []),
@@ -1830,161 +1963,7 @@ export function OrdersManagementView({
                   </div>
                 </div>
 
-                {/* Payment Details (if sender / trxId present) */}
-                {(dOrder.paymentSenderNumber || dOrder.transactionId) && (
-                  <div className="bg-[#FDF2F8] border border-[#F472B6]/60 rounded-sm p-3 space-y-1.5">
-                    <div className="text-[11px] font-black text-[#9D174D]">
-                      PAYMENT: {dOrder.paymentMethod.toUpperCase()}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {dOrder.paymentSenderNumber && (
-                        <div className="bg-white border border-[#F9A8D4] rounded-[3px] px-2.5 py-1.5 flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-[9.5px] font-extrabold text-[#9D174D]">
-                              SENDER NUMBER
-                            </div>
-                            <div className="text-xs font-bold tabular-nums text-[#0F172A]">
-                              {dOrder.paymentSenderNumber}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void copyText(
-                                dOrder.paymentSenderNumber || '',
-                                `md-send-${dOrder.id}`,
-                                'পেমেন্ট নম্বর কপি হয়েছে'
-                              )
-                            }
-                            className="shrink-0 px-2 py-1 bg-[#FCE7F3] hover:bg-[#DB2777] text-[#9D174D] hover:text-white rounded-[3px] text-[10px] font-extrabold cursor-pointer"
-                          >
-                            {copiedToken === `md-send-${dOrder.id}` ? 'COPIED' : 'COPY'}
-                          </button>
-                        </div>
-                      )}
-                      {dOrder.transactionId && (
-                        <div className="bg-white border border-[#F9A8D4] rounded-[3px] px-2.5 py-1.5 flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-[9.5px] font-extrabold text-[#9D174D]">
-                              TRX ID
-                            </div>
-                            <div className="text-xs font-bold tabular-nums text-[#0F172A] truncate">
-                              {dOrder.transactionId}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void copyText(
-                                dOrder.transactionId || '',
-                                `md-trx-${dOrder.id}`,
-                                'TrxID কপি হয়েছে'
-                              )
-                            }
-                            className="shrink-0 px-2 py-1 bg-[#FCE7F3] hover:bg-[#DB2777] text-[#9D174D] hover:text-white rounded-[3px] text-[10px] font-extrabold cursor-pointer"
-                          >
-                            {copiedToken === `md-trx-${dOrder.id}` ? 'COPIED' : 'COPY'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Product List */}
-                <div className="bg-[#F8FAFC] border border-[#CBD5E1] rounded-sm p-3 space-y-2">
-                  <div className="text-[11px] font-black text-[#0F172A]">
-                    ORDERED PRODUCTS ({dOrder.items.reduce((s, i) => s + Math.max(1, i.quantity || 1), 0)} PCS)
-                  </div>
-                  <div className="space-y-2">
-                    {dOrder.items.map((item, iIdx) => {
-                      const postId = getItemPostId(item);
-                      return (
-                        <div
-                          key={`md-item-${dOrder.id}-${item.sku}-${iIdx}`}
-                          className="bg-white border border-[#CBD5E1] rounded-[3px] p-2 flex items-start gap-2.5"
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewImage({
-                                src: item.image,
-                                name: item.name,
-                                sku: item.sku,
-                              })
-                            }
-                            className="w-16 h-16 shrink-0 border border-[#CBD5E1] rounded-[4px] overflow-hidden bg-white cursor-zoom-in"
-                          >
-                            <SafeImage
-                              src={item.image}
-                              alt={item.name}
-                              eager
-                              className="w-full h-full object-cover"
-                            />
-                          </button>
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <div className="text-[12.5px] font-bold text-[#0F172A] leading-snug normal-case">
-                              {item.name}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void copyText(
-                                    item.sku,
-                                    `md-sku-${dOrder.id}-${iIdx}`,
-                                    `SKU কপি হয়েছে: ${item.sku}`
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#ECFDF5] border border-[#10B981] text-[#047857] text-[10.5px] font-bold rounded-[3px] cursor-pointer"
-                              >
-                                <span>SKU: {item.sku}</span>
-                                <Copy className="w-2.5 h-2.5" />
-                              </button>
-                              {postId && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void copyText(
-                                      postId,
-                                      `md-post-${dOrder.id}-${iIdx}`,
-                                      `POST ID কপি হয়েছে: ${postId}`
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#EFF6FF] border border-[#60A5FA] text-[#1D4ED8] text-[10.5px] font-bold rounded-[3px] cursor-pointer"
-                                >
-                                  <span>POST: {postId}</span>
-                                  <Copy className="w-2.5 h-2.5" />
-                                </button>
-                              )}
-                              {item.variant && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void copyText(
-                                      item.variant || '',
-                                      `md-var-${dOrder.id}-${iIdx}`,
-                                      `সাইজ কপি হয়েছে: ${item.variant}`
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-white border border-[#CBD5E1] text-[#0F172A] text-[10.5px] font-bold rounded-[3px] cursor-pointer"
-                                >
-                                  <span>SIZE: {item.variant}</span>
-                                  <Copy className="w-2.5 h-2.5" />
-                                </button>
-                              )}
-                              <span className="px-1.5 py-0.5 bg-white border border-[#CBD5E1] text-[#0F172A] text-[10.5px] font-bold rounded-[3px] tabular-nums">
-                                QTY: {item.quantity}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Amount Summary */}
+                {/* 3. Amount Summary */}
                 <div className="bg-white border border-[#CBD5E1] rounded-sm p-3 text-xs space-y-1 tabular-nums">
                   <div className="flex justify-between font-semibold text-[#475569]">
                     <span>PRICE</span>
@@ -2003,7 +1982,7 @@ export function OrdersManagementView({
                     </span>
                   </div>
                   <div className="flex justify-between pt-1.5 border-t border-[#CBD5E1] text-sm font-black text-[#C2410C]">
-                    <span>TOTAL ({dOrder.paymentMethod.toUpperCase()})</span>
+                    <span>TOTAL</span>
                     <span>{formatBDT(dOrder.total)}</span>
                   </div>
                 </div>
