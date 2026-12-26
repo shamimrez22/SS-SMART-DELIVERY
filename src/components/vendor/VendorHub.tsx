@@ -194,7 +194,7 @@ export function VendorHub({
     try {
       await sendAdminPasswordReset(target);
       setInfoMsg(
-        `পাসওয়ার্ড সেট/রিসেট করার লিংক আপনার অ্যাডমিন Gmail (${ADMIN_FIREBASE_EMAIL})-এ পাঠানো হয়েছে। ইনবক্স বা স্প্যাম ফোল্ডার চেক করুন।`
+        'পাসওয়ার্ড সেট/রিসেট করার লিংক আপনার অ্যাডমিন Gmail-এ পাঠানো হয়েছে। ইনবক্স বা স্প্যাম ফোল্ডার চেক করুন।'
       );
     } catch (err) {
       setErrorMsg(
@@ -205,12 +205,33 @@ export function VendorHub({
     }
   };
 
+  const offerDevicePasswordSave = (identifier: string, password: string) => {
+    try {
+      const CredentialCtor = (
+        window as unknown as {
+          PasswordCredential?: new (data: { id: string; password: string; name?: string }) => Credential;
+        }
+      ).PasswordCredential;
+      if (CredentialCtor && navigator.credentials?.store && identifier && password) {
+        const cred = new CredentialCtor({
+          id: identifier,
+          password,
+          name: identifier,
+        });
+        void navigator.credentials.store(cred).catch(() => {});
+      }
+    } catch {
+      // Ignore unsupported browsers/iframes gracefully
+    }
+  };
+
   const signInViaFirebaseFallback = async (identifier: string, password: string) => {
     if (pendingSignOutRef.current) {
       await pendingSignOutRef.current;
     }
     const user = await signInAdminWithEmailPassword(identifier, password);
     const resolvedName = user.email || ADMIN_FIREBASE_EMAIL;
+    offerDevicePasswordSave(identifier, password);
     // Open Dashboard IMMEDIATELY, sync live cloud records in background
     setFirebaseAdminSession(true);
     setAdminUsername(resolvedName);
@@ -224,14 +245,14 @@ export function VendorHub({
     setInfoMsg('');
     setGoogleSubmitting(true);
     try {
-      if (pendingSignOutRef.current) {
-        await pendingSignOutRef.current;
-      }
+      // Call signInAdminWithGoogle directly inside the user click gesture so
+      // mobile/Safari/Chrome popup blockers don't dismiss or block the window.
+      // Firebase automatically replaces the active session on successful sign-in.
       const user = await signInAdminWithGoogle();
       if (!isVerifiedFirebaseAdmin(user)) {
         await signOutAdminFromFirebase().catch(() => {});
         throw new Error(
-          `শুধুমাত্র অনুমোদিত অ্যাডমিন Gmail (${ADMIN_FIREBASE_EMAIL}) দিয়ে প্রবেশ করা যাবে।`
+          'শুধুমাত্র অনুমোদিত অ্যাডমিন Gmail দিয়ে প্রবেশ করা যাবে।'
         );
       }
       const resolvedName = user.email || ADMIN_FIREBASE_EMAIL;
@@ -284,6 +305,7 @@ export function VendorHub({
       }
       const token = parsed.data.token;
       const resolvedName = parsed.data.username || identifier;
+      offerDevicePasswordSave(identifier, password);
       // Open Dashboard IMMEDIATELY and refresh orders/products in the background
       setAuthToken(token);
       setAdminUsername(resolvedName);
@@ -306,16 +328,7 @@ export function VendorHub({
 
   if (authToken || firebaseAdminSession) {
     return (
-      <Suspense
-        fallback={
-          <div className="fixed inset-0 z-50 bg-[#F8FAFC] flex items-center justify-center p-4 no-print">
-            <div className="flex items-center gap-3 px-4 py-3 bg-white border border-[#CBD5E1] rounded-xs shadow-sm text-xs font-extrabold text-[#007562]">
-              <span className="w-4 h-4 rounded-full border-2 border-[#007562] border-t-transparent animate-spin" />
-              <span>ড্যাশবোর্ড ওপেন হচ্ছে...</span>
-            </div>
-          </div>
-        }
-      >
+      <Suspense fallback={null}>
         <VendorDashboardModal
           authToken={authToken || ''}
           adminUsername={adminUsername}
@@ -382,43 +395,50 @@ export function VendorHub({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} autoComplete="off" data-form-type="other" className="space-y-3.5">
+        <form onSubmit={handleSubmit} method="post" autoComplete="on" className="space-y-3.5">
           <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1 normal-case">
+            <label
+              htmlFor="admin-login-email"
+              className="block text-xs font-bold text-gray-700 mb-1 normal-case"
+            >
               Gmail / Username
             </label>
             <div className="relative">
               <User className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
+                id="admin-login-email"
                 type="text"
-                name="admin_login_id_field"
+                inputMode="email"
+                name="username"
                 required
                 autoFocus
-                autoComplete="off"
+                autoComplete="username"
                 autoCorrect="off"
                 autoCapitalize="off"
                 spellCheck={false}
-                data-form-type="other"
                 value={emailInput}
                 onChange={(e) => setEmailInput(e.target.value)}
-                placeholder="shamimrez22@gmail.com"
+                placeholder="আপনার Gmail অথবা Username লিখুন"
                 className="normal-case w-full h-10 pl-9 pr-3 border border-gray-300 rounded-xs text-sm font-semibold focus:border-[#007562] focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1 normal-case">
+            <label
+              htmlFor="admin-login-password"
+              className="block text-xs font-bold text-gray-700 mb-1 normal-case"
+            >
               Password
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
+                id="admin-login-password"
                 type="password"
-                name="admin_login_secret_field"
+                name="password"
                 required
-                autoComplete="new-password"
-                data-form-type="other"
+                autoComplete="current-password"
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
                 placeholder="পাসওয়ার্ড লিখুন"

@@ -232,7 +232,9 @@ function formatAdminAuthError(err: unknown): string {
       return `এই ডোমেইনটি (${host}) Firebase Authorized Domains-এ যোগ করা নেই।`;
     }
     case 'auth/popup-closed-by-user':
-      return 'সাইন-ইন উইন্ডো বন্ধ করা হয়েছে। আবার চেষ্টা করুন।';
+      return 'Google সাইন-ইন পপ-আপটি বন্ধ হয়ে গেছে। আবার বাটনে ক্লিক করে আপনার অ্যাকাউন্ট সিলেক্ট করুন।';
+    case 'auth/cancelled-popup-request':
+      return 'আগের সাইন-ইন পপ-আপটি বাতিল হয়েছে। আবার চেষ্টা করুন।';
     case 'auth/popup-blocked':
       return 'ব্রাউজার পপ-আপ ব্লক করেছে। পপ-আপ অনুমোদন করে আবার চেষ্টা করুন।';
     default:
@@ -374,8 +376,12 @@ export async function updateAdminFirebaseCredentials(input: {
 export async function signInAdminWithGoogle(): Promise<User> {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-  const cred = await signInWithPopup(auth, provider);
-  return cred.user;
+  try {
+    const cred = await signInWithPopup(auth, provider);
+    return cred.user;
+  } catch (err) {
+    throw new Error(formatAdminAuthError(err));
+  }
 }
 
 export async function signOutAdminFromFirebase(): Promise<void> {
