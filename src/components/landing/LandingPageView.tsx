@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   FileText,
   RotateCcw,
   Share2,
@@ -103,6 +105,11 @@ export function LandingPageView({
     () => displayProduct?.variants?.[0] || ''
   );
   const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [showcasePaused, setShowcasePaused] = useState(false);
+  const [autoTickReset, setAutoTickReset] = useState(0);
+  const [cardVariants, setCardVariants] = useState<Record<string, string>>({});
+  const [cardQtys, setCardQtys] = useState<Record<string, number>>({});
+  const pendingVariantRef = useRef<string | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [confirmed, setConfirmed] = useState<Order | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -183,7 +190,13 @@ export function LandingPageView({
   }, [config.id, config.slug]);
 
   useEffect(() => {
-    setSelectedVariant(displayProduct?.variants?.[0] || '');
+    const pending = pendingVariantRef.current;
+    pendingVariantRef.current = null;
+    if (pending && displayProduct?.variants?.includes(pending)) {
+      setSelectedVariant(pending);
+    } else {
+      setSelectedVariant(displayProduct?.variants?.[0] || '');
+    }
     setActiveImageIdx(0);
   }, [displayProduct?.id, displayProduct?.variants]);
 
@@ -204,8 +217,8 @@ export function LandingPageView({
     return imgs;
   }, [displayProduct, config.mainImage, isUsingOverride]);
 
-  const activeImage =
-    galleryImages[activeImageIdx] ||
+  const orderImage =
+    galleryImages[0] ||
     (!isUsingOverride ? config.mainImage : '') ||
     displayProduct?.image ||
     '';
@@ -287,6 +300,55 @@ export function LandingPageView({
     effectiveMainProduct?.category,
   ]);
 
+  // Combined rotating showcase slides for the BIG main image area:
+  // Main image stays first and big, then all extra gallery & bottom product images cycle one by one.
+  const showcaseSlides = useMemo(() => {
+    const slides: { src: string; alt: string; label?: string }[] = [];
+    const seen = new Set<string>();
+    const addSlide = (rawSrc: string | undefined, alt: string, label?: string) => {
+      const src = (rawSrc || '').trim();
+      if (!src || seen.has(src)) return;
+      seen.add(src);
+      slides.push({ src, alt, label });
+    };
+
+    const mainTitle = displayProduct?.name || config.headline;
+    galleryImages.forEach((img, idx) => {
+      addSlide(img, idx === 0 ? mainTitle : `${mainTitle} (${idx + 1})`);
+    });
+
+    if (!isUsingOverride) {
+      relatedProducts.forEach((rp) => {
+        if (slides.length >= 12) return;
+        addSlide(rp.image, rp.name, rp.name);
+      });
+    }
+
+    return slides;
+  }, [galleryImages, displayProduct?.name, config.headline, isUsingOverride, relatedProducts]);
+
+  const safeActiveImageIdx =
+    showcaseSlides.length > 0 ? activeImageIdx % showcaseSlides.length : 0;
+  const activeSlide = showcaseSlides[safeActiveImageIdx] || null;
+  const activeImage = activeSlide?.src || orderImage;
+
+  useEffect(() => {
+    if (showcaseSlides.length <= 1 || showcasePaused || zoomOpen) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      setActiveImageIdx((prev) => (prev + 1) % showcaseSlides.length);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [showcaseSlides.length, showcasePaused, zoomOpen, autoTickReset]);
+
+  const selectShowcaseSlide = (nextIdx: number) => {
+    if (showcaseSlides.length === 0) return;
+    const normalized =
+      ((nextIdx % showcaseSlides.length) + showcaseSlides.length) % showcaseSlides.length;
+    setActiveImageIdx(normalized);
+    setAutoTickReset((n) => n + 1);
+  };
+
   const hours = Math.floor(remainingSeconds / 3600);
   const minutes = Math.floor((remainingSeconds % 3600) / 60);
   const seconds = remainingSeconds % 60;
@@ -341,21 +403,27 @@ export function LandingPageView({
     nameInputRef.current?.focus();
   };
 
-  const handleOrderRelatedHere = (rp: Product) => {
+  const handleOrderRelatedHere = (rp: Product, chosenVariant?: string, chosenQty?: number) => {
+    const nextVariant = chosenVariant || rp.variants?.[0] || '';
+    const nextQty = chosenQty && chosenQty > 0 ? Math.min(50, chosenQty) : 1;
+    pendingVariantRef.current = nextVariant || null;
     setActiveProductOverride(product && rp.id === product.id ? null : rp);
     setConfirmed(null);
-    setQty(1);
+    setQty(nextQty);
     setActiveImageIdx(0);
-    setSelectedVariant(rp.variants?.[0] || '');
+    setAutoTickReset((n) => n + 1);
+    setSelectedVariant(nextVariant);
     showcaseRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
     nameInputRef.current?.focus();
   };
 
   const handleResetToMainOffer = () => {
+    pendingVariantRef.current = product?.variants?.[0] || null;
     setActiveProductOverride(null);
     setConfirmed(null);
     setQty(1);
     setActiveImageIdx(0);
+    setAutoTickReset((n) => n + 1);
     setSelectedVariant(product?.variants?.[0] || '');
   };
 
@@ -390,7 +458,7 @@ export function LandingPageView({
           variant: selectedVariant || undefined,
           price: unitPrice,
           quantity: qty,
-          image: activeImage,
+          image: orderImage || activeImage,
         },
       ],
     }, customerToken);
@@ -426,6 +494,7 @@ export function LandingPageView({
         <div className="w-full max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
+            data-landing-back="true"
             onClick={handleExitLanding}
             className="cursor-pointer focus:outline-none text-left"
             aria-label={settings.siteName}
@@ -443,6 +512,7 @@ export function LandingPageView({
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                data-landing-back="true"
                 onClick={handleExitLanding}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-300 rounded-xs text-[11px] font-extrabold text-[#0B1E40] hover:border-[#008000] hover:text-[#008000] cursor-pointer transition-colors"
               >
@@ -459,12 +529,24 @@ export function LandingPageView({
               </button>
             </div>
           ) : (
-            <a
-              href={`tel:${sanitizePhoneForLink(settings.phone)}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs bg-[#ECFDF5] border border-[#008000]/30 text-[11px] font-mono font-black text-[#008000] hover:bg-[#008000] hover:text-white transition-colors"
-            >
-              <span>HELPLINE: {settings.phone}</span>
-            </a>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-landing-back="true"
+                onClick={handleExitLanding}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xs border border-gray-300 bg-white text-[11px] font-extrabold text-[#0B1E40] hover:border-[#008000] hover:text-[#008000] cursor-pointer transition-colors"
+                aria-label="Back to store"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>ব্যাক</span>
+              </button>
+              <a
+                href={`tel:${sanitizePhoneForLink(settings.phone)}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs bg-[#ECFDF5] border border-[#008000]/30 text-[11px] font-mono font-black text-[#008000] hover:bg-[#008000] hover:text-white transition-colors"
+              >
+                <span>HELPLINE: {settings.phone}</span>
+              </a>
+            </div>
           )}
         </div>
       </header>
@@ -529,6 +611,7 @@ export function LandingPageView({
 
             <button
               type="button"
+              data-landing-back="true"
               onClick={handleExitLanding}
               aria-label="EXIT LANDING PAGE"
               title="CLOSE / BACK TO STORE"
@@ -556,7 +639,7 @@ export function LandingPageView({
                     quantity: qty,
                     priceText: formatBDT(total),
                     productUrl: shareUrl,
-                    imageUrl: activeImage || displayProduct?.image,
+                    imageUrl: orderImage || displayProduct?.image,
                   })
                 )}`}
                 target="_blank"
@@ -569,35 +652,83 @@ export function LandingPageView({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-7 items-start">
-              {/* LEFT: Primary Product Showcase — Compact Horizontal Row on Mobile, Full Square on Desktop */}
+              {/* LEFT: Primary Product Showcase — Big Rotating Main Image + Bottom Thumbnails */}
               <div className="lg:col-span-6 space-y-2 lg:space-y-3">
-                <div className="flex flex-row lg:flex-col items-start gap-3 lg:gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setZoomOpen(true)}
-                    aria-label="ছবি বড় করে দেখুন"
-                    className="relative group shrink-0 w-[116px] h-[116px] sm:w-[156px] sm:h-[156px] lg:w-full lg:h-auto lg:aspect-square bg-white border border-gray-200 rounded-xs overflow-hidden p-1.5 lg:p-2 flex items-center justify-center cursor-zoom-in"
-                  >
-                    <SafeImage
-                      src={activeImage}
-                      alt={displayProduct?.name || config.headline}
-                      eager
-                      className="w-full h-full object-contain"
-                    />
-                    <span className="lg:hidden absolute bottom-1 right-1 px-1.5 py-0.5 rounded-xs bg-[#0B1E40]/75 text-white text-[9px] font-bold inline-flex items-center gap-0.5 leading-none">
-                      <ZoomIn className="w-2.5 h-2.5" />
-                      <span>বড় করুন</span>
-                    </span>
-                  </button>
+                <div
+                  className="flex flex-col items-stretch gap-2.5"
+                  onMouseEnter={() => setShowcasePaused(true)}
+                  onMouseLeave={() => setShowcasePaused(false)}
+                >
+                  <div className="relative w-full aspect-square bg-white border border-gray-200 rounded-xs overflow-hidden p-2 flex items-center justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setZoomOpen(true)}
+                      aria-label="ছবি বড় করে দেখুন"
+                      className="w-full h-full flex items-center justify-center cursor-zoom-in focus:outline-none"
+                    >
+                      <SafeImage
+                        key={activeImage}
+                        src={activeImage}
+                        alt={activeSlide?.alt || displayProduct?.name || config.headline}
+                        eager
+                        className="w-full h-full object-contain transition-opacity duration-300"
+                      />
+                    </button>
 
-                  {/* Mobile-only compact title + price + thumbnails right beside the photo */}
-                  <div className="flex-1 min-w-0 lg:hidden space-y-1.5">
-                    <h2 className="normal-case text-[13.5px] sm:text-base font-black text-[#0B1E40] leading-snug line-clamp-2">
+                    {showcaseSlides.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectShowcaseSlide(safeActiveImageIdx - 1);
+                          }}
+                          aria-label="আগের ছবি"
+                          className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectShowcaseSlide(safeActiveImageIdx + 1);
+                          }}
+                          aria-label="পরের ছবি"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                        <span className="absolute top-2 right-2 px-2 py-0.5 rounded-xs bg-[#0B1E40]/75 text-white text-[10px] font-bold tabular-nums leading-none">
+                          {safeActiveImageIdx + 1} / {showcaseSlides.length}
+                        </span>
+                      </>
+                    )}
+
+                    {activeSlide?.label && (
+                      <div className="absolute bottom-2 left-2 right-16 px-2 py-1 rounded-xs bg-white/92 border border-gray-200 text-[10.5px] font-extrabold text-[#0B1E40] truncate pointer-events-none shadow-2xs">
+                        {activeSlide.label}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setZoomOpen(true)}
+                      aria-label="ছবি বড় করুন"
+                      className="absolute bottom-2 right-2 px-1.5 py-1 rounded-xs bg-[#0B1E40]/75 text-white text-[9.5px] font-bold inline-flex items-center gap-0.5 leading-none cursor-pointer"
+                    >
+                      <ZoomIn className="w-3 h-3" />
+                      <span>বড়</span>
+                    </button>
+                  </div>
+
+                  {/* Mobile-only compact title + price below the big photo */}
+                  <div className="lg:hidden space-y-1">
+                    <h2 className="normal-case text-[14.5px] sm:text-base font-black text-[#0B1E40] leading-snug line-clamp-2">
                       {displayProduct?.name || config.headline}
                     </h2>
-
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="text-[15px] sm:text-lg font-black text-[#E65100] tabular-nums">
+                      <span className="text-base sm:text-lg font-black text-[#E65100] tabular-nums">
                         {formatBDT(unitPrice)}
                       </span>
                       {effectiveRegularPrice > unitPrice && (
@@ -605,60 +736,40 @@ export function LandingPageView({
                           {formatBDT(effectiveRegularPrice)}
                         </span>
                       )}
+                      <span className="ml-auto text-[10.5px] font-extrabold text-[#008000]">
+                        নিচে অর্ডার ফর্ম ↓
+                      </span>
                     </div>
+                  </div>
 
-                    {galleryImages.length > 1 && (
-                      <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                        {galleryImages.map((img, idx) => (
+                  {/* Rotating Thumbnail Strip (Mobile + Desktop) */}
+                  {showcaseSlides.length > 1 && (
+                    <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                      {showcaseSlides.map((slide, idx) => {
+                        const isActiveSlide = idx === safeActiveImageIdx;
+                        return (
                           <button
-                            key={`mob-${idx}-${img.slice(-12)}`}
+                            key={`${idx}-${slide.src.slice(-14)}`}
                             type="button"
-                            onClick={() => setActiveImageIdx(idx)}
-                            className={`w-9 h-9 sm:w-11 sm:h-11 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer transition-all ${
-                              idx === activeImageIdx
-                                ? 'border-[#008000] shadow-xs'
-                                : 'border-gray-200 opacity-85'
+                            onClick={() => selectShowcaseSlide(idx)}
+                            aria-label={slide.alt || `OPTION ${idx + 1}`}
+                            className={`w-12 h-12 sm:w-16 sm:h-16 lg:w-[72px] lg:h-[72px] shrink-0 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer transition-all ${
+                              isActiveSlide
+                                ? 'border-[#008000] ring-1 ring-[#008000]/30 shadow-xs'
+                                : 'border-gray-200 opacity-80 hover:opacity-100 hover:border-[#F5A623]'
                             }`}
                           >
                             <SafeImage
-                              src={img}
-                              alt={`OPTION ${idx + 1}`}
+                              src={slide.src}
+                              alt={slide.alt || `OPTION ${idx + 1}`}
                               className="w-full h-full object-contain"
                             />
                           </button>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="text-[10.5px] font-extrabold text-[#008000] leading-tight pt-0.5">
-                      নিচে আপনার নাম, মোবাইল ও ঠিকানা দিন ↓
+                        );
+                      })}
                     </div>
-                  </div>
+                  )}
                 </div>
-
-                {/* Desktop gallery thumbnails */}
-                {galleryImages.length > 1 && (
-                  <div className="hidden lg:flex items-center gap-2 flex-wrap">
-                    {galleryImages.map((img, idx) => (
-                      <button
-                        key={`${idx}-${img.slice(-12)}`}
-                        type="button"
-                        onClick={() => setActiveImageIdx(idx)}
-                        className={`w-20 h-20 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer transition-all ${
-                          idx === activeImageIdx
-                            ? 'border-[#008000] shadow-xs'
-                            : 'border-gray-200 opacity-85 hover:opacity-100 hover:border-[#F59E0B]'
-                        }`}
-                      >
-                        <SafeImage
-                          src={img}
-                          alt={`OPTION ${idx + 1}`}
-                          className="w-full h-full object-contain"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                )}
 
                 {/* Desktop title + variants */}
                 <div className="hidden lg:block pt-1 space-y-2.5">
@@ -764,7 +875,7 @@ export function LandingPageView({
                             quantity: qty,
                             priceText: formatBDT(total),
                             productUrl: shareUrl,
-                            imageUrl: activeImage || displayProduct?.image,
+                            imageUrl: orderImage || displayProduct?.image,
                           })
                         )}`}
                         target="_blank"
@@ -1101,9 +1212,9 @@ export function LandingPageView({
         </div>
       </section>
 
-      {/* Related Category Products Grid — 4 per row x 2 rows = 8 products */}
+      {/* Related Category Products Grid — 4 per row x 2 rows = 8 products with Size Boxes, Qty Stepper & Order Button */}
       {relatedProducts.length > 0 && (
-        <section className="w-full px-3 sm:px-6 lg:px-8 pt-2 pb-4">
+        <section className="w-full px-2.5 sm:px-6 lg:px-8 pt-2 pb-4">
           <div className="w-full max-w-6xl mx-auto">
             <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b-2 border-[#008000]">
               <h2 className="text-sm sm:text-base font-black text-[#0B1E40]">
@@ -1121,61 +1232,151 @@ export function LandingPageView({
                 const disc = rp.discountPercent && rp.discountPercent > 0 ? rp.discountPercent : 0;
                 const finalP = disc > 0 ? Math.round(rp.price * (1 - disc / 100)) : rp.price;
                 const isSelected = activeProductOverride?.id === rp.id;
+                const sizes = (rp.variants || []).filter((v) => v && v.trim());
+                const pickedSize =
+                  cardVariants[rp.id] && sizes.includes(cardVariants[rp.id])
+                    ? cardVariants[rp.id]
+                    : sizes[0] || '';
+                const cardQty = cardQtys[rp.id] ?? 0;
+                const jumpToCardImage = () => {
+                  const foundIdx = showcaseSlides.findIndex((s) => s.src === rp.image);
+                  if (foundIdx >= 0) {
+                    selectShowcaseSlide(foundIdx);
+                    showcaseRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
+                  } else {
+                    handleOrderRelatedHere(rp, pickedSize, cardQty > 0 ? cardQty : 1);
+                  }
+                };
+
                 return (
-                  <button
+                  <div
                     key={rp.id}
-                    type="button"
-                    onClick={() => handleOrderRelatedHere(rp)}
-                    className={`group bg-white rounded-xs overflow-hidden text-left flex flex-col shadow-2xs hover:shadow-md transition-all cursor-pointer border-2 ${
+                    className={`bg-white rounded-xs overflow-hidden flex flex-col justify-between transition-shadow border ${
                       isSelected
-                        ? 'border-[#FF9800] ring-2 ring-[#FF9800]/25'
-                        : 'border-gray-200 hover:border-[#008000]'
+                        ? 'border-[#F5A623] ring-2 ring-[#F5A623]/30 shadow-md'
+                        : 'border-gray-200 hover:shadow-md'
                     }`}
                   >
-                    <div className="relative aspect-square w-full bg-white p-2 flex items-center justify-center overflow-hidden">
-                      <SafeImage
-                        src={rp.image}
-                        alt={rp.name}
-                        className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
-                      />
-                      {disc > 0 && (
-                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 bg-[#F26522] text-white text-[10px] font-black rounded-xs leading-none">
-                          -{disc}%
-                        </span>
-                      )}
-                    </div>
-                    <div className="p-2.5 flex-1 flex flex-col justify-between gap-1.5 border-t border-gray-100">
-                      <div className="space-y-1">
-                        <div className="text-[11.5px] sm:text-xs font-extrabold text-[#0B1E40] line-clamp-2 leading-snug">
+                    <div>
+                      <button
+                        type="button"
+                        onClick={jumpToCardImage}
+                        aria-label={rp.name}
+                        className="relative group aspect-square w-full bg-white p-2 flex items-center justify-center overflow-hidden cursor-pointer block"
+                      >
+                        <SafeImage
+                          src={rp.image}
+                          alt={rp.name}
+                          className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+                        />
+                        {disc > 0 && (
+                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 bg-[#F26522] text-white text-[10px] font-black rounded-xs leading-none">
+                            -{disc}%
+                          </span>
+                        )}
+                      </button>
+
+                      <div className="px-2.5 sm:px-3 pt-2.5 space-y-1 text-left">
+                        <div className="normal-case text-[12.5px] sm:text-[13.5px] font-extrabold text-[#111827] leading-snug line-clamp-2 min-h-[34px]">
                           {rp.name}
                         </div>
-                        {rp.variants && rp.variants.length > 0 && (
-                          <div className="text-[10px] font-bold text-gray-500 truncate">
-                            সাইজ: {rp.variants.slice(0, 5).join(', ')}
+                        {rp.sku && (
+                          <div className="text-[10px] sm:text-[10.5px] font-mono font-medium text-gray-400 truncate">
+                            {rp.sku}
                           </div>
                         )}
-                      </div>
-                      <div className="space-y-1.5">
-                        <div className="flex items-baseline gap-1.5 flex-wrap">
-                          <span className="text-sm font-black text-[#E65100] tabular-nums">
-                            {formatBDT(finalP)}
+                        <div className="flex items-baseline gap-1.5 flex-wrap pt-0.5">
+                          <span className="text-[14px] sm:text-[15.5px] font-black text-[#6B1D2C] tabular-nums">
+                            TK. {finalP.toLocaleString('en-US')}
                           </span>
                           {disc > 0 && (
                             <span className="text-[10.5px] font-bold text-gray-400 line-through tabular-nums">
-                              {formatBDT(rp.price)}
+                              TK. {rp.price.toLocaleString('en-US')}
                             </span>
                           )}
                         </div>
-                        <div
-                          className={`w-full py-1.5 text-white text-[11px] font-black text-center rounded-xs transition-colors ${
-                            isSelected ? 'bg-[#FF9800]' : 'bg-[#008000] group-hover:bg-[#FF9800]'
-                          }`}
-                        >
-                          {isSelected ? 'সিলেক্টেড — উপরে অর্ডার করুন' : 'অর্ডার করুন'}
-                        </div>
                       </div>
                     </div>
-                  </button>
+
+                    <div className="px-2.5 sm:px-3 pb-2.5 sm:pb-3 pt-2 space-y-2">
+                      {/* Bordered Size Buttons Row (M | L | XL | XXL) */}
+                      {sizes.length > 0 && (
+                        <div
+                          role="group"
+                          aria-label={`${rp.name} size`}
+                          className="flex items-stretch gap-1 overflow-x-auto no-scrollbar"
+                        >
+                          {sizes.map((size) => {
+                            const active = pickedSize === size;
+                            return (
+                              <button
+                                key={size}
+                                type="button"
+                                onClick={() =>
+                                  setCardVariants((prev) => ({ ...prev, [rp.id]: size }))
+                                }
+                                className={`normal-case min-w-[28px] flex-1 h-8 sm:h-9 px-1.5 text-[10.5px] sm:text-[12px] font-extrabold rounded-[2px] border transition-colors cursor-pointer whitespace-nowrap ${
+                                  active
+                                    ? 'bg-[#0B1E40] text-white border-[#0B1E40]'
+                                    : 'bg-white text-[#111827] border-gray-200 hover:border-[#F5A623]'
+                                }`}
+                              >
+                                {size}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Full-Width Quantity Stepper (- | 0 | +) */}
+                      <div className="h-8 sm:h-9 w-full border border-gray-200 rounded-[2px] bg-white flex items-center justify-between overflow-hidden">
+                        <button
+                          type="button"
+                          aria-label="Decrease quantity"
+                          onClick={() =>
+                            setCardQtys((prev) => ({
+                              ...prev,
+                              [rp.id]: Math.max(0, (prev[rp.id] ?? 0) - 1),
+                            }))
+                          }
+                          className="w-9 sm:w-10 h-full text-gray-500 hover:bg-gray-100 hover:text-[#111827] font-bold text-base flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          −
+                        </button>
+                        <span className="flex-1 text-center text-xs sm:text-[13px] font-black text-[#111827] tabular-nums select-none">
+                          {cardQty}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Increase quantity"
+                          onClick={() =>
+                            setCardQtys((prev) => ({
+                              ...prev,
+                              [rp.id]: Math.min(50, (prev[rp.id] ?? 0) + 1),
+                            }))
+                          }
+                          className="w-9 sm:w-10 h-full text-gray-500 hover:bg-gray-100 hover:text-[#111827] font-bold text-base flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          +
+                        </button>
+                      </div>
+
+                      {/* Full-Width Amber Order Button */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOrderRelatedHere(rp, pickedSize, cardQty > 0 ? cardQty : 1)
+                        }
+                        className={`w-full h-9 sm:h-10 rounded-[2px] text-white text-[12px] sm:text-[13px] font-black transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#008000] hover:bg-[#006B00]'
+                            : 'bg-[#F5A623] hover:bg-[#E69512]'
+                        }`}
+                      >
+                        {isSelected ? 'সিলেক্টেড — অর্ডার করুন' : 'অর্ডার করতে চাই'}
+                      </button>
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -1202,7 +1403,7 @@ export function LandingPageView({
                   quantity: qty,
                   priceText: formatBDT(total),
                   productUrl: shareUrl,
-                  imageUrl: activeImage || displayProduct?.image,
+                  imageUrl: orderImage || displayProduct?.image,
                 })
               )}`}
               target="_blank"
@@ -1248,7 +1449,7 @@ export function LandingPageView({
                   quantity: qty,
                   priceText: formatBDT(total),
                   productUrl: shareUrl,
-                  imageUrl: activeImage || displayProduct?.image,
+                  imageUrl: orderImage || displayProduct?.image,
                 })
               )}`}
               target="_blank"
@@ -1296,23 +1497,25 @@ export function LandingPageView({
               className="w-full h-full max-h-[70vh] object-contain"
             />
           </div>
-          {galleryImages.length > 1 && (
+          {showcaseSlides.length > 1 && (
             <div
               onClick={(e) => e.stopPropagation()}
               className="flex items-center gap-2 flex-wrap justify-center"
             >
-              {galleryImages.map((img, idx) => (
+              {showcaseSlides.map((slide, idx) => (
                 <button
-                  key={`zoom-${idx}-${img.slice(-12)}`}
+                  key={`zoom-${idx}-${slide.src.slice(-12)}`}
                   type="button"
-                  onClick={() => setActiveImageIdx(idx)}
+                  onClick={() => selectShowcaseSlide(idx)}
                   className={`w-12 h-12 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer ${
-                    idx === activeImageIdx ? 'border-[#FF9800]' : 'border-white/50 opacity-80'
+                    idx === safeActiveImageIdx
+                      ? 'border-[#FF9800]'
+                      : 'border-white/50 opacity-80'
                   }`}
                 >
                   <SafeImage
-                    src={img}
-                    alt={`OPTION ${idx + 1}`}
+                    src={slide.src}
+                    alt={slide.alt || `OPTION ${idx + 1}`}
                     className="w-full h-full object-contain"
                   />
                 </button>

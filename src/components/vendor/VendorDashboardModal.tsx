@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Activity,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Camera,
   Check,
   Cloud,
@@ -720,6 +722,8 @@ export function VendorDashboardModal({
   // Landing Page creator / editor draft
   const [editingLpId, setEditingLpId] = useState<string | null>(null);
   const [lpRelatedSearch, setLpRelatedSearch] = useState('');
+  const [lpSizeDrafts, setLpSizeDrafts] = useState<Record<string, string>>({});
+  const [lpSavingSizeId, setLpSavingSizeId] = useState<string | null>(null);
   const [lpDraft, setLpDraft] = useState({
     headline: '',
     subheadline: '',
@@ -734,6 +738,18 @@ export function VendorDashboardModal({
     highlightsText: '100% AUTHENTIC PREMIUM QUALITY\nINSPECT BEFORE PAYMENT ON DELIVERY\nFAST NATIONWIDE DELIVERY',
     ctaText: 'ORDER NOW — CASH ON DELIVERY',
   });
+
+  useEffect(() => {
+    if (!editingLpId && !lpDraft.productId && products.length > 0) {
+      const first = products[0];
+      setLpDraft((prev) => ({
+        ...prev,
+        productId: first.id,
+        offerPrice: Math.round(first.price * (1 - (first.discountPercent || 0) / 100)),
+        regularPrice: first.price,
+      }));
+    }
+  }, [editingLpId, lpDraft.productId, products]);
 
   const filteredLpRelatedProducts = useMemo(() => {
     const q = lpRelatedSearch.trim().toLowerCase();
@@ -1514,6 +1530,42 @@ export function VendorDashboardModal({
         relatedProductIds: [...prev.relatedProductIds, productId],
       };
     });
+  };
+
+  const handleMoveLpRelatedProduct = (productId: string, dir: -1 | 1) => {
+    setLpDraft((prev) => {
+      const list = [...prev.relatedProductIds];
+      const idx = list.indexOf(productId);
+      const targetIdx = idx + dir;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= list.length) return prev;
+      const [item] = list.splice(idx, 1);
+      list.splice(targetIdx, 0, item);
+      return { ...prev, relatedProductIds: list };
+    });
+  };
+
+  const handleSaveBottomProductSizes = async (prod: Product, rawSizes: string) => {
+    const cleanVariants = rawSizes
+      .split(/[,،]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 24);
+    const updatedProduct: Product = {
+      ...prod,
+      variants: cleanVariants.length > 0 ? cleanVariants : undefined,
+    };
+    setLpSavingSizeId(prod.id);
+    try {
+      const res = await upsertProductOnServer(updatedProduct, authToken);
+      setLpSizeDrafts((prev) => ({ ...prev, [prod.id]: cleanVariants.join(', ') }));
+      showToast(
+        res.cloudSynced
+          ? `"${prod.name}" sizes saved LIVE (${cleanVariants.join(', ') || 'Cleared'})!`
+          : 'Could not sync sizes to cloud — please check admin sign-in.'
+      );
+    } finally {
+      setLpSavingSizeId(null);
+    }
   };
 
   const resetLpDraft = () => {
@@ -4720,16 +4772,145 @@ export function VendorDashboardModal({
                         />
                       </div>
 
-                      {/* Related Category + 4+4 = 8 Products Config */}
-                      <div className="p-2.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-xs space-y-2">
+                      {/* Related Category + Bottom Products & Sizes Config */}
+                      <div className="p-2.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-xs space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <label className="font-extrabold text-[#0B1E40]">
-                            BOTTOM 8 PRODUCTS (4 + 4 GRID)
+                            নিচের প্রোডাক্ট ও সাইজ সেট করুন (BOTTOM 8)
                           </label>
-                          <span className="text-[10px] font-extrabold text-[#007562] bg-[#ECFDF5] border border-[#007562]/25 px-1.5 py-0.5 rounded-xs">
+                          <span className="text-[10px] font-extrabold text-[#007562] bg-[#ECFDF5] border border-[#007562]/25 px-1.5 py-0.5 rounded-xs shrink-0">
                             {lpDraft.relatedProductIds.length}/8 SELECTED
                           </span>
                         </div>
+                        <p className="text-[10px] font-semibold text-[#475569] leading-snug">
+                          এখানে যে প্রোডাক্টগুলো যোগ করবেন তার ছবিগুলো মূল বড় ইমেজের জায়গায় একটা পর একটা ঘুরবে এবং নিচে সাইজ বক্স (M, L, XL, XXL) সহ শো করবে।
+                        </p>
+
+                        {/* Selected Bottom Products with Reorder & Inline Size Editor */}
+                        {lpDraft.relatedProductIds.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10.5px] font-extrabold text-[#0B1E40]">
+                                SELECTED BOTTOM PRODUCTS ({lpDraft.relatedProductIds.length})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLpDraft((l) => ({ ...l, relatedProductIds: [] }))
+                                }
+                                className="text-[10px] font-bold text-[#DC2626] hover:underline cursor-pointer"
+                              >
+                                CLEAR ALL
+                              </button>
+                            </div>
+                            <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+                              {lpDraft.relatedProductIds.map((id, idx) => {
+                                const rp = products.find((p) => p.id === id);
+                                if (!rp) return null;
+                                const sizeVal =
+                                  lpSizeDrafts[rp.id] !== undefined
+                                    ? lpSizeDrafts[rp.id]
+                                    : (rp.variants || []).join(', ');
+                                return (
+                                  <div
+                                    key={rp.id}
+                                    className="p-2 bg-white border border-[#CBD5E1] rounded-xs space-y-1.5"
+                                  >
+                                    <div className="flex items-center gap-2">
+                                      <span className="w-5 h-5 rounded-xs bg-[#0B1E40] text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                                        {idx + 1}
+                                      </span>
+                                      <div className="w-8 h-8 bg-white border border-[#E2E8F0] p-0.5 shrink-0 flex items-center justify-center">
+                                        <SafeImage
+                                          src={rp.image}
+                                          alt={rp.name}
+                                          className="w-full h-full object-contain"
+                                        />
+                                      </div>
+                                      <div className="min-w-0 flex-1 leading-tight">
+                                        <div className="text-[11px] font-extrabold text-[#0B1E40] truncate">
+                                          {rp.name}
+                                        </div>
+                                        <div className="text-[10px] font-mono text-[#64748B] truncate">
+                                          {rp.sku} ·{' '}
+                                          <strong className="text-[#EA580C]">
+                                            {formatBDT(rp.price)}
+                                          </strong>
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center gap-0.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          disabled={idx === 0}
+                                          onClick={() => handleMoveLpRelatedProduct(rp.id, -1)}
+                                          aria-label="Move up"
+                                          className="w-6 h-6 border border-[#CBD5E1] rounded-xs flex items-center justify-center text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-30 cursor-pointer"
+                                        >
+                                          <ArrowUp className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={idx === lpDraft.relatedProductIds.length - 1}
+                                          onClick={() => handleMoveLpRelatedProduct(rp.id, 1)}
+                                          aria-label="Move down"
+                                          className="w-6 h-6 border border-[#CBD5E1] rounded-xs flex items-center justify-center text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-30 cursor-pointer"
+                                        >
+                                          <ArrowDown className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleLpRelatedProduct(rp.id)}
+                                          aria-label="Remove product"
+                                          className="w-6 h-6 border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#DC2626] hover:text-white rounded-xs flex items-center justify-center cursor-pointer"
+                                        >
+                                          <X className="w-3 h-3" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                      <input
+                                        type="text"
+                                        value={sizeVal}
+                                        onChange={(e) =>
+                                          setLpSizeDrafts((prev) => ({
+                                            ...prev,
+                                            [rp.id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="সাইজ লিখুন: M, L, XL, XXL"
+                                        className="flex-1 min-w-0 h-7 px-2 border border-[#CBD5E1] bg-[#F8FAFC] text-[10.5px] font-bold rounded-xs"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setLpSizeDrafts((prev) => ({
+                                            ...prev,
+                                            [rp.id]: 'M, L, XL, XXL',
+                                          }))
+                                        }
+                                        className="h-7 px-1.5 border border-[#CBD5E1] bg-white hover:bg-[#FFF7ED] text-[9.5px] font-extrabold text-[#0B1E40] rounded-xs shrink-0 cursor-pointer"
+                                        title="Quick fill M, L, XL, XXL"
+                                      >
+                                        M-XXL
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={lpSavingSizeId === rp.id}
+                                        onClick={() =>
+                                          void handleSaveBottomProductSizes(rp, sizeVal)
+                                        }
+                                        className="h-7 px-2 bg-[#007562] hover:bg-[#005C4D] disabled:opacity-60 text-white text-[10px] font-extrabold rounded-xs shrink-0 cursor-pointer"
+                                      >
+                                        {lpSavingSizeId === rp.id ? '...' : 'SAVE'}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
                         <div>
                           <label className="block text-[10.5px] font-bold text-[#334155] mb-1">
                             CATEGORY (AUTO-FILL 8 PRODUCTS)
@@ -4749,31 +4930,19 @@ export function VendorDashboardModal({
                             ))}
                           </select>
                         </div>
+
                         <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10.5px] font-bold text-[#334155]">
-                              OR HAND-PICK UP TO 8 PRODUCTS
-                            </span>
-                            {lpDraft.relatedProductIds.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setLpDraft((l) => ({ ...l, relatedProductIds: [] }))
-                                }
-                                className="text-[10px] font-bold text-[#DC2626] hover:underline cursor-pointer"
-                              >
-                                CLEAR
-                              </button>
-                            )}
-                          </div>
+                          <span className="block text-[10.5px] font-bold text-[#334155]">
+                            PICK BOTTOM PRODUCTS (UP TO 8 — NAME / SKU / CATEGORY)
+                          </span>
                           <input
                             type="text"
                             value={lpRelatedSearch}
                             onChange={(e) => setLpRelatedSearch(e.target.value)}
-                            placeholder="Search products to pick..."
+                            placeholder="Search product name, SKU or category..."
                             className="w-full h-7 px-2 border border-[#94A3B8] bg-white text-[11px]"
                           />
-                          <div className="max-h-36 overflow-y-auto divide-y divide-[#E2E8F0] border border-[#CBD5E1] bg-white">
+                          <div className="max-h-40 overflow-y-auto divide-y divide-[#E2E8F0] border border-[#CBD5E1] bg-white">
                             {filteredLpRelatedProducts.length === 0 ? (
                               <div className="p-2 text-[10.5px] text-center text-[#64748B]">
                                 No matching products.
@@ -4782,6 +4951,10 @@ export function VendorDashboardModal({
                               filteredLpRelatedProducts.map((rp) => {
                                 const checked = lpDraft.relatedProductIds.includes(rp.id);
                                 const disabled = !checked && lpDraft.relatedProductIds.length >= 8;
+                                const sizesText =
+                                  rp.variants && rp.variants.length > 0
+                                    ? rp.variants.join(', ')
+                                    : '';
                                 return (
                                   <label
                                     key={rp.id}
@@ -4807,7 +4980,13 @@ export function VendorDashboardModal({
                                         className="w-full h-full object-contain"
                                       />
                                     </div>
-                                    <span className="truncate flex-1">{rp.name}</span>
+                                    <div className="min-w-0 flex-1 leading-tight">
+                                      <div className="truncate">{rp.name}</div>
+                                      <div className="text-[9.5px] font-mono text-[#64748B] truncate">
+                                        {rp.sku}
+                                        {sizesText ? ` · সাইজ: ${sizesText}` : ' · সাইজ নেই'}
+                                      </div>
+                                    </div>
                                     <span className="text-[10px] font-bold text-[#EA580C] tabular-nums shrink-0">
                                       {formatBDT(rp.price)}
                                     </span>
