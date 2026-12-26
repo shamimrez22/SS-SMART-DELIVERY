@@ -25,9 +25,14 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          // Guarantee Cloudflare Workers/Pages never fails with [code: 100324] from a stale or cached _redirects file
+          fs.rmSync(path.join(distDir, '_redirects'), {force: true});
         },
       },
     ],
+    build: {
+      emptyOutDir: true,
+    },
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {
