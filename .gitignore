@@ -1,6 +1,7 @@
 node_modules/
 build/
 dist/
+wp-build/
 coverage/
 .DS_Store
 *.log
