@@ -977,9 +977,10 @@ export function VendorDashboardModal({
     if (!file) return;
     try {
       const optimized = await optimizeImageFile(file, {
-        maxWidth: 720,
-        maxHeight: 720,
-        quality: 0.74,
+        maxWidth: 640,
+        maxHeight: 640,
+        quality: 0.72,
+        maxDataUrlLength: 85_000,
         fitSquare: true,
       });
       setExtraColors((prev) =>
@@ -1000,9 +1001,10 @@ export function VendorDashboardModal({
       const file = files[i];
       try {
         const optimized = await optimizeImageFile(file, {
-          maxWidth: 720,
-          maxHeight: 720,
-          quality: 0.74,
+          maxWidth: 640,
+          maxHeight: 640,
+          quality: 0.72,
+          maxDataUrlLength: 85_000,
           fitSquare: true,
         });
         if (!mainFilled) {
@@ -1031,9 +1033,10 @@ export function VendorDashboardModal({
     if (!file) return;
     try {
       const optimized = await optimizeImageFile(file, {
-        maxWidth: 720,
-        maxHeight: 720,
-        quality: 0.74,
+        maxWidth: 640,
+        maxHeight: 640,
+        quality: 0.72,
+        maxDataUrlLength: 85_000,
         fitSquare: true,
       });
       setProdDraft((prev) => ({ ...prev, image: optimized }));

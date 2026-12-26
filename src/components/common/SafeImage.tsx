@@ -40,12 +40,14 @@ export function SafeImage({
     );
   }
 
+  const isDataUrl = /^data:image\//i.test((src || '').trim());
+
   return (
     <img
       src={src}
       alt={alt}
-      loading={eager ? 'eager' : 'lazy'}
-      decoding="async"
+      loading={eager || isDataUrl ? 'eager' : 'lazy'}
+      decoding={eager || isDataUrl ? 'sync' : 'async'}
       fetchPriority={eager ? 'high' : 'auto'}
       referrerPolicy="no-referrer"
       onLoad={onLoad}

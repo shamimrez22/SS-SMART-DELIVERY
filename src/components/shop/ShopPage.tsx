@@ -285,11 +285,12 @@ export function ShopPage({
       ) : (
         <>
           <div className={`grid ${GRID_COL_CLASSES[gridCols] || GRID_COL_CLASSES[6]} gap-2.5 sm:gap-3`}>
-            {visibleProducts.map((product) => (
+            {visibleProducts.map((product, idx) => (
               <PremiumCard
                 key={product.id}
                 product={product}
                 isWishlisted={wishlistSet.has(product.id)}
+                eager={idx < 12}
                 onQuickView={onQuickView}
                 onAddToCart={onAddToCart}
                 onOrderNow={onOrderNow}

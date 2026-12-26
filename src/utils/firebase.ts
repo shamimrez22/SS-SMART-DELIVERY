@@ -24,8 +24,11 @@ import {
   getDocs,
   getDocsFromServer,
   getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   query,
   serverTimestamp,
   setDoc,
@@ -54,8 +57,24 @@ import type {
 export const ADMIN_FIREBASE_EMAIL = 'shamimrez22@gmail.com';
 
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-// Pass explicit firestoreDatabaseId so the app talks to the provisioned Enterprise database
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// Pass explicit firestoreDatabaseId with persistent multi-tab IndexedDB cache so repeat visits
+// render products and images immediately from local disk without waiting on the network.
+function createDb() {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+export const db = createDb();
 export const auth = getAuth(app);
 
 export enum OperationType {
@@ -1136,6 +1155,19 @@ export async function loadProductsFromFirestore(): Promise<Product[]> {
     const q = query(collection(db, path), where('id', '!=', ''), limit(250));
     const snap = await getDocsFromServer(q).catch(() => getDocs(q));
     return snap.docs.map((d) => mapDocToProduct(d.data() as Record<string, unknown>));
+  } catch {
+    return [];
+  }
+}
+
+export async function loadFirstProductsBatchFromFirestore(batchSize = 18): Promise<Product[]> {
+  const path = 'products';
+  try {
+    const q = query(collection(db, path), where('id', '!=', ''), limit(batchSize));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapDocToProduct(d.data() as Record<string, unknown>))
+      .filter((product) => Boolean(product.id));
   } catch {
     return [];
   }

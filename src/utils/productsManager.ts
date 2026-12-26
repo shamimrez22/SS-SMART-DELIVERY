@@ -1,6 +1,7 @@
 import type { Product, ProductReview } from '../types';
 import {
   deleteProductFromFirestore,
+  loadFirstProductsBatchFromFirestore,
   saveProductToFirestore,
   saveStoreMetaToFirestore,
   subscribeLiveProductsFromFirestore,
@@ -11,12 +12,14 @@ import { subscribeRealtimeEvent } from './realtimeSync';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
 
 export const PRODUCTS_STORAGE_KEY = 'bt-products-v2';
+const PRODUCTS_FAST_CACHE_KEY = 'bt-products-top-v1';
 export const PRODUCTS_UPDATED_EVENT = 'bt-products-updated';
 export const PRODUCTS_READY_EVENT = 'bt-products-ready';
 
 let memoryCache: Product[] | null = null;
 let hydratedFromIdb = false;
 let hydratedFromServer = false;
+let hydratedFirstBatch = false;
 let realtimeAttached = false;
 let cloudProductsAuthoritative = false;
 let cloudProductsSyncedFlag = false;
@@ -31,7 +34,7 @@ export function preloadImageUrls(urls: (string | undefined | null)[], limitCount
     const raw = (urls[i] || '').trim();
     if (!raw || preloadedUrls.has(raw)) continue;
     if (/^(javascript|vbscript):/i.test(raw)) continue;
-    if (/^data:image\/svg/i.test(raw)) continue;
+    if (/^data:image\//i.test(raw)) continue;
     preloadedUrls.add(raw);
     targets.push(raw);
   }
@@ -80,19 +83,52 @@ export function applyAuthoritativeProducts(next: Product[]): void {
   persistAndEmit(sorted);
 }
 
+function writeFastTopCache(next: Product[]): void {
+  try {
+    const fastSlice: Product[] = [];
+    let runningBytes = 2;
+    const budgetBytes = 1_800_000;
+    const maxItems = Math.min(next.length, 18);
+    for (let i = 0; i < maxItems; i += 1) {
+      const p = next[i];
+      const entry = JSON.stringify(p);
+      if (fastSlice.length > 0 && runningBytes + entry.length + 1 > budgetBytes) break;
+      if (entry.length > budgetBytes) continue;
+      fastSlice.push(p);
+      runningBytes += entry.length + 1;
+    }
+    if (fastSlice.length > 0) {
+      safeLocalSet(PRODUCTS_FAST_CACHE_KEY, JSON.stringify(fastSlice));
+    } else {
+      localStorage.removeItem(PRODUCTS_FAST_CACHE_KEY);
+    }
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
 function persistAndEmit(next: Product[]): void {
   memoryCache = next;
-  void preloadImageUrls(next.slice(0, 8).map((p) => p.image), 8);
+  void preloadImageUrls(next.slice(0, 18).map((p) => p.image), 18);
   void idbSet(PRODUCTS_STORAGE_KEY, next);
-  if (next.length <= 120) {
-    try {
-      const serialized = JSON.stringify(next);
-      if (serialized.length < 1_500_000) {
+  try {
+    if (next.length === 0) {
+      safeLocalSet(PRODUCTS_STORAGE_KEY, '[]');
+      localStorage.removeItem(PRODUCTS_FAST_CACHE_KEY);
+    } else {
+      const serialized = next.length <= 120 ? JSON.stringify(next) : '';
+      if (serialized && serialized.length < 1_500_000) {
         safeLocalSet(PRODUCTS_STORAGE_KEY, serialized);
+        localStorage.removeItem(PRODUCTS_FAST_CACHE_KEY);
+      } else {
+        // Catalog exceeds localStorage full limit: drop stale full cache and store the newest
+        // product cards + images in the fast top cache so frame 0 always shows current photos.
+        localStorage.removeItem(PRODUCTS_STORAGE_KEY);
+        writeFastTopCache(next);
       }
-    } catch {
-      // Rely on IndexedDB + cloud sync
     }
+  } catch {
+    // Rely on IndexedDB + cloud sync
   }
   window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: next }));
 }
@@ -101,12 +137,18 @@ function readInitialSync(): Product[] {
   if (memoryCache) return memoryCache;
   try {
     const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
-    if (!raw) {
-      memoryCache = [];
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      memoryCache = Array.isArray(parsed) ? (parsed as Product[]) : [];
       return memoryCache;
     }
-    const parsed = JSON.parse(raw);
-    memoryCache = Array.isArray(parsed) ? (parsed as Product[]) : [];
+    const fastRaw = localStorage.getItem(PRODUCTS_FAST_CACHE_KEY);
+    if (fastRaw) {
+      const parsedFast = JSON.parse(fastRaw);
+      memoryCache = Array.isArray(parsedFast) ? (parsedFast as Product[]) : [];
+      return memoryCache;
+    }
+    memoryCache = [];
     return memoryCache;
   } catch {
     memoryCache = [];
@@ -118,9 +160,16 @@ export function hasPersistedProductCache(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return true;
+    }
+    const fastRaw = localStorage.getItem(PRODUCTS_FAST_CACHE_KEY);
+    if (fastRaw) {
+      const parsedFast = JSON.parse(fastRaw);
+      if (Array.isArray(parsedFast) && parsedFast.length > 0) return true;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -148,8 +197,24 @@ export function hydrateProductsFromDB(): void {
         !cloudProductsAuthoritative
       ) {
         memoryCache = stored;
-        void preloadImageUrls(stored.slice(0, 8).map((p) => p.image), 8);
+        void preloadImageUrls(stored.slice(0, 18).map((p) => p.image), 18);
         window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: stored }));
+      }
+    });
+  }
+
+  if (!hydratedFirstBatch && typeof window !== 'undefined') {
+    hydratedFirstBatch = true;
+    void loadFirstProductsBatchFromFirestore(18).then((batch) => {
+      if (cloudProductsAuthoritative || batch.length === 0) return;
+      const sortedBatch = [...batch].sort(
+        (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+      );
+      if (!memoryCache || memoryCache.length < sortedBatch.length) {
+        memoryCache = sortedBatch;
+        void preloadImageUrls(sortedBatch.map((p) => p.image), 18);
+        markProductsResolved();
+        window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: sortedBatch }));
       }
     });
   }
