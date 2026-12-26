@@ -836,6 +836,7 @@ export function VendorDashboardModal({
     name: '',
     nameEn: '',
     category: categories[0]?.slug || 'JAMDANI & SAREES',
+    subcategory: '',
     unit: '1 PCS',
     sellingPrice: '',
     beforeDiscountPrice: '',
@@ -851,6 +852,21 @@ export function VendorDashboardModal({
     image: '',
     directToLanding: false,
   });
+
+  useEffect(() => {
+    if (categories.length === 0) return;
+    setProdDraft((prev) => {
+      const exists = categories.some(
+        (c) => c.slug === prev.category || c.name === prev.category
+      );
+      if (exists) return prev;
+      return {
+        ...prev,
+        category: categories[0].slug,
+        subcategory: '',
+      };
+    });
+  }, [categories]);
   const [aiDescLoading, setAiDescLoading] = useState(false);
   const [aiDescError, setAiDescError] = useState('');
   const [enableCustomDelivery, setEnableCustomDelivery] = useState(false);
@@ -879,6 +895,7 @@ export function VendorDashboardModal({
       name: '',
       nameEn: '',
       category: categories[0]?.slug || 'JAMDANI & SAREES',
+      subcategory: '',
       unit: '1 PCS',
       sellingPrice: '',
       beforeDiscountPrice: '',
@@ -915,6 +932,7 @@ export function VendorDashboardModal({
       name: p.name,
       nameEn: p.nameEn,
       category: p.category,
+      subcategory: p.subcategory || '',
       unit: p.unit || '1 PCS',
       sellingPrice: String(finalSell),
       beforeDiscountPrice: hasDiscount ? String(p.price) : '',
@@ -1097,6 +1115,7 @@ export function VendorDashboardModal({
           name: prodDraft.name.trim(),
           nameEn: prodDraft.nameEn.trim() || prodDraft.name.trim(),
           category: prodDraft.category,
+          subcategory: prodDraft.subcategory.trim() || undefined,
           unit: prodDraft.unit.trim() || undefined,
           price: computedPrice,
           discountPercent: computedDiscount,
@@ -1150,6 +1169,7 @@ export function VendorDashboardModal({
         name: displayName,
         nameEn: displayNameEn,
         category: prodDraft.category,
+        subcategory: prodDraft.subcategory.trim() || undefined,
         unit: prodDraft.unit.trim() || undefined,
         price: computedPrice,
         discountPercent: computedDiscount,
@@ -1232,7 +1252,7 @@ export function VendorDashboardModal({
     try {
       const optimized = await optimizeImageFile(file, {
         maxWidth: 480,
-        maxHeight: 300,
+        maxHeight: 480,
         quality: 0.78,
       });
       setNewCategoryImage(optimized);
@@ -1252,7 +1272,7 @@ export function VendorDashboardModal({
     try {
       const optimized = await optimizeImageFile(file, {
         maxWidth: 480,
-        maxHeight: 300,
+        maxHeight: 480,
         quality: 0.78,
       });
       const next = categoriesDraft.map((c) =>
@@ -2063,8 +2083,8 @@ export function VendorDashboardModal({
                       </div>
                     )}
 
-                    {/* Row 1: Product Name + Category */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Row 1: Product Name + Category + Subcategory */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div>
                         <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
                           PRODUCT NAME (পণ্যের নাম) *
@@ -2084,7 +2104,20 @@ export function VendorDashboardModal({
                         </label>
                         <select
                           value={prodDraft.category}
-                          onChange={(e) => setProdDraft((p) => ({ ...p, category: e.target.value }))}
+                          onChange={(e) => {
+                            const nextSlug = e.target.value;
+                            const nextCat = categories.find(
+                              (c) => c.slug === nextSlug || c.name === nextSlug
+                            );
+                            const nextSubs = Array.isArray(nextCat?.subcategories)
+                              ? nextCat.subcategories
+                              : [];
+                            setProdDraft((p) => ({
+                              ...p,
+                              category: nextSlug,
+                              subcategory: nextSubs.includes(p.subcategory) ? p.subcategory : '',
+                            }));
+                          }}
                           className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
                         >
                           {categories.map((c) => (
@@ -2093,6 +2126,45 @@ export function VendorDashboardModal({
                             </option>
                           ))}
                         </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
+                          SUBCATEGORY (সাব-ক্যাটাগরি)
+                        </label>
+                        {(() => {
+                          const selectedCat =
+                            categories.find(
+                              (c) =>
+                                c.slug === prodDraft.category ||
+                                c.name === prodDraft.category
+                            ) || categories[0];
+                          const availableSubs = Array.isArray(selectedCat?.subcategories)
+                            ? selectedCat.subcategories
+                            : [];
+                          return (
+                            <select
+                              value={prodDraft.subcategory}
+                              onChange={(e) =>
+                                setProdDraft((p) => ({ ...p, subcategory: e.target.value }))
+                              }
+                              disabled={availableSubs.length === 0}
+                              className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] focus:bg-white focus:border-[#007562] focus:outline-none disabled:opacity-60"
+                            >
+                              {availableSubs.length === 0 ? (
+                                <option value="">সাব-ক্যাটাগরি নেই</option>
+                              ) : (
+                                <>
+                                  <option value="">— সাব-ক্যাটাগরি সিলেক্ট করুন —</option>
+                                  {availableSubs.map((sub) => (
+                                    <option key={sub} value={sub}>
+                                      {sub}
+                                    </option>
+                                  ))}
+                                </>
+                              )}
+                            </select>
+                          );
+                        })()}
                       </div>
                     </div>
 
@@ -3186,12 +3258,12 @@ export function VendorDashboardModal({
 
                             {/* Category photo control row */}
                             <div className="flex items-center gap-2 pl-9">
-                              <div className="w-20 h-12 rounded-xs overflow-hidden border border-[#CBD5E1] bg-white flex items-center justify-center shrink-0">
+                              <div className="w-20 h-14 p-0.5 rounded-xs overflow-hidden border border-[#CBD5E1] bg-white flex items-center justify-center shrink-0">
                                 {cat.image ? (
                                   <img
                                     src={cat.image}
                                     alt={cat.name}
-                                    className="w-full h-full object-cover"
+                                    className="w-full h-full object-contain"
                                   />
                                 ) : (
                                   <ImageIcon className="w-5 h-5 text-slate-300" />

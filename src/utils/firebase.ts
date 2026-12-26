@@ -414,6 +414,9 @@ export async function saveProductToFirestore(product: Product): Promise<boolean>
   if (product.postId && product.postId.trim()) {
     payload.postId = clampString(product.postId, 80);
   }
+  if (product.subcategory && product.subcategory.trim()) {
+    payload.subcategory = clampString(product.subcategory, 100);
+  }
   if (product.nameEn) payload.nameEn = clampString(product.nameEn, 240);
   if (typeof product.discountPercent === 'number') {
     payload.discountPercent = Math.max(0, Math.min(99, product.discountPercent));
@@ -1075,6 +1078,10 @@ function mapDocToProduct(data: Record<string, unknown>): Product {
     name: String(data.name || ''),
     nameEn: String(data.nameEn || data.name || ''),
     category: String(data.category || ''),
+    subcategory:
+      typeof data.subcategory === 'string' && data.subcategory.trim()
+        ? data.subcategory.trim()
+        : undefined,
     price: Number(data.price) || 0,
     discountPercent: typeof data.discountPercent === 'number' ? data.discountPercent : undefined,
     dhakaDeliveryCharge:

@@ -34,6 +34,10 @@
           "minLength": 1,
           "maxLength": 100
         },
+        "subcategory": {
+          "type": "string",
+          "maxLength": 100
+        },
         "price": {
           "type": "number"
         },

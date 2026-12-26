@@ -83,14 +83,84 @@ export function Navbar({
   }, []);
 
   // Precompute fast category counts once per products update (O(N), zero lag on big catalogs)
-  const categoryCountMap = useMemo(() => {
-    const map = new Map<string, number>();
+  const { categoryCountMap, productsByCategoryKey } = useMemo(() => {
+    const counts = new Map<string, number>();
+    const grouped = new Map<string, Product[]>();
     for (let i = 0; i < products.length; i += 1) {
-      const slug = products[i].category;
-      map.set(slug, (map.get(slug) || 0) + 1);
+      const p = products[i];
+      const rawKey = (p.category || '').trim().toLowerCase();
+      if (!rawKey) continue;
+      counts.set(rawKey, (counts.get(rawKey) || 0) + 1);
+      const bucket = grouped.get(rawKey);
+      if (bucket) {
+        bucket.push(p);
+      } else {
+        grouped.set(rawKey, [p]);
+      }
     }
-    return map;
+    return { categoryCountMap: counts, productsByCategoryKey: grouped };
   }, [products]);
+
+  const getCategoryProducts = (catSlug: string, catName: string): Product[] => {
+    const sKey = (catSlug || '').trim().toLowerCase();
+    const nKey = (catName || '').trim().toLowerCase();
+    const bySlug = sKey ? productsByCategoryKey.get(sKey) || [] : [];
+    const byName = nKey && nKey !== sKey ? productsByCategoryKey.get(nKey) || [] : [];
+    return byName.length > 0 ? [...bySlug, ...byName] : bySlug;
+  };
+
+  const getCategoryCount = (catSlug: string, catName: string): number => {
+    const sKey = (catSlug || '').trim().toLowerCase();
+    const nKey = (catName || '').trim().toLowerCase();
+    return (
+      (sKey ? categoryCountMap.get(sKey) || 0 : 0) +
+      (nKey && nKey !== sKey ? categoryCountMap.get(nKey) || 0 : 0)
+    );
+  };
+
+  const expandedSubCounts = useMemo(() => {
+    const result = new Map<string, Map<string, number>>();
+    if (expandedCatIds.length === 0) return result;
+    for (let c = 0; c < categories.length; c += 1) {
+      const cat = categories[c];
+      if (!expandedCatIds.includes(cat.id)) continue;
+      const subs = cat.subcategories || [];
+      if (subs.length === 0) continue;
+      const catProducts = getCategoryProducts(cat.slug, cat.name);
+      const subMap = new Map<string, number>();
+      if (catProducts.length === 0) {
+        for (let s = 0; s < subs.length; s += 1) {
+          subMap.set(subs[s], 0);
+        }
+      } else {
+        for (let s = 0; s < subs.length; s += 1) {
+          const sub = subs[s];
+          const q = sub.trim().toLowerCase();
+          if (!q) {
+            subMap.set(sub, 0);
+            continue;
+          }
+          let count = 0;
+          for (let i = 0; i < catProducts.length; i += 1) {
+            const p = catProducts[i];
+            const hit =
+              (p.subcategory || '').trim().toLowerCase() === q ||
+              (p.subcategory || '').toLowerCase().includes(q) ||
+              p.name.toLowerCase().includes(q) ||
+              p.nameEn.toLowerCase().includes(q) ||
+              p.sku.toLowerCase().includes(q) ||
+              p.category.toLowerCase().includes(q) ||
+              p.description.toLowerCase().includes(q) ||
+              (p.tags || []).some((t) => t.toLowerCase().includes(q));
+            if (hit) count += 1;
+          }
+          subMap.set(sub, count);
+        }
+      }
+      result.set(cat.id, subMap);
+    }
+    return result;
+  }, [categories, expandedCatIds, productsByCategoryKey]);
 
   const toggleExpandCategory = (catId: string) => {
     setExpandedCatIds((prev) =>
@@ -374,7 +444,8 @@ export function Navbar({
               {categories.map((cat) => {
                 const subs = cat.subcategories || [];
                 const isExpanded = expandedCatIds.includes(cat.id);
-                const prodCount = categoryCountMap.get(cat.slug) || 0;
+                const prodCount = getCategoryCount(cat.slug, cat.name);
+                const subCountsForCat = expandedSubCounts.get(cat.id);
 
                 return (
                   <div key={cat.id} className="bg-white">
@@ -419,24 +490,32 @@ export function Navbar({
 
                     {isExpanded && subs.length > 0 && (
                       <div className="bg-[#F8FAFC] border-t border-gray-100 px-4 py-2 space-y-1">
-                        {subs.map((sub) => (
-                          <button
-                            key={sub}
-                            type="button"
-                            onClick={() => {
-                              if (onSelectSubcategory) {
-                                onSelectSubcategory(cat.slug, sub);
-                              } else {
-                                onNavigate('shop', cat.slug);
-                              }
-                              setCatMenuOpen(false);
-                            }}
-                            className="w-full py-2 px-3 rounded-xs text-left text-xs font-semibold text-gray-700 hover:bg-white hover:text-[#F26522] flex items-center gap-2 transition-colors cursor-pointer"
-                          >
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#F26522] shrink-0" />
-                            <span className="truncate">{sub}</span>
-                          </button>
-                        ))}
+                        {subs.map((sub) => {
+                          const subCount = subCountsForCat?.get(sub) ?? 0;
+                          return (
+                            <button
+                              key={sub}
+                              type="button"
+                              onClick={() => {
+                                if (onSelectSubcategory) {
+                                  onSelectSubcategory(cat.slug, sub);
+                                } else {
+                                  onNavigate('shop', cat.slug);
+                                }
+                                setCatMenuOpen(false);
+                              }}
+                              className="w-full py-2 px-3 rounded-xs text-left text-xs font-semibold text-gray-700 hover:bg-white hover:text-[#F26522] flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#F26522] shrink-0" />
+                                <span className="truncate">{sub}</span>
+                              </span>
+                              <span className="text-[11px] font-bold text-gray-400 tabular-nums shrink-0">
+                                ({subCount})
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

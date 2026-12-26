@@ -78,6 +78,7 @@ export function ShopPage({
 
       if (q) {
         const hit =
+          (p.subcategory || '').toLowerCase().includes(q) ||
           p.name.toLowerCase().includes(q) ||
           p.nameEn.toLowerCase().includes(q) ||
           p.sku.toLowerCase().includes(q) ||

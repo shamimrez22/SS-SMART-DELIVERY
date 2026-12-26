@@ -16,26 +16,17 @@ export function CategoryStrip({
   activeCategoryKey,
   onSelectCategory,
 }: CategoryStripProps) {
-  const { visibleCategories, fallbackImagesByCategory } = useMemo(() => {
-    const counts = new Map<string, number>();
+  const fallbackImagesByCategory = useMemo(() => {
     const map = new Map<string, string>();
     for (const p of products) {
       const key = (p.category || '').trim().toLowerCase();
-      if (!key) continue;
-      counts.set(key, (counts.get(key) || 0) + 1);
-      if (p.image && !map.has(key)) {
-        map.set(key, p.image);
-      }
+      if (!key || map.has(key) || !p.image) continue;
+      map.set(key, p.image);
     }
-    const filtered = categories.filter((cat) => {
-      const slugKey = (cat.slug || '').trim().toLowerCase();
-      const nameKey = (cat.name || '').trim().toLowerCase();
-      const count = (slugKey ? counts.get(slugKey) || 0 : 0) +
-        (nameKey && nameKey !== slugKey ? counts.get(nameKey) || 0 : 0);
-      return count > 0;
-    });
-    return { visibleCategories: filtered, fallbackImagesByCategory: map };
-  }, [categories, products]);
+    return map;
+  }, [products]);
+
+  const visibleCategories = categories;
 
   if (visibleCategories.length === 0) return null;
 
@@ -70,12 +61,12 @@ export function CategoryStrip({
                   : 'border-[#E5E7EB] hover:border-[#F26522]'
               }`}
             >
-              <div className="w-full h-[54px] sm:h-[60px] lg:h-[64px] overflow-hidden bg-[#F8FAFC] flex items-center justify-center">
+              <div className="w-full h-[62px] sm:h-[68px] lg:h-[72px] overflow-hidden bg-white p-0.5 flex items-center justify-center">
                 {imageSrc ? (
                   <SafeImage
                     src={imageSrc}
                     alt={cat.name}
-                    className="w-full h-full object-cover md:group-hover:scale-105 md:transition-transform md:duration-300"
+                    className="w-full h-full object-contain md:group-hover:scale-105 md:transition-transform md:duration-300"
                   />
                 ) : (
                   <LayoutGrid className="w-5 h-5 text-gray-300" />
