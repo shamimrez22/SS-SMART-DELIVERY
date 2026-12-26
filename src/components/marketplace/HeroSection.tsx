@@ -6,10 +6,11 @@ import { SafeImage } from '../common/SafeImage';
 
 interface HeroSectionProps {
   slides: HeroSlide[];
+  isLoading?: boolean;
   onExplore: (category?: string) => void;
 }
 
-export function HeroSection({ slides, onExplore }: HeroSectionProps) {
+export function HeroSection({ slides, isLoading = false, onExplore }: HeroSectionProps) {
   const [current, setCurrent] = useState(0);
   const [prev, setPrev] = useState<number | null>(null);
   const [animToggle, setAnimToggle] = useState(false);
@@ -55,7 +56,14 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
     }
   }, [safeSlides.length, current]);
 
-  if (safeSlides.length === 0) return null;
+  if (safeSlides.length === 0) {
+    if (!isLoading) return null;
+    return (
+      <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-1.5 sm:pt-2 pb-1 sm:pb-1.5">
+        <div className="w-full rounded-sm border border-slate-200/80 bg-slate-200/60 h-[120px] sm:h-[240px] md:h-[300px] lg:h-[375px] xl:h-[405px]" />
+      </section>
+    );
+  }
 
   const goPrev = () => {
     transitionToSlide(current - 1);

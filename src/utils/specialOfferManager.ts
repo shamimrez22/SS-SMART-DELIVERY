@@ -16,8 +16,36 @@ let realtimeAttached = false;
 let hydratedFromServer = false;
 let cloudOffersAuthoritative = false;
 let cloudOffersSyncedFlag = false;
+let liveOffersResolved = false;
 let lastCloudSlides: HeroSlide[] | null = null;
 let memoryOffers: SpecialOfferSettings | null = null;
+
+export const OFFERS_READY_EVENT = 'bt-offers-ready';
+
+function markOffersResolved(): void {
+  if (liveOffersResolved) return;
+  liveOffersResolved = true;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OFFERS_READY_EVENT));
+  }
+}
+
+export function hasLiveOffersResolved(): boolean {
+  if (liveOffersResolved) return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = localStorage.getItem(OFFERS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SpecialOfferSettings>;
+      if (Array.isArray(parsed.heroSlides) && parsed.heroSlides.length > 0) {
+        return true;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
 
 const EMPTY_INITIAL_OFFERS: SpecialOfferSettings = {
   popupEnabled: false,
@@ -121,6 +149,7 @@ function hydrateOffers(): void {
     lastCloudSlides = remoteSlides;
     if (remoteSlides.length > 0 || cloudOffersSyncedFlag || serverConfirmed) {
       cloudOffersAuthoritative = true;
+      markOffersResolved();
       persistAndEmit({ ...getSpecialOffers(), heroSlides: remoteSlides });
     }
   });

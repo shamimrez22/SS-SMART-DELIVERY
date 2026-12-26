@@ -87,7 +87,12 @@ import {
   trackFbViewContent,
 } from './utils/facebookPixel';
 import { getSiteSettings, subscribeSiteSettings } from './utils/siteSettings';
-import { getSpecialOffers, subscribeSpecialOffers } from './utils/specialOfferManager';
+import {
+  getSpecialOffers,
+  hasLiveOffersResolved,
+  OFFERS_READY_EVENT,
+  subscribeSpecialOffers,
+} from './utils/specialOfferManager';
 import {
   MAIN_WEBSITE_TRACKING_HEADLINE,
   MAIN_WEBSITE_TRACKING_SLUG,
@@ -109,6 +114,7 @@ export default function App() {
   const [landingPages, setLandingPages] = useState<LandingPageConfig[]>(() => getLandingPages());
   const [orders, setOrders] = useState<Order[]>(() => getOrders());
   const [offers, setOffers] = useState<SpecialOfferSettings>(() => getSpecialOffers());
+  const [offersResolved, setOffersResolved] = useState<boolean>(() => hasLiveOffersResolved());
 
   const [activePage, setActivePage] = useState<ActivePage>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -338,6 +344,8 @@ export default function App() {
   const [feedbackToast, setFeedbackToast] = useState('');
 
   useEffect(() => {
+    const handleOffersReady = () => setOffersResolved(true);
+    window.addEventListener(OFFERS_READY_EVENT, handleOffersReady);
     const unsubs = [
       subscribeSiteSettings(setSettings),
       subscribeProducts(setProducts),
@@ -347,7 +355,10 @@ export default function App() {
       subscribeOrders(setOrders),
       subscribeSpecialOffers(setOffers),
     ];
-    return () => unsubs.forEach((fn) => fn());
+    return () => {
+      window.removeEventListener(OFFERS_READY_EVENT, handleOffersReady);
+      unsubs.forEach((fn) => fn());
+    };
   }, []);
 
   // Preload only the first visible hero slides & top row product photos to keep mobile fast
@@ -714,6 +725,11 @@ export default function App() {
           buildHistoryUrl(targetState.page, targetState.lpSlug, targetState.productSku)
         );
       } else {
+        setAutoLandingProductId(null);
+        setShopCategory('all');
+        setHeaderSearch('');
+        setSubmittedSearch('');
+        setActivePage('home');
         window.history.replaceState(homeState, '', buildHistoryUrl('home', null, null));
       }
     } catch {
@@ -1349,6 +1365,7 @@ export default function App() {
           <>
             <HeroSection
               slides={offers.heroSlides}
+              isLoading={!offersResolved}
               onExplore={(cat) => navigate('shop', cat || 'all')}
             />
 
@@ -1501,7 +1518,7 @@ export default function App() {
           <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-4 pb-1 no-print">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
               {[
-                { icon: Truck, title: 'NATIONWIDE DELIVERY', sub: 'MIN 6 DAYS (MAY ARRIVE EARLIER)' },
+                { icon: Truck, title: 'NATIONWIDE DELIVERY', sub: 'MAX 7 DAYS (MAY ARRIVE EARLIER)' },
                 { icon: ShieldCheck, title: 'CASH ON DELIVERY', sub: 'PAY AFTER INSPECTION' },
                 { icon: RotateCcw, title: '7-DAY EASY RETURN', sub: 'HASSLE-FREE EXCHANGE' },
                 { icon: Headphones, title: '24/7 SUPPORT', sub: 'CALL & WHATSAPP HELP' },
