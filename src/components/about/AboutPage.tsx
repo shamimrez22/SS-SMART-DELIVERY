@@ -13,7 +13,7 @@ import {
 import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
 import type { SiteSettings } from '../../types';
 import { sanitizePhoneForLink, sanitizePhoneForWhatsApp } from '../../utils/formatters';
-import { DEFAULT_WHATSAPP_WELCOME_MESSAGE, WhatsAppIcon } from '../common/WhatsAppButton';
+import { buildWhatsAppWelcomeMessage, WhatsAppIcon } from '../common/WhatsAppButton';
 
 interface AboutPageProps {
   settings: SiteSettings;
@@ -103,7 +103,7 @@ export function AboutPage({ settings, onExploreShop }: AboutPageProps) {
               {safeWhatsApp && (
                 <a
                   href={`https://wa.me/${safeWhatsApp}?text=${encodeURIComponent(
-                    DEFAULT_WHATSAPP_WELCOME_MESSAGE
+                    buildWhatsAppWelcomeMessage(settings.siteName)
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"

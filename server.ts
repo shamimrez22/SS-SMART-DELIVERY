@@ -1897,13 +1897,17 @@ async function createServer(): Promise<void> {
           ? `${origin}/api/og-image/lp/${encodeURIComponent(lpSlug)}${imgSuffix}`
           : '';
       const price = Number(lp.offerPrice || linked?.price || 0);
+      const dynamicBrand =
+        typeof storeDB.settings?.siteName === 'string' && storeDB.settings.siteName.trim()
+          ? storeDB.settings.siteName.trim()
+          : 'SS SMART DELIVERY';
       return {
-        title: `${String(lp.headline || linked?.name || 'Product')}${price > 0 ? ` — ৳${price}` : ''}`,
+        title: `${String(lp.headline || linked?.name || 'Product')}${price > 0 ? ` — ৳${price}` : ''} | ${dynamicBrand}`,
         description:
           String(lp.subheadline || linked?.description || linked?.descriptionEn || '').slice(
             0,
             220
-          ) || 'SS SMART DELIVERY — Cash on Delivery across Bangladesh.',
+          ) || `${dynamicBrand} — Cash on Delivery across Bangladesh.`,
         image,
         imageMime: rawImg ? detectImageMime(rawImg) : 'image/jpeg',
         url: origin ? `${origin}/?lp=${encodeURIComponent(lpSlug)}${urlImgSuffix}` : '',
@@ -1927,8 +1931,12 @@ async function createServer(): Promise<void> {
           : '';
       const descBase = String(product.description || product.descriptionEn || '').trim();
       const viewLanding = req.query.view === 'landing' ? '&view=landing' : '';
+      const dynamicBrand =
+        typeof storeDB.settings?.siteName === 'string' && storeDB.settings.siteName.trim()
+          ? storeDB.settings.siteName.trim()
+          : 'SS SMART DELIVERY';
       return {
-        title: `${name}${finalPrice > 0 ? ` — ৳${finalPrice}` : ''} | SS SMART DELIVERY`,
+        title: `${name}${finalPrice > 0 ? ` — ৳${finalPrice}` : ''} | ${dynamicBrand}`,
         description: (descBase || `SKU: ${sku} — অর্ডার করতে ক্লিক করুন। Cash on Delivery across Bangladesh.`).slice(
           0,
           220

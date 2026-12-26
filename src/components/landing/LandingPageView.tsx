@@ -417,7 +417,13 @@ export function LandingPageView({
             className="cursor-pointer focus:outline-none text-left"
             aria-label={settings.siteName}
           >
-            <BrandLogo name={settings.siteName} variant="dark" size="md" />
+            <BrandLogo
+              name={settings.siteName}
+              logoUrl={settings.logoUrl}
+              tagline={settings.tagline}
+              variant="dark"
+              size="md"
+            />
           </button>
 
           {!standalone ? (

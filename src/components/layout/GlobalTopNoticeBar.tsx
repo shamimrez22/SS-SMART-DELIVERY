@@ -1,7 +1,7 @@
 import { CheckCircle2, MessageCircle, X } from 'lucide-react';
 import type { SiteSettings } from '../../types';
 import { sanitizePhoneForLink, sanitizePhoneForWhatsApp, toBnNum } from '../../utils/formatters';
-import { DEFAULT_WHATSAPP_WELCOME_MESSAGE } from '../common/WhatsAppButton';
+import { buildWhatsAppWelcomeMessage } from '../common/WhatsAppButton';
 
 interface GlobalTopNoticeBarProps {
   settings: SiteSettings;
@@ -47,7 +47,7 @@ export function GlobalTopNoticeBar({
           {whatsappHref && (
             <a
               href={`https://wa.me/${whatsappHref}?text=${encodeURIComponent(
-                DEFAULT_WHATSAPP_WELCOME_MESSAGE
+                buildWhatsAppWelcomeMessage(settings.siteName)
               )}`}
               target="_blank"
               rel="noopener noreferrer"

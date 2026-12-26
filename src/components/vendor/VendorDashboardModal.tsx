@@ -109,6 +109,7 @@ import {
   getSpecialOffers,
   saveSpecialOffersAsync,
 } from '../../utils/specialOfferManager';
+import { downloadWebsiteSkillFile } from '../../utils/skillFileGenerator';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { AnnouncementNoticeBar } from '../common/AnnouncementNoticeBar';
 import { BrandLogo } from '../common/BrandLogo';
@@ -1358,6 +1359,45 @@ export function VendorDashboardModal({
     e.target.value = '';
   };
 
+  const handleBrandLogoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await optimizeImageFile(file, {
+        maxWidth: 420,
+        maxHeight: 160,
+        quality: 0.85,
+        maxDataUrlLength: 220_000,
+        preserveAlpha: true,
+      });
+      setSettingsDraft((s) => ({ ...s, logoUrl: dataUrl }));
+      showToast('নতুন লোগো লোড হয়েছে — সেভ বাটনে ক্লিক করে পুরো সাইটে লাইভ করুন!');
+    } catch {
+      showToast('লোগো ইমেজটি প্রসেস করা যায়নি। PNG/JPG/WEBP ফাইল দিন।');
+    }
+    e.target.value = '';
+  };
+
+  const handleBrandFaviconUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await optimizeImageFile(file, {
+        maxWidth: 128,
+        maxHeight: 128,
+        quality: 0.88,
+        maxDataUrlLength: 100_000,
+        fitSquare: true,
+        preserveAlpha: true,
+      });
+      setSettingsDraft((s) => ({ ...s, faviconUrl: dataUrl }));
+      showToast('নতুন Favicon লোড হয়েছে — সেভ বাটনে ক্লিক করে লাইভ করুন!');
+    } catch {
+      showToast('Favicon ইমেজটি প্রসেস করা যায়নি।');
+    }
+    e.target.value = '';
+  };
+
   const handleToggleLpRelatedProduct = (productId: string) => {
     setLpDraft((prev) => {
       const exists = prev.relatedProductIds.includes(productId);
@@ -1564,7 +1604,13 @@ export function VendorDashboardModal({
         } lg:translate-x-0 fixed lg:static inset-y-0 left-0 z-40 w-60 bg-[#007562] text-white flex flex-col transition-transform duration-200 shrink-0 shadow-lg lg:shadow-none`}
       >
         <div className="h-16 px-3.5 flex items-center justify-between gap-2 border-b border-white/10 shrink-0">
-          <BrandLogo name={settings.siteName} variant="light" size="sm" />
+          <BrandLogo
+            name={settings.siteName}
+            logoUrl={settings.logoUrl}
+            tagline={settings.tagline}
+            variant="light"
+            size="sm"
+          />
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(false)}
@@ -3532,14 +3578,161 @@ export function VendorDashboardModal({
                       title="STORE IDENTITY & CONTACT"
                       headerRight={<Settings className="w-4 h-4 text-[#007562]" />}
                     >
+                      <div className="mb-4 p-3.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-xs space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-xs font-black text-[#0F172A] tracking-wide">
+                              WEBSITE LOGO &amp; FAVICON (পুরো সাইটের লোগো ও নাম এখান থেকে পরিবর্তন করুন)
+                            </h4>
+                            <p className="text-[11px] font-medium text-[#475569] mt-0.5 normal-case">
+                              এখানে নাম ও লোগো পরিবর্তন করে সেভ করলেই হেডার, ফুটার, ল্যান্ডিং পেজ, ইনভয়েস, ব্রাউজার ট্যাব ও হোয়াটসঅ্যাপ মেসেজ সব জায়গায় স্বয়ংক্রিয়ভাবে আপডেট হয়ে যাবে।
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="p-2.5 bg-white border border-[#CBD5E1] rounded-xs">
+                            <span className="block text-[10px] font-extrabold text-[#64748B] mb-1.5">
+                              HEADER / INVOICE PREVIEW (LIGHT)
+                            </span>
+                            <div className="overflow-hidden">
+                              <BrandLogo
+                                name={settingsDraft.siteName}
+                                logoUrl={settingsDraft.logoUrl}
+                                tagline={settingsDraft.tagline}
+                                variant="dark"
+                                size="sm"
+                              />
+                            </div>
+                          </div>
+                          <div className="p-2.5 bg-[#0B1E40] border border-[#0B1E40] rounded-xs">
+                            <span className="block text-[10px] font-extrabold text-white/60 mb-1.5">
+                              FOOTER / ADMIN PREVIEW (DARK)
+                            </span>
+                            <div className="overflow-hidden">
+                              <BrandLogo
+                                name={settingsDraft.siteName}
+                                logoUrl={settingsDraft.logoUrl}
+                                tagline={settingsDraft.tagline}
+                                variant="light"
+                                size="sm"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                          <div className="space-y-1.5">
+                            <label className="block font-bold text-[#1D2327]">
+                              CUSTOM LOGO IMAGE (PNG/WEBP/JPG)
+                            </label>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#007562] hover:bg-[#005E4E] text-white text-[11px] font-extrabold rounded-xs cursor-pointer transition-colors">
+                                <Upload className="w-3.5 h-3.5" />
+                                <span>{settingsDraft.logoUrl ? 'CHANGE LOGO' : 'UPLOAD LOGO'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp,image/gif"
+                                  onChange={handleBrandLogoUpload}
+                                  className="hidden"
+                                />
+                              </label>
+                              {settingsDraft.logoUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSettingsDraft((s) => ({ ...s, logoUrl: '' }))}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#DC2626] text-[#DC2626] hover:bg-[#FEF2F2] text-[11px] font-extrabold rounded-xs cursor-pointer transition-colors"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>REMOVE</span>
+                                </button>
+                              )}
+                            </div>
+                            <input
+                              type="text"
+                              value={settingsDraft.logoUrl?.startsWith('data:') ? '' : settingsDraft.logoUrl || ''}
+                              onChange={(e) => setSettingsDraft((s) => ({ ...s, logoUrl: e.target.value.trim() }))}
+                              placeholder={
+                                settingsDraft.logoUrl?.startsWith('data:')
+                                  ? 'Uploaded logo ready — or paste image URL'
+                                  : 'অথবা লোগো ছবির URL দিন (https://...)'
+                              }
+                              className="w-full h-8 px-2.5 border border-[#8C8F94] bg-white text-[11px]"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className="block font-bold text-[#1D2327]">
+                              FAVICON (BROWSER TAB ICON)
+                            </label>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {settingsDraft.faviconUrl && (
+                                <img
+                                  src={settingsDraft.faviconUrl}
+                                  alt="Favicon preview"
+                                  className="w-7 h-7 rounded-[4px] border border-[#CBD5E1] bg-white object-contain shrink-0"
+                                />
+                              )}
+                              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B1E40] hover:bg-[#1E293B] text-white text-[11px] font-extrabold rounded-xs cursor-pointer transition-colors">
+                                <Upload className="w-3.5 h-3.5" />
+                                <span>{settingsDraft.faviconUrl ? 'CHANGE ICON' : 'UPLOAD ICON'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp,image/gif"
+                                  onChange={handleBrandFaviconUpload}
+                                  className="hidden"
+                                />
+                              </label>
+                              {settingsDraft.faviconUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSettingsDraft((s) => ({ ...s, faviconUrl: '' }))}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#DC2626] text-[#DC2626] hover:bg-[#FEF2F2] text-[11px] font-extrabold rounded-xs cursor-pointer transition-colors"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>REMOVE</span>
+                                </button>
+                              )}
+                            </div>
+                            <input
+                              type="text"
+                              value={settingsDraft.faviconUrl?.startsWith('data:') ? '' : settingsDraft.faviconUrl || ''}
+                              onChange={(e) => setSettingsDraft((s) => ({ ...s, faviconUrl: e.target.value.trim() }))}
+                              placeholder={
+                                settingsDraft.faviconUrl?.startsWith('data:')
+                                  ? 'Uploaded favicon ready — or paste icon URL'
+                                  : 'অথবা আইকনের URL দিন (https://...)'
+                              }
+                              className="w-full h-8 px-2.5 border border-[#8C8F94] bg-white text-[11px]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
                         <div>
-                          <label className="block font-bold text-[#1D2327] mb-1">STORE NAME</label>
+                          <label className="block font-bold text-[#1D2327] mb-1">STORE NAME (WEBSITE NAME)</label>
                           <input
                             type="text"
                             required
                             value={settingsDraft.siteName}
-                            onChange={(e) => setSettingsDraft((s) => ({ ...s, siteName: e.target.value }))}
+                            onChange={(e) =>
+                              setSettingsDraft((s) => ({
+                                ...s,
+                                siteName: e.target.value,
+                                siteNameEn: e.target.value,
+                              }))
+                            }
+                            className="w-full h-9 px-3 border border-[#8C8F94] bg-white text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-[#1D2327] mb-1">STORE TAGLINE</label>
+                          <input
+                            type="text"
+                            value={settingsDraft.tagline}
+                            onChange={(e) => setSettingsDraft((s) => ({ ...s, tagline: e.target.value }))}
+                            placeholder="FAST & TRUSTED NATIONWIDE DELIVERY"
                             className="w-full h-9 px-3 border border-[#8C8F94] bg-white text-sm"
                           />
                         </div>
@@ -4011,6 +4204,30 @@ export function VendorDashboardModal({
                           />
                         </label>
                       </div>
+                    </WpMetaBox>
+
+                    <WpMetaBox title="AI SKILL FILE (SKILL.md)">
+                      <p className="text-[11px] text-[#50575E] mb-3 normal-case">
+                        এই <strong>SKILL.md</strong> ফাইলটি ডাউনলোড করে যেকোনো AI-কে দিলেই হুবহু একই ডিজাইন, ফিচার, অ্যাডমিন প্যানেল, ল্যান্ডিং পেজ ও WordPress/হোস্টিং সেটআপসহ সম্পূর্ণ ওয়েবসাইট বানিয়ে দেবে। (কোনো পাসওয়ার্ড, API কী বা কাস্টমারের তথ্য থাকবে না।)
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const file = downloadWebsiteSkillFile({
+                            settings: settingsDraft,
+                            categories,
+                            coupons,
+                            offers,
+                            products,
+                            landingPages,
+                          });
+                          showToast(`Skill file ডাউনলোড হয়েছে: ${file}`);
+                        }}
+                        className="w-full py-2.5 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>DOWNLOAD SKILL.md</span>
+                      </button>
                     </WpMetaBox>
                   </div>
                 </form>

@@ -340,7 +340,13 @@ export function InvoiceReportModal({ order, settings, onClose }: InvoiceReportMo
         >
           <div className="flex items-start justify-between gap-4 pb-5 border-b-2 border-[#0F172A]">
             <div className="space-y-1.5">
-              <BrandLogo name={settings.siteName} variant="dark" size="lg" />
+              <BrandLogo
+                name={settings.siteName}
+                logoUrl={settings.logoUrl}
+                tagline={settings.tagline}
+                variant="dark"
+                size="lg"
+              />
               <p className="text-xs font-bold text-[#6B7280]">{settings.tagline}</p>
               <p className="text-xs font-semibold text-[#374151] pt-1">{settings.address}</p>
               <p className="text-xs font-mono font-bold text-[#374151]">

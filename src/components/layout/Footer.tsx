@@ -24,7 +24,7 @@ import {
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
 import { BrandLogo } from '../common/BrandLogo';
-import { DEFAULT_WHATSAPP_WELCOME_MESSAGE, WhatsAppIcon } from '../common/WhatsAppButton';
+import { buildWhatsAppWelcomeMessage, WhatsAppIcon } from '../common/WhatsAppButton';
 
 interface FooterProps {
   settings: SiteSettings;
@@ -100,7 +100,13 @@ export function Footer({
               className="inline-flex cursor-pointer focus:outline-none hover:opacity-95 transition-opacity"
               aria-label={settings.siteName}
             >
-              <BrandLogo name={settings.siteName} variant="light" size="sm" />
+              <BrandLogo
+                name={settings.siteName}
+                logoUrl={settings.logoUrl}
+                tagline={settings.tagline}
+                variant="light"
+                size="sm"
+              />
             </button>
 
             <p className="text-[11px] text-slate-300/90 leading-snug line-clamp-3">
@@ -139,7 +145,7 @@ export function Footer({
                 <div className="pt-1.5">
                   <a
                     href={`https://wa.me/${safeWhatsAppHref}?text=${encodeURIComponent(
-                      DEFAULT_WHATSAPP_WELCOME_MESSAGE
+                      buildWhatsAppWelcomeMessage(settings.siteName)
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"

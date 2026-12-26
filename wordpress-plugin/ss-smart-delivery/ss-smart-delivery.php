@@ -97,17 +97,17 @@ function ss_sd_render_shortcode($atts) {
 
     // Otherwise mount the bundled React storefront directly inside WordPress
     ss_sd_enqueue_assets();
-    return '<div id="root" class="ss-smart-delivery-mount"></div>';
+    return '<div id="root" class="ss-smart-delivery-mount" style="width:100%;max-width:100%;min-height:100vh;"></div>';
 }
 add_shortcode('ss_smart_delivery', 'ss_sd_render_shortcode');
 
 /**
- * WordPress Admin Settings Page for SS SMART DELIVERY
+ * WordPress Admin Settings Page for White-Label Storefront
  */
 function ss_sd_register_admin_menu() {
     add_menu_page(
-        'SS Smart Delivery',
-        'SS Smart Delivery',
+        'Storefront Plugin',
+        'Storefront',
         'manage_options',
         'ss-smart-delivery',
         'ss_sd_settings_page_html',
@@ -132,8 +132,9 @@ function ss_sd_settings_page_html() {
     }
     ?>
     <div class="wrap">
-        <h1>SS SMART DELIVERY — Storefront Settings</h1>
+        <h1>White-Label E-Commerce Storefront — Settings</h1>
         <p>Add the shortcode <code>[ss_smart_delivery]</code> to any WordPress Page to display your full storefront or campaign landing page.</p>
+        <p><strong>Change Website Name, Logo &amp; Favicon:</strong> Open your storefront Admin Panel (click the brand logo or press <code>Ctrl + Shift + A</code>) &rarr; <strong>Setting &amp; Verify &rarr; STORE IDENTITY &amp; CONTACT</strong>. All changes apply automatically across the header, footer, landing pages, invoices, browser tab, and WhatsApp greetings.</p>
         <form method="post" action="options.php">
             <?php settings_fields('ss_sd_options'); ?>
             <table class="form-table" role="presentation">

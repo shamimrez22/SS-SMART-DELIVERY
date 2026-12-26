@@ -118,7 +118,13 @@ export function Navbar({
             title={settings.siteName}
             className="flex items-center cursor-pointer shrink-0 hover:opacity-90 transition-opacity select-none focus:outline-none"
           >
-            <BrandLogo name={settings.siteName} variant="dark" size="md" />
+            <BrandLogo
+              name={settings.siteName}
+              logoUrl={settings.logoUrl}
+              tagline={settings.tagline}
+              variant="dark"
+              size="md"
+            />
           </button>
 
           <button

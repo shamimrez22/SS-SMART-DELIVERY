@@ -130,6 +130,8 @@ export type StoreGridColumns = 4 | 5 | 6;
 export interface SiteSettings {
   siteName: string;
   siteNameEn: string;
+  logoUrl?: string;
+  faviconUrl?: string;
   tagline: string;
   ownerName: string;
   phone: string;

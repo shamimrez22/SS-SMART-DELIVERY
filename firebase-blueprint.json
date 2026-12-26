@@ -196,6 +196,14 @@
           "type": "string",
           "maxLength": 120
         },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "faviconUrl": {
+          "type": "string",
+          "maxLength": 120000
+        },
         "tagline": {
           "type": "string",
           "maxLength": 200

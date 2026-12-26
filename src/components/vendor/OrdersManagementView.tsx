@@ -675,7 +675,7 @@ export function OrdersManagementView({
                     <td className="py-1.5 px-2.5 align-middle font-sans">
                       <div className="space-y-0.5 max-w-[360px]">
                         <div className="flex items-center gap-1.5 leading-snug">
-                          <span className="text-[11px] font-semibold text-[#64748B] shrink-0">
+                          <span className="text-[11px] font-extrabold text-[#0F172A] shrink-0">
                             NAME:
                           </span>
                           <span className="text-[13px] font-bold text-[#0F172A] truncate max-w-[230px] normal-case">
@@ -707,7 +707,7 @@ export function OrdersManagementView({
                         </div>
 
                         <div className="flex items-center gap-1.5 leading-snug">
-                          <span className="text-[11px] font-semibold text-[#64748B] shrink-0">
+                          <span className="text-[11px] font-extrabold text-[#0F172A] shrink-0">
                             MOBILE:
                           </span>
                           <span className="text-[13px] font-bold text-[#0F172A] tabular-nums truncate">
@@ -738,7 +738,7 @@ export function OrdersManagementView({
                             title={fullAddressText}
                             className="min-w-0 text-[12px] font-medium text-[#1E293B] normal-case leading-[1.28] line-clamp-2"
                           >
-                            <span className="text-[10.5px] font-semibold text-[#64748B] mr-1">
+                            <span className="text-[11px] font-extrabold text-[#0F172A] mr-1">
                               ADDRESS:
                             </span>
                             <span>{fullAddressText}</span>
@@ -773,16 +773,16 @@ export function OrdersManagementView({
                               NEW
                             </span>
                           )}
-                          <span className="text-[10.5px] font-semibold text-[#64748B] tabular-nums leading-none">
+                          <span className="text-[11px] font-bold text-[#0F172A] tabular-nums leading-none">
                             {formatOrderTimestamp(order.createdAt)}
                           </span>
                         </div>
                       </div>
                     </td>
 
-                    {/* 2. CRISP PRODUCT PHOTO + CLEAN DETAILS */}
+                    {/* 2. LARGE CRISP PRODUCT PHOTO + BALANCED DETAILS */}
                     <td className="py-1.5 px-2 align-middle font-sans">
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         {order.items.flatMap((item, itemIdx) => {
                           const rawQty = Math.max(1, Math.floor(Number(item.quantity) || 1));
                           const renderCount = Math.min(rawQty, 20);
@@ -796,7 +796,7 @@ export function OrdersManagementView({
                             return (
                               <div
                                 key={`${item.sku}-${itemIdx}-pcs-${pieceIdx}`}
-                                className="flex items-center gap-2"
+                                className="flex items-stretch gap-2.5"
                               >
                                 <button
                                   type="button"
@@ -808,21 +808,24 @@ export function OrdersManagementView({
                                     })
                                   }
                                   title="বড় করে ছবি দেখতে ক্লিক করুন"
-                                  className="w-[62px] h-[62px] shrink-0 border border-[#CBD5E1] hover:border-[#007562] bg-white overflow-hidden rounded-[4px] shadow-2xs flex items-center justify-center cursor-zoom-in transition-all"
+                                  className="w-[88px] h-[88px] shrink-0 border border-[#CBD5E1] hover:border-[#007562] bg-white overflow-hidden rounded-[5px] shadow-xs flex items-center justify-center cursor-zoom-in transition-all group"
                                 >
                                   <SafeImage
                                     src={item.image}
                                     alt={item.name}
                                     eager={idx < 10}
-                                    className="w-full h-full object-cover"
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                                   />
                                 </button>
-                                <div className="min-w-0 flex-1 space-y-1 leading-none">
-                                  <div className="text-[13px] font-bold text-[#0F172A] truncate max-w-[260px] leading-snug normal-case">
+                                <div className="min-w-0 flex-1 min-h-[88px] py-0.5 flex flex-col justify-between gap-1 leading-none">
+                                  <div
+                                    title={item.name}
+                                    className="text-[13.5px] font-bold text-[#0F172A] line-clamp-2 max-w-[260px] leading-[1.28] normal-case"
+                                  >
                                     {item.name}
                                   </div>
 
-                                  <div className="flex flex-wrap items-center gap-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
                                     <button
                                       type="button"
                                       onClick={() =>
@@ -833,7 +836,7 @@ export function OrdersManagementView({
                                         )
                                       }
                                       title="COPY SKU ID"
-                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#10B981]/80 text-[#047857] text-[11px] font-bold tabular-nums rounded-[3px] cursor-pointer transition-colors max-w-[195px]"
+                                      className="inline-flex items-center gap-1 px-2 py-1 bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#10B981]/80 text-[#047857] text-[11.5px] font-bold tabular-nums rounded-[4px] cursor-pointer transition-colors max-w-[205px]"
                                     >
                                       <span className="font-semibold text-[#065F46]">SKU:</span>
                                       <span className="truncate">{item.sku}</span>
@@ -858,7 +861,7 @@ export function OrdersManagementView({
                                           )
                                         }
                                         title="COPY POST ID"
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#60A5FA]/80 text-[#1D4ED8] text-[11px] font-bold tabular-nums rounded-[3px] cursor-pointer transition-colors max-w-[195px]"
+                                        className="inline-flex items-center gap-1 px-2 py-1 bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#60A5FA]/80 text-[#1D4ED8] text-[11.5px] font-bold tabular-nums rounded-[4px] cursor-pointer transition-colors max-w-[205px]"
                                       >
                                         <span className="font-semibold text-[#1E3A8A]">POST:</span>
                                         <span className="truncate">{postId}</span>
@@ -874,9 +877,9 @@ export function OrdersManagementView({
                                     )}
                                   </div>
 
-                                  <div className="flex flex-wrap items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
                                     {item.variant && (
-                                      <div className="inline-flex items-center gap-1 text-[11.5px]">
+                                      <div className="inline-flex items-center gap-1.5 pl-2 pr-0.5 py-0.5 bg-white border border-[#CBD5E1] rounded-[4px] text-[11.5px]">
                                         <span className="font-semibold text-[#64748B]">SIZE:</span>
                                         <span className="font-bold text-[#0F172A]">
                                           {item.variant}
@@ -891,7 +894,7 @@ export function OrdersManagementView({
                                             )
                                           }
                                           title="COPY SIZE"
-                                          className="w-5 h-5 rounded-[3px] bg-white hover:bg-[#ECFDF5] border border-[#CBD5E1] hover:border-[#10B981] text-[#475569] hover:text-[#047857] flex items-center justify-center cursor-pointer transition-colors"
+                                          className="w-5 h-5 rounded-[3px] bg-[#F8FAFC] hover:bg-[#ECFDF5] border border-[#E2E8F0] hover:border-[#10B981] text-[#475569] hover:text-[#047857] flex items-center justify-center cursor-pointer transition-colors"
                                         >
                                           {copiedToken === sizeCopyToken ? (
                                             <Check
@@ -905,7 +908,7 @@ export function OrdersManagementView({
                                       </div>
                                     )}
 
-                                    <div className="inline-flex items-center gap-1 text-[11.5px] tabular-nums">
+                                    <div className="inline-flex items-center gap-1.5 pl-2 pr-0.5 py-0.5 bg-white border border-[#CBD5E1] rounded-[4px] text-[11.5px] tabular-nums">
                                       <span className="font-semibold text-[#64748B]">
                                         {rawQty > 1 ? `PCS ${pieceIdx + 1}/${rawQty}` : 'QTY:'}
                                       </span>
@@ -922,7 +925,7 @@ export function OrdersManagementView({
                                           )
                                         }
                                         title="COPY QTY"
-                                        className="w-5 h-5 rounded-[3px] bg-white hover:bg-[#ECFDF5] border border-[#CBD5E1] hover:border-[#10B981] text-[#475569] hover:text-[#047857] flex items-center justify-center cursor-pointer transition-colors"
+                                        className="w-5 h-5 rounded-[3px] bg-[#F8FAFC] hover:bg-[#ECFDF5] border border-[#E2E8F0] hover:border-[#10B981] text-[#475569] hover:text-[#047857] flex items-center justify-center cursor-pointer transition-colors"
                                       >
                                         {copiedToken === qtyCopyToken ? (
                                           <Check

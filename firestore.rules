@@ -163,7 +163,7 @@ service cloud.firestore {
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['siteName', 'updatedAt'])
         && data.keys().hasOnly([
-          'siteName', 'siteNameEn', 'tagline', 'ownerName', 'phone', 'whatsapp', 'email', 'address',
+          'siteName', 'siteNameEn', 'logoUrl', 'faviconUrl', 'tagline', 'ownerName', 'phone', 'whatsapp', 'email', 'address',
           'description', 'noticeBarText', 'showNoticeBar', 'announcementBadge',
           'announcementTopEnabled', 'announcementTopText',
           'announcementMiddleEnabled', 'announcementMiddleText',
@@ -177,6 +177,8 @@ service cloud.firestore {
         ])
         && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120
         && data.siteNameEn is string && data.siteNameEn.size() <= 120
+        && isSafeOptionalImage(data, 'logoUrl', 250000)
+        && isSafeOptionalImage(data, 'faviconUrl', 120000)
         && data.tagline is string && data.tagline.size() <= 200
         && data.ownerName is string && data.ownerName.size() <= 120
         && data.phone is string && data.phone.size() <= 40
@@ -403,7 +405,7 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming()) && isAdmin();
       allow update: if isSignedIn() && isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'siteName', 'siteNameEn', 'tagline', 'ownerName', 'phone', 'whatsapp', 'email', 'address',
+          'siteName', 'siteNameEn', 'logoUrl', 'faviconUrl', 'tagline', 'ownerName', 'phone', 'whatsapp', 'email', 'address',
           'description', 'noticeBarText', 'showNoticeBar', 'announcementBadge',
           'announcementTopEnabled', 'announcementTopText',
           'announcementMiddleEnabled', 'announcementMiddleText',

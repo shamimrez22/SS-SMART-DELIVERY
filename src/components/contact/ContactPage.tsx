@@ -3,7 +3,7 @@ import { CheckCircle2, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import type { SiteSettings } from '../../types';
 import { trackFbContact } from '../../utils/facebookPixel';
 import { sanitizePhoneForLink, sanitizePhoneForWhatsApp } from '../../utils/formatters';
-import { DEFAULT_WHATSAPP_WELCOME_MESSAGE } from '../common/WhatsAppButton';
+import { buildWhatsAppWelcomeMessage } from '../common/WhatsAppButton';
 
 interface ContactPageProps {
   settings: SiteSettings;
@@ -56,7 +56,7 @@ export function ContactPage({ settings }: ContactPageProps) {
             {sanitizePhoneForWhatsApp(settings.whatsapp || '') && (
               <a
                 href={`https://wa.me/${sanitizePhoneForWhatsApp(settings.whatsapp)}?text=${encodeURIComponent(
-                  DEFAULT_WHATSAPP_WELCOME_MESSAGE
+                  buildWhatsAppWelcomeMessage(settings.siteName)
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"

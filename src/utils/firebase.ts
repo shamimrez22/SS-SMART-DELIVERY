@@ -552,9 +552,24 @@ export async function saveSiteSettingsToFirestore(settings: SiteSettings): Promi
     return false;
   }
   const path = 'siteSettings/global';
+  const safeBrandImg = (val: unknown, maxLen: number): string => {
+    const s = typeof val === 'string' ? val.trim() : '';
+    if (!s || s.length > maxLen) return '';
+    if (
+      /^https?:\/\//i.test(s) ||
+      /^\/[^/]/.test(s) ||
+      /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(s)
+    ) {
+      return s;
+    }
+    return '';
+  };
+
   const payload: Record<string, unknown> = {
     siteName: clampString(settings.siteName, 120) || 'SS SMART DELIVERY',
     siteNameEn: clampString(settings.siteNameEn, 120),
+    logoUrl: safeBrandImg(settings.logoUrl, 250000),
+    faviconUrl: safeBrandImg(settings.faviconUrl, 120000),
     tagline: clampString(settings.tagline, 200),
     ownerName: clampString(settings.ownerName, 120),
     phone: clampString(settings.phone, 40),

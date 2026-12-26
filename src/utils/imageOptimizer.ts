@@ -8,6 +8,8 @@ export interface OptimizeOptions {
   fitSquare?: boolean;
   /** Background fill color when flattening transparent PNGs */
   backgroundColor?: string;
+  /** Preserve transparency (WebP/PNG alpha channel) — ideal for logos and favicons */
+  preserveAlpha?: boolean;
 }
 
 let webpSupportedCache: boolean | null = null;
@@ -32,11 +34,18 @@ function renderAndCompress(
   initialQuality: number,
   maxDataUrlLength: number,
   fitSquare: boolean,
-  backgroundColor: string
+  backgroundColor: string,
+  preserveAlpha: boolean
 ): string {
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
-  const mime = supportsWebP() ? 'image/webp' : 'image/jpeg';
+  const mime = preserveAlpha
+    ? supportsWebP()
+      ? 'image/webp'
+      : 'image/png'
+    : supportsWebP()
+      ? 'image/webp'
+      : 'image/jpeg';
 
   let width = targetW;
   let height = targetH;
@@ -50,8 +59,12 @@ function renderAndCompress(
     canvas.height = Math.max(1, Math.round(height));
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.fillStyle = backgroundColor;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (preserveAlpha) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    } else {
+      ctx.fillStyle = backgroundColor;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
 
     if (fitSquare) {
       const side = Math.min(srcW, srcH);
@@ -63,8 +76,9 @@ function renderAndCompress(
     }
 
     let q = initialQuality;
-    for (let step = 0; step < 5; step += 1) {
-      const candidate = canvas.toDataURL(mime, q);
+    const steps = mime === 'image/png' ? 1 : 5;
+    for (let step = 0; step < steps; step += 1) {
+      const candidate = mime === 'image/png' ? canvas.toDataURL('image/png') : canvas.toDataURL(mime, q);
       best = candidate;
       if (candidate.length <= maxDataUrlLength) {
         return candidate;
@@ -90,6 +104,7 @@ export async function optimizeImageFile(
   const maxDataUrlLength = options.maxDataUrlLength ?? 380_000;
   const fitSquare = options.fitSquare ?? false;
   const backgroundColor = options.backgroundColor ?? '#FFFFFF';
+  const preserveAlpha = options.preserveAlpha ?? false;
 
   if (!file.type.startsWith('image/')) {
     throw new Error('PLEASE SELECT AN IMAGE FILE (JPG, PNG, WEBP).');
@@ -124,7 +139,8 @@ export async function optimizeImageFile(
           quality,
           maxDataUrlLength,
           fitSquare,
-          backgroundColor
+          backgroundColor,
+          preserveAlpha
         );
         resolve(compressed || (reader.result as string));
       };

@@ -4,8 +4,12 @@ import type { SiteSettings } from '../../types';
 import { trackFbContact } from '../../utils/facebookPixel';
 import { sanitizePhoneForWhatsApp } from '../../utils/formatters';
 
-export const DEFAULT_WHATSAPP_WELCOME_MESSAGE =
-  'আসসালামু আলাইকুম! SS Smart Delivery-তে আপনাকে স্বাগতম। এই পণ্য বা যেকোনো পণ্য সম্পর্কে জানতে এখানে মেসেজ করুন, আমাদের প্রতিনিধি আপনার সাথে যোগাযোগ করবে।';
+export function buildWhatsAppWelcomeMessage(siteName?: string): string {
+  const brand = (siteName || DEFAULT_SITE_SETTINGS.siteName).trim() || 'SS SMART DELIVERY';
+  return `আসসালামু আলাইকুম! ${brand}-তে আপনাকে স্বাগতম। এই পণ্য বা যেকোনো পণ্য সম্পর্কে জানতে এখানে মেসেজ করুন, আমাদের প্রতিনিধি আপনার সাথে যোগাযোগ করবে।`;
+}
+
+export const DEFAULT_WHATSAPP_WELCOME_MESSAGE = buildWhatsAppWelcomeMessage();
 
 export const PRODUCT_WHATSAPP_INTRO =
   'আসসালামু আলাইকুম! আমি এই পণ্য সম্পর্কে জানতে চাই এবং নিতে চাই।';
@@ -68,7 +72,7 @@ export function FloatingWhatsAppButton({
   );
   if (!waNumber) return null;
 
-  const message = encodeURIComponent(DEFAULT_WHATSAPP_WELCOME_MESSAGE);
+  const message = encodeURIComponent(buildWhatsAppWelcomeMessage(settings.siteName));
 
   return (
     <a

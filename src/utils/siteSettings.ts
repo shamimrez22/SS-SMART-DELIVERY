@@ -19,6 +19,8 @@ function normalizeSettings(parsed: Partial<SiteSettings>): SiteSettings {
   return {
     ...DEFAULT_SITE_SETTINGS,
     ...parsed,
+    logoUrl: typeof parsed.logoUrl === 'string' ? parsed.logoUrl.trim() : '',
+    faviconUrl: typeof parsed.faviconUrl === 'string' ? parsed.faviconUrl.trim() : '',
     dhakaDeliveryCharge: Number.isFinite(Number(parsed.dhakaDeliveryCharge))
       ? Number(parsed.dhakaDeliveryCharge)
       : DEFAULT_SITE_SETTINGS.dhakaDeliveryCharge,

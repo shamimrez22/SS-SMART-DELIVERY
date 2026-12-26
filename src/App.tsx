@@ -390,7 +390,17 @@ export default function App() {
   }, [products, landingPages, activeProductId]);
 
   useEffect(() => {
-    const title = (settings.seoTitle || '').trim() || `${settings.siteName} — ${settings.siteNameEn}`;
+    const brandName = (settings.siteName || '').trim() || 'SS SMART DELIVERY';
+    const customSeoTitle = (settings.seoTitle || '').trim();
+    const isDefaultSsTitle =
+      brandName.toUpperCase() !== 'SS SMART DELIVERY' &&
+      /ss\s*smart\s*delivery/i.test(customSeoTitle);
+    const title =
+      customSeoTitle && !isDefaultSsTitle
+        ? customSeoTitle
+        : settings.tagline
+          ? `${brandName} — ${settings.tagline}`
+          : brandName;
     const desc = (settings.seoDescription || '').trim() || settings.description || '';
     const keywords = (settings.seoKeywords || '').trim();
     document.title = title;
@@ -408,15 +418,37 @@ export default function App() {
 
     upsertMeta('meta[name="description"]', { name: 'description' }, desc);
     upsertMeta('meta[name="keywords"]', { name: 'keywords' }, keywords);
+    upsertMeta('meta[property="og:site_name"]', { property: 'og:site_name' }, brandName);
     upsertMeta('meta[property="og:title"]', { property: 'og:title' }, title);
     upsertMeta('meta[property="og:description"]', { property: 'og:description' }, desc);
+
+    // Sync browser tab favicon dynamically from uploaded faviconUrl (or custom logoUrl)
+    const iconHref = (settings.faviconUrl || '').trim() || (settings.logoUrl || '').trim();
+    if (iconHref) {
+      let iconEl = document.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
+      if (!iconEl) {
+        iconEl = document.createElement('link');
+        iconEl.rel = 'icon';
+        document.head.appendChild(iconEl);
+      }
+      iconEl.href = iconHref;
+      if (/^data:image\/([^;]+);/i.test(iconHref)) {
+        const mime = iconHref.match(/^data:(image\/[^;]+);/i)?.[1];
+        if (mime) iconEl.type = mime;
+      } else {
+        iconEl.removeAttribute('type');
+      }
+    }
   }, [
     settings.seoTitle,
     settings.seoKeywords,
     settings.seoDescription,
     settings.siteName,
     settings.siteNameEn,
+    settings.tagline,
     settings.description,
+    settings.faviconUrl,
+    settings.logoUrl,
   ]);
 
   useEffect(() => {

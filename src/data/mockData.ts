@@ -23,6 +23,8 @@ export const STORE_IMAGES = {
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   siteName: 'SS SMART DELIVERY',
   siteNameEn: 'SS SMART DELIVERY',
+  logoUrl: '',
+  faviconUrl: '',
   tagline: 'FAST & TRUSTED NATIONWIDE CASH ON DELIVERY',
   ownerName: 'SHAMIM REZA',
   phone: '+880 1711-004422',
