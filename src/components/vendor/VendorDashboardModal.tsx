@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Activity,
+  ArrowLeft,
   Camera,
   Check,
   Cloud,
@@ -138,6 +139,7 @@ interface VendorDashboardModalProps {
   onLogout: () => void;
   onOpenInvoice: (order: Order) => void;
   onPreviewLandingPage: (pageId: string) => void;
+  registerBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
 type AdminSection =
@@ -175,36 +177,85 @@ export function VendorDashboardModal({
   onLogout,
   onOpenInvoice,
   onPreviewLandingPage,
+  registerBackHandler,
 }: VendorDashboardModalProps) {
-  const [section, setSection] = useState<AdminSection>(() => {
-    try {
-      const saved = sessionStorage.getItem('ss-admin-active-section-v1') as AdminSection | null;
-      const allowed: AdminSection[] = [
-        'overview',
-        'monetize',
-        'categories',
-        'sliders',
-        'theme',
-        'verify',
-        'products',
-        'orders',
-        'messages',
-        'landing',
-        'tracking',
-      ];
-      return saved && allowed.includes(saved) ? saved : 'overview';
-    } catch {
-      return 'overview';
-    }
-  });
-  useEffect(() => {
-    try {
-      sessionStorage.setItem('ss-admin-active-section-v1', section);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [section]);
+  const [section, setSection] = useState<AdminSection>('overview');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const sectionStackRef = useRef<AdminSection[]>(['overview']);
+  const [stackDepth, setStackDepth] = useState(1);
+  const pushedHistoryCountRef = useRef(0);
+  const sectionRef = useRef<AdminSection>('overview');
+  sectionRef.current = section;
+  const mobileSidebarOpenRef = useRef(false);
+  mobileSidebarOpenRef.current = mobileSidebarOpen;
+
+  const navigateToSection = useCallback((next: AdminSection) => {
+    setMobileSidebarOpen(false);
+    if (next === sectionRef.current) return;
+    const prevStack = sectionStackRef.current;
+    const nextStack =
+      prevStack.length >= 25
+        ? ['overview' as AdminSection, ...prevStack.slice(-23), next]
+        : [...prevStack, next];
+    sectionStackRef.current = nextStack;
+    setStackDepth(nextStack.length);
+    setSection(next);
+    try {
+      const cur = (window.history.state as Record<string, unknown> | null) || {};
+      window.history.pushState(
+        { ...cur, btNav: true, btOverlay: true, btAdminSection: next },
+        '',
+        window.location.href
+      );
+      pushedHistoryCountRef.current += 1;
+    } catch {
+      // Ignore history API restrictions in embedded frames
+    }
+  }, []);
+
+  const stepBack = useCallback((): boolean => {
+    if (mobileSidebarOpenRef.current) {
+      setMobileSidebarOpen(false);
+      return true;
+    }
+    if (sectionStackRef.current.length > 1) {
+      sectionStackRef.current = sectionStackRef.current.slice(0, -1);
+      const prev = sectionStackRef.current[sectionStackRef.current.length - 1] || 'overview';
+      if (pushedHistoryCountRef.current > 0) pushedHistoryCountRef.current -= 1;
+      setStackDepth(sectionStackRef.current.length);
+      setSection(prev);
+      return true;
+    }
+    if (sectionRef.current !== 'overview') {
+      sectionStackRef.current = ['overview'];
+      setStackDepth(1);
+      setSection('overview');
+      return true;
+    }
+    return false;
+  }, []);
+
+  useEffect(() => {
+    if (!registerBackHandler) return;
+    registerBackHandler(stepBack);
+    return () => registerBackHandler(null);
+  }, [registerBackHandler, stepBack]);
+
+  const handleHeaderBackClick = () => {
+    if (sectionStackRef.current.length > 1) {
+      if (pushedHistoryCountRef.current > 0) {
+        try {
+          window.history.back();
+          return;
+        } catch {
+          // Fall back to local stack pop
+        }
+      }
+      stepBack();
+      return;
+    }
+    onClose();
+  };
   const [toast, setToast] = useState('');
   const [paymentMessages, setPaymentMessages] = useState<PaymentMessage[]>(() =>
     getPaymentMessages()
@@ -610,7 +661,7 @@ export function VendorDashboardModal({
         updated,
         ...landingPages.filter((lp) => lp.id !== existing.id),
       ];
-      setSection('landing');
+      navigateToSection('landing');
       setLpPage(1);
       if (openFbModal) setFbPostTarget(updated);
       void saveLandingPagesAsync(nextPages, authToken).then((status) => {
@@ -643,7 +694,7 @@ export function VendorDashboardModal({
       active: true,
       createdAt: new Date().toISOString(),
     };
-    setSection('landing');
+    navigateToSection('landing');
     setLpPage(1);
     if (openFbModal) setFbPostTarget(created);
     void saveLandingPagesAsync([created, ...landingPages], authToken).then((status) => {
@@ -1583,8 +1634,7 @@ export function VendorDashboardModal({
   };
 
   const selectSection = (s: AdminSection) => {
-    setSection(s);
-    setMobileSidebarOpen(false);
+    navigateToSection(s);
   };
 
   const SIDEBAR_ITEMS: { label: string; target: AdminSection; icon: typeof Gauge; isPrimary?: boolean; isMessages?: boolean }[] = [
@@ -1763,6 +1813,16 @@ export function VendorDashboardModal({
               >
                 <Menu className="w-4 h-4" strokeWidth={2.4} />
               </button>
+              <button
+                type="button"
+                onClick={handleHeaderBackClick}
+                aria-label={stackDepth > 1 ? 'Go back to previous section' : 'Exit Admin Panel'}
+                title={stackDepth > 1 ? 'আগের পেজে যান' : 'অ্যাডমিন প্যানেল থেকে বের হন'}
+                className="p-1.5 border border-[#94A3B8] rounded-xs bg-white text-[#0F172A] hover:bg-[#007562] hover:text-white hover:border-[#007562] cursor-pointer transition-colors shrink-0 inline-flex items-center gap-1 text-[11px] font-extrabold"
+              >
+                <ArrowLeft className="w-4 h-4" strokeWidth={2.4} />
+                <span className="hidden sm:inline">{stackDepth > 1 ? 'BACK' : 'EXIT'}</span>
+              </button>
               <div className="min-w-0">
                 <h1 className="text-sm sm:text-base font-black text-[#0F172A] leading-none truncate uppercase">
                   E-COMMERCE MANAGEMENT
@@ -1781,7 +1841,7 @@ export function VendorDashboardModal({
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setSection(tab.id)}
+                    onClick={() => navigateToSection(tab.id)}
                     className={`px-2.5 py-1.5 text-[11px] font-extrabold uppercase rounded-xs border transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                       glowOrdersTab
                         ? active
@@ -1924,7 +1984,7 @@ export function VendorDashboardModal({
               <AdminOverviewPanel
                 orders={orders}
                 products={products}
-                onGoToSection={(s) => setSection(s as AdminSection)}
+                onGoToSection={(s) => navigateToSection(s as AdminSection)}
               />
             )}
 

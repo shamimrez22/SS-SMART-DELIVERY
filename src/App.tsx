@@ -16,49 +16,50 @@ import { CategoryStrip } from './components/marketplace/CategoryStrip';
 import { HeroSection } from './components/marketplace/HeroSection';
 import { ProductGrid } from './components/product/ProductGrid';
 
-// Code-split heavy secondary pages & modals so mobile Home Page boots with minimal JS
-const AboutPage = lazy(() =>
-  import('./components/about/AboutPage').then((m) => ({ default: m.AboutPage }))
-);
-const CartDrawer = lazy(() =>
-  import('./components/cart/CartDrawer').then((m) => ({ default: m.CartDrawer }))
-);
-const CheckoutModal = lazy(() =>
-  import('./components/cart/CheckoutModal').then((m) => ({ default: m.CheckoutModal }))
-);
-const BkashPaymentModal = lazy(() =>
-  import('./components/common/BkashPaymentModal').then((m) => ({ default: m.BkashPaymentModal }))
-);
-const ContactPage = lazy(() =>
-  import('./components/contact/ContactPage').then((m) => ({ default: m.ContactPage }))
-);
+// Code-split secondary pages & modals for fast initial boot, then prefetch silently in background for 0ms page switching
+const loadAboutPage = () =>
+  import('./components/about/AboutPage').then((m) => ({ default: m.AboutPage }));
+const loadCartDrawer = () =>
+  import('./components/cart/CartDrawer').then((m) => ({ default: m.CartDrawer }));
+const loadCheckoutModal = () =>
+  import('./components/cart/CheckoutModal').then((m) => ({ default: m.CheckoutModal }));
+const loadBkashPaymentModal = () =>
+  import('./components/common/BkashPaymentModal').then((m) => ({ default: m.BkashPaymentModal }));
+const loadContactPage = () =>
+  import('./components/contact/ContactPage').then((m) => ({ default: m.ContactPage }));
+const loadLandingPageView = () =>
+  import('./components/landing/LandingPageView').then((m) => ({ default: m.LandingPageView }));
+const loadAutoNoticeModal = () =>
+  import('./components/layout/AutoNoticeModal').then((m) => ({ default: m.AutoNoticeModal }));
+const loadProductDetailPage = () =>
+  import('./components/product/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage }));
+const loadShopPage = () =>
+  import('./components/shop/ShopPage').then((m) => ({ default: m.ShopPage }));
+const loadTrackingPage = () =>
+  import('./components/tracking/TrackingPage').then((m) => ({ default: m.TrackingPage }));
+const loadAccountModal = () =>
+  import('./components/user/AccountModal').then((m) => ({ default: m.AccountModal }));
+const loadVendorHub = () =>
+  import('./components/vendor/VendorHub').then((m) => ({ default: m.VendorHub }));
+const loadWishlistDrawer = () =>
+  import('./components/wishlist/WishlistDrawer').then((m) => ({ default: m.WishlistDrawer }));
+
+const AboutPage = lazy(loadAboutPage);
+const CartDrawer = lazy(loadCartDrawer);
+const CheckoutModal = lazy(loadCheckoutModal);
+const BkashPaymentModal = lazy(loadBkashPaymentModal);
+const ContactPage = lazy(loadContactPage);
 const InvoiceReportModal = lazy(() =>
   import('./components/invoice/InvoiceReportModal').then((m) => ({ default: m.InvoiceReportModal }))
 );
-const LandingPageView = lazy(() =>
-  import('./components/landing/LandingPageView').then((m) => ({ default: m.LandingPageView }))
-);
-const AutoNoticeModal = lazy(() =>
-  import('./components/layout/AutoNoticeModal').then((m) => ({ default: m.AutoNoticeModal }))
-);
-const ProductDetailPage = lazy(() =>
-  import('./components/product/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage }))
-);
-const ShopPage = lazy(() =>
-  import('./components/shop/ShopPage').then((m) => ({ default: m.ShopPage }))
-);
-const TrackingPage = lazy(() =>
-  import('./components/tracking/TrackingPage').then((m) => ({ default: m.TrackingPage }))
-);
-const AccountModal = lazy(() =>
-  import('./components/user/AccountModal').then((m) => ({ default: m.AccountModal }))
-);
-const VendorHub = lazy(() =>
-  import('./components/vendor/VendorHub').then((m) => ({ default: m.VendorHub }))
-);
-const WishlistDrawer = lazy(() =>
-  import('./components/wishlist/WishlistDrawer').then((m) => ({ default: m.WishlistDrawer }))
-);
+const LandingPageView = lazy(loadLandingPageView);
+const AutoNoticeModal = lazy(loadAutoNoticeModal);
+const ProductDetailPage = lazy(loadProductDetailPage);
+const ShopPage = lazy(loadShopPage);
+const TrackingPage = lazy(loadTrackingPage);
+const AccountModal = lazy(loadAccountModal);
+const VendorHub = lazy(loadVendorHub);
+const WishlistDrawer = lazy(loadWishlistDrawer);
 const FIREBASE_CUSTOMER_TOKEN = '__firebase_customer__';
 import { DEFAULT_USER_PROFILE } from './data/mockData';
 import type {
@@ -310,26 +311,48 @@ export default function App() {
   const [directOrderItems, setDirectOrderItems] = useState<CartItem[] | null>(null);
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [adminOpen, setAdminOpen] = useState<boolean>(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('lp') || params.get('product')) return false;
-      return sessionStorage.getItem('ss-admin-panel-open-v1') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [adminOpen, setAdminOpen] = useState(false);
+  const adminBackHandlerRef = useRef<(() => boolean) | null>(null);
+  const registerAdminBackHandler = useCallback((handler: (() => boolean) | null) => {
+    adminBackHandlerRef.current = handler;
+  }, []);
+  // Clear any legacy persisted admin-open flag & silently prefetch lightweight routes after first paint
   useEffect(() => {
     try {
-      if (adminOpen) {
-        sessionStorage.setItem('ss-admin-panel-open-v1', '1');
-      } else {
-        sessionStorage.removeItem('ss-admin-panel-open-v1');
-      }
+      sessionStorage.removeItem('ss-admin-panel-open-v1');
+      sessionStorage.removeItem('ss-admin-session-token-v1');
+      sessionStorage.removeItem('ss-admin-session-name-v1');
+      sessionStorage.removeItem('ss-admin-firebase-active-v1');
+      sessionStorage.removeItem('ss-admin-active-section-v1');
     } catch {
       // Ignore storage errors
     }
-  }, [adminOpen]);
+    const prefetchAll = () => {
+      void loadVendorHub();
+      void loadShopPage();
+      void loadProductDetailPage();
+      void loadCartDrawer();
+      void loadCheckoutModal();
+      void loadTrackingPage();
+      void loadAboutPage();
+      void loadContactPage();
+      void loadWishlistDrawer();
+      void loadAccountModal();
+      void loadLandingPageView();
+      void loadAutoNoticeModal();
+      void loadBkashPaymentModal();
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const idleId = w.requestIdleCallback(prefetchAll, { timeout: 1000 });
+      return () => w.cancelIdleCallback?.(idleId);
+    }
+    const timerId = window.setTimeout(prefetchAll, 350);
+    return () => window.clearTimeout(timerId);
+  }, []);
   const [paymentModalMethod, setPaymentModalMethod] = useState<'bkash' | 'nagad' | null>(null);
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
   const [feedbackToast, setFeedbackToast] = useState('');
@@ -773,6 +796,9 @@ export default function App() {
         return;
       }
       if (ov.adminOpen) {
+        if (adminBackHandlerRef.current?.()) {
+          return;
+        }
         setAdminOpen(false);
         return;
       }
@@ -1680,16 +1706,7 @@ export default function App() {
       )}
 
       {adminOpen && (
-        <Suspense
-          fallback={
-            <div className="fixed inset-0 z-50 bg-[#F8FAFC] flex items-center justify-center p-4 no-print">
-              <div className="flex items-center gap-3 px-5 py-3.5 bg-white border border-[#CBD5E1] rounded-xs shadow-sm text-xs font-extrabold text-[#007562]">
-                <span className="w-4 h-4 rounded-full border-2 border-[#007562] border-t-transparent animate-spin" />
-                <span>অ্যাডমিন প্যানেল লোড হচ্ছে...</span>
-              </div>
-            </div>
-          }
-        >
+        <Suspense fallback={null}>
           <VendorHub
             open={adminOpen}
             orders={orders}
@@ -1702,6 +1719,7 @@ export default function App() {
             onClose={() => setAdminOpen(false)}
             onOpenInvoice={setInvoiceOrder}
             onPreviewLandingPage={handlePreviewLandingPage}
+            registerBackHandler={registerAdminBackHandler}
           />
         </Suspense>
       )}
