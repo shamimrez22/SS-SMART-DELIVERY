@@ -176,7 +176,34 @@ export function VendorDashboardModal({
   onOpenInvoice,
   onPreviewLandingPage,
 }: VendorDashboardModalProps) {
-  const [section, setSection] = useState<AdminSection>('orders');
+  const [section, setSection] = useState<AdminSection>(() => {
+    try {
+      const saved = sessionStorage.getItem('ss-admin-active-section-v1') as AdminSection | null;
+      const allowed: AdminSection[] = [
+        'overview',
+        'monetize',
+        'categories',
+        'sliders',
+        'theme',
+        'verify',
+        'products',
+        'orders',
+        'messages',
+        'landing',
+        'tracking',
+      ];
+      return saved && allowed.includes(saved) ? saved : 'orders';
+    } catch {
+      return 'orders';
+    }
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('ss-admin-active-section-v1', section);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [section]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [paymentMessages, setPaymentMessages] = useState<PaymentMessage[]>(() =>

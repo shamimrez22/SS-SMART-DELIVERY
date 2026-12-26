@@ -19,6 +19,7 @@ import {
   signInAdminWithEmailPassword,
   signInAdminWithGoogle,
   signOutAdminFromFirebase,
+  subscribeFirebaseAuth,
 } from '../../utils/firebase';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import {
@@ -47,6 +48,47 @@ interface VendorHubProps {
   onPreviewLandingPage: (pageId: string) => void;
 }
 
+const ADMIN_SESSION_TOKEN_KEY = 'ss-admin-session-token-v1';
+const ADMIN_SESSION_NAME_KEY = 'ss-admin-session-name-v1';
+const ADMIN_FIREBASE_FLAG_KEY = 'ss-admin-firebase-active-v1';
+
+async function preloadCloudData(): Promise<void> {
+  setOrdersCloudAuthoritative(true);
+  const loadOrdersTask = fetchAdminOrdersFromFirestore()
+    .then((latestOrders) => {
+      applyAuthoritativeOrders(latestOrders);
+      void preloadImageUrls(
+        latestOrders.slice(0, 25).flatMap((o) => o.items.map((it) => it.image)),
+        25
+      );
+    })
+    .catch(() => {
+      // Live listener retries if transiently offline
+    });
+  const loadProductsTask = loadProductsFromFirestore()
+    .then((latestProducts) => {
+      if (latestProducts.length > 0) {
+        applyAuthoritativeProducts(latestProducts);
+      }
+    })
+    .catch(() => {
+      // Live listener retries if transiently offline
+    });
+  const loadMessagesTask = fetchPaymentMessagesFromFirestore()
+    .then((latestMessages) => {
+      applyAuthoritativePaymentMessages(latestMessages);
+    })
+    .catch(() => {
+      // Live listener retries if transiently offline
+    });
+  await Promise.race([
+    Promise.all([loadOrdersTask, loadProductsTask, loadMessagesTask]).then(() => undefined),
+    new Promise<void>((resolve) => {
+      window.setTimeout(resolve, 8000);
+    }),
+  ]);
+}
+
 export function VendorHub({
   open,
   orders,
@@ -62,6 +104,17 @@ export function VendorHub({
 }: VendorHubProps) {
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [firebaseAdminSession, setFirebaseAdminSession] = useState(false);
+  const [restoringSession, setRestoringSession] = useState<boolean>(() => {
+    if (!open) return false;
+    try {
+      return Boolean(
+        sessionStorage.getItem(ADMIN_SESSION_TOKEN_KEY) ||
+          sessionStorage.getItem(ADMIN_FIREBASE_FLAG_KEY) === '1'
+      );
+    } catch {
+      return false;
+    }
+  });
   const [adminUsername, setAdminUsername] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -72,14 +125,46 @@ export function VendorHub({
   const [resetting, setResetting] = useState(false);
   const tokenRef = useRef<string | null>(null);
   const pendingSignOutRef = useRef<Promise<void> | null>(null);
-  const hasOpenedRef = useRef(false);
+  const prevOpenRef = useRef<boolean>(open);
   tokenRef.current = authToken;
+
+  const persistServerSession = (token: string, username: string) => {
+    try {
+      sessionStorage.setItem(ADMIN_SESSION_TOKEN_KEY, token);
+      sessionStorage.setItem(ADMIN_SESSION_NAME_KEY, username);
+      sessionStorage.removeItem(ADMIN_FIREBASE_FLAG_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const persistFirebaseSession = (username: string) => {
+    try {
+      sessionStorage.setItem(ADMIN_FIREBASE_FLAG_KEY, '1');
+      sessionStorage.setItem(ADMIN_SESSION_NAME_KEY, username);
+      sessionStorage.removeItem(ADMIN_SESSION_TOKEN_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const clearPersistedSession = () => {
+    try {
+      sessionStorage.removeItem(ADMIN_SESSION_TOKEN_KEY);
+      sessionStorage.removeItem(ADMIN_SESSION_NAME_KEY);
+      sessionStorage.removeItem(ADMIN_FIREBASE_FLAG_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const clearAndRevokeSession = () => {
     const token = tokenRef.current;
     tokenRef.current = null;
+    clearPersistedSession();
     setAuthToken(null);
     setFirebaseAdminSession(false);
+    setRestoringSession(false);
     setAdminUsername('');
     setEmailInput('');
     setPasswordInput('');
@@ -100,17 +185,119 @@ export function VendorHub({
     setOrdersCloudAuthoritative(false);
   };
 
-  // Every time the Admin Panel opens or closes (including mobile Back), force a fresh sign-in
+  // Restore verified admin session automatically on browser refresh inside Admin Panel
   useEffect(() => {
-    if (open) {
-      hasOpenedRef.current = true;
-      clearAndRevokeSession();
-    } else if (hasOpenedRef.current) {
+    if (!open) return;
+    let cancelled = false;
+
+    let savedToken: string | null = null;
+    let savedName = '';
+    let savedFbFlag = false;
+    try {
+      savedToken = sessionStorage.getItem(ADMIN_SESSION_TOKEN_KEY);
+      savedName = sessionStorage.getItem(ADMIN_SESSION_NAME_KEY) || '';
+      savedFbFlag = sessionStorage.getItem(ADMIN_FIREBASE_FLAG_KEY) === '1';
+    } catch {
+      setRestoringSession(false);
+      return;
+    }
+
+    if (savedToken) {
+      setRestoringSession(true);
+      void fetch('/api/admin/me', {
+        headers: { Authorization: `Bearer ${savedToken}` },
+      })
+        .then((res) => readJsonSafe<{ ok?: boolean; username?: string }>(res))
+        .then(async (parsed) => {
+          if (cancelled) return;
+          if (parsed.ok && parsed.data?.ok) {
+            await Promise.all([
+              syncAdminOrdersFromServer(savedToken!, true).catch(() => {}),
+              loadProductsFromFirestore()
+                .then((latestProducts) => {
+                  if (latestProducts.length > 0) applyAuthoritativeProducts(latestProducts);
+                })
+                .catch(() => {}),
+            ]);
+            if (cancelled) return;
+            setAuthToken(savedToken);
+            setAdminUsername(parsed.data.username || savedName || 'Admin');
+          } else {
+            clearPersistedSession();
+          }
+        })
+        .catch(() => {
+          if (!cancelled) clearPersistedSession();
+        })
+        .finally(() => {
+          if (!cancelled) setRestoringSession(false);
+        });
+    } else if (savedFbFlag) {
+      setRestoringSession(true);
+      let resolved = false;
+      const timeout = window.setTimeout(() => {
+        if (!cancelled && !resolved) {
+          resolved = true;
+          clearPersistedSession();
+          setRestoringSession(false);
+        }
+      }, 6000);
+
+      const unsubAuth = subscribeFirebaseAuth((fbUser) => {
+        if (cancelled || resolved) return;
+        resolved = true;
+        window.clearTimeout(timeout);
+        if (fbUser && isVerifiedFirebaseAdmin(fbUser)) {
+          void preloadCloudData().finally(() => {
+            if (cancelled) return;
+            setFirebaseAdminSession(true);
+            setAdminUsername(fbUser.email || savedName || ADMIN_FIREBASE_EMAIL);
+            setRestoringSession(false);
+          });
+        } else {
+          clearPersistedSession();
+          setRestoringSession(false);
+        }
+      });
+
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timeout);
+        unsubAuth();
+      };
+    } else {
+      setRestoringSession(false);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  // Only revoke session when the panel actually closes (true -> false)
+  useEffect(() => {
+    if (prevOpenRef.current && !open) {
       clearAndRevokeSession();
     }
+    prevOpenRef.current = open;
   }, [open]);
 
   if (!open) return null;
+
+  if (restoringSession && !authToken && !firebaseAdminSession) {
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-[#F8FAFC] flex items-center justify-center p-4 no-print"
+        role="status"
+        aria-live="polite"
+      >
+        <div className="flex items-center gap-3 px-5 py-3.5 bg-white border border-[#CBD5E1] rounded-xs shadow-sm text-xs font-extrabold text-[#007562]">
+          <span className="w-4 h-4 rounded-full border-2 border-[#007562] border-t-transparent animate-spin" />
+          <span>অ্যাডমিন প্যানেল রিলোড হচ্ছে...</span>
+        </div>
+      </div>
+    );
+  }
 
   const handleLogout = () => {
     clearAndRevokeSession();
@@ -140,51 +327,16 @@ export function VendorHub({
     }
   };
 
-  const preloadCloudData = async () => {
-    setOrdersCloudAuthoritative(true);
-    const loadOrdersTask = fetchAdminOrdersFromFirestore()
-      .then((latestOrders) => {
-        applyAuthoritativeOrders(latestOrders);
-        void preloadImageUrls(
-          latestOrders.slice(0, 25).flatMap((o) => o.items.map((it) => it.image)),
-          25
-        );
-      })
-      .catch(() => {
-        // Live listener retries if transiently offline
-      });
-    const loadProductsTask = loadProductsFromFirestore()
-      .then((latestProducts) => {
-        if (latestProducts.length > 0) {
-          applyAuthoritativeProducts(latestProducts);
-        }
-      })
-      .catch(() => {
-        // Live listener retries if transiently offline
-      });
-    const loadMessagesTask = fetchPaymentMessagesFromFirestore()
-      .then((latestMessages) => {
-        applyAuthoritativePaymentMessages(latestMessages);
-      })
-      .catch(() => {
-        // Live listener retries if transiently offline
-      });
-    await Promise.race([
-      Promise.all([loadOrdersTask, loadProductsTask, loadMessagesTask]).then(() => undefined),
-      new Promise<void>((resolve) => {
-        window.setTimeout(resolve, 8000);
-      }),
-    ]);
-  };
-
   const signInViaFirebaseFallback = async (identifier: string, password: string) => {
     if (pendingSignOutRef.current) {
       await pendingSignOutRef.current;
     }
     const user = await signInAdminWithEmailPassword(identifier, password);
     await preloadCloudData();
+    const resolvedName = user.email || ADMIN_FIREBASE_EMAIL;
+    persistFirebaseSession(resolvedName);
     setFirebaseAdminSession(true);
-    setAdminUsername(user.email || ADMIN_FIREBASE_EMAIL);
+    setAdminUsername(resolvedName);
     setEmailInput('');
     setPasswordInput('');
   };
@@ -205,8 +357,10 @@ export function VendorHub({
         );
       }
       await preloadCloudData();
+      const resolvedName = user.email || ADMIN_FIREBASE_EMAIL;
+      persistFirebaseSession(resolvedName);
       setFirebaseAdminSession(true);
-      setAdminUsername(user.email || ADMIN_FIREBASE_EMAIL);
+      setAdminUsername(resolvedName);
       setEmailInput('');
       setPasswordInput('');
     } catch (err) {
@@ -260,8 +414,10 @@ export function VendorHub({
           })
           .catch(() => {}),
       ]);
+      const resolvedName = parsed.data.username || identifier;
+      persistServerSession(parsed.data.token, resolvedName);
       setAuthToken(parsed.data.token);
-      setAdminUsername(parsed.data.username || identifier);
+      setAdminUsername(resolvedName);
       setEmailInput('');
       setPasswordInput('');
     } catch (err) {

@@ -278,7 +278,26 @@ export default function App() {
   const [directOrderItems, setDirectOrderItems] = useState<CartItem[] | null>(null);
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('lp') || params.get('product')) return false;
+      return sessionStorage.getItem('ss-admin-panel-open-v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      if (adminOpen) {
+        sessionStorage.setItem('ss-admin-panel-open-v1', '1');
+      } else {
+        sessionStorage.removeItem('ss-admin-panel-open-v1');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [adminOpen]);
   const [paymentModalMethod, setPaymentModalMethod] = useState<'bkash' | 'nagad' | null>(null);
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
   const [feedbackToast, setFeedbackToast] = useState('');
