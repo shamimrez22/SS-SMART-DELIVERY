@@ -309,11 +309,11 @@ firebase-applet-config.json
 firebase-blueprint.json
 firestore.rules
 eslint.config.mjs
+netlify.toml
 vercel.json
 README.md
 public/
   .htaccess               # Apache/cPanel SPA fallback + MIME + caching
-  _redirects              # Netlify/Cloudflare Pages SPA fallback
   favicon.svg
   robots.txt
 scripts/
@@ -354,7 +354,7 @@ src/
 
 - **Development:** \`npm run dev\` (Express + Vite middlewares on port 3000)
 - **Typecheck:** \`npm run lint\` (\`tsc --noEmit\`)
-- **Static Hosting (cPanel / Shared Hosting / Netlify / Vercel / Cloudflare Pages):** \`npm run build\` → upload contents of \`dist/\` (includes \`.htaccess\` and \`_redirects\`; Vercel uses \`vercel.json\`).
+- **Static Hosting (cPanel / Shared Hosting / Cloudflare / Netlify / Vercel):** \`npm run build\` → upload contents of \`dist/\` (cPanel uses \`.htaccess\`, Netlify uses \`netlify.toml\`, Vercel uses \`vercel.json\`, Cloudflare handles SPA routing automatically without \`_redirects\`).
 - **Node.js VPS Hosting:** \`npm install && npm run build && npm start\`
 - **WordPress Plugin:** \`npm run build:wp\` (\`vite build --base=./ && node scripts/build-wp-plugin.mjs\`) → upload ZIP in **WordPress Admin → Plugins → Add New → Upload Plugin**, activate, and place shortcode \`[ss_smart_delivery]\` on any page (optional backend URL supported in plugin settings).
 

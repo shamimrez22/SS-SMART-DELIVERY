@@ -60,13 +60,13 @@ The new name, logo, tagline, and favicon update **automatically everywhere acros
 2. Upload **all contents** inside the `dist/` folder (including hidden `.htaccess`) to your domain's `public_html/` directory via cPanel File Manager or FTP.
 3. Done — Apache SPA routing (`public/.htaccess`) is already included.
 
-### Option B: Netlify / Cloudflare Pages (Free & Fast)
+### Option B: Cloudflare Pages / Workers & Netlify (Free & Fast)
 1. Push this repo to your GitHub account.
-2. Connect the repo in Netlify or Cloudflare Pages.
+2. Connect the repo in Cloudflare Pages / Workers or Netlify.
 3. Use build settings:
    - **Build command:** `npm run build`
-   - **Publish directory:** `dist`
-4. SPA routing (`public/_redirects`) is already configured.
+   - **Publish / Output directory:** `dist`
+4. SPA routing is automatic on **Cloudflare** (no `_redirects` file needed — avoids infinite-loop errors during deploy). **Netlify** automatically uses `netlify.toml`.
 
 ### Option C: Vercel
 1. Import the GitHub repository in Vercel.
