@@ -1,4 +1,3 @@
-import { DEFAULT_SPECIAL_OFFERS } from '../data/mockData';
 import type { HeroSlide, SpecialOfferSettings } from '../types';
 import {
   deleteHeroSlideFromFirestore,
@@ -20,14 +19,24 @@ let cloudOffersSyncedFlag = false;
 let lastCloudSlides: HeroSlide[] | null = null;
 let memoryOffers: SpecialOfferSettings | null = null;
 
+const EMPTY_INITIAL_OFFERS: SpecialOfferSettings = {
+  popupEnabled: false,
+  popupTitle: '',
+  popupSubtitle: '',
+  popupCouponCode: '',
+  popupDiscountText: '',
+  promoBannerTitle: '',
+  promoBannerText: '',
+  heroSlides: [],
+};
+
 function normalizeOffers(incoming: Partial<SpecialOfferSettings>): SpecialOfferSettings {
   return {
-    ...DEFAULT_SPECIAL_OFFERS,
+    ...EMPTY_INITIAL_OFFERS,
     ...incoming,
-    heroSlides:
-      Array.isArray(incoming.heroSlides) && incoming.heroSlides.length > 0
-        ? incoming.heroSlides
-        : getSpecialOffers().heroSlides,
+    heroSlides: Array.isArray(incoming.heroSlides)
+      ? incoming.heroSlides
+      : getSpecialOffers().heroSlides,
   };
 }
 
@@ -108,9 +117,9 @@ function hydrateOffers(): void {
     }
   });
 
-  subscribeLiveHeroSlidesFromFirestore((remoteSlides) => {
+  subscribeLiveHeroSlidesFromFirestore((remoteSlides, serverConfirmed) => {
     lastCloudSlides = remoteSlides;
-    if (remoteSlides.length > 0) {
+    if (remoteSlides.length > 0 || cloudOffersSyncedFlag || serverConfirmed) {
       cloudOffersAuthoritative = true;
       persistAndEmit({ ...getSpecialOffers(), heroSlides: remoteSlides });
     }
@@ -158,19 +167,16 @@ export function getSpecialOffers(): SpecialOfferSettings {
   if (memoryOffers) return memoryOffers;
   try {
     const raw = localStorage.getItem(OFFERS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SPECIAL_OFFERS;
+    if (!raw) return EMPTY_INITIAL_OFFERS;
     const parsed = JSON.parse(raw) as Partial<SpecialOfferSettings>;
     memoryOffers = {
-      ...DEFAULT_SPECIAL_OFFERS,
+      ...EMPTY_INITIAL_OFFERS,
       ...parsed,
-      heroSlides:
-        Array.isArray(parsed.heroSlides) && parsed.heroSlides.length > 0
-          ? parsed.heroSlides
-          : DEFAULT_SPECIAL_OFFERS.heroSlides,
+      heroSlides: Array.isArray(parsed.heroSlides) ? parsed.heroSlides : [],
     };
     return memoryOffers;
   } catch {
-    return DEFAULT_SPECIAL_OFFERS;
+    return EMPTY_INITIAL_OFFERS;
   }
 }
 

@@ -204,14 +204,14 @@ export function getLandingPages(): LandingPageConfig[] {
   try {
     const raw = localStorage.getItem(LANDING_PAGES_STORAGE_KEY);
     if (!raw) {
-      memoryPages = DEFAULT_LANDING_PAGES;
+      memoryPages = [];
       return memoryPages;
     }
     const parsed = JSON.parse(raw);
-    memoryPages = Array.isArray(parsed) ? (parsed as LandingPageConfig[]) : DEFAULT_LANDING_PAGES;
+    memoryPages = Array.isArray(parsed) ? (parsed as LandingPageConfig[]) : [];
     return memoryPages;
   } catch {
-    memoryPages = DEFAULT_LANDING_PAGES;
+    memoryPages = [];
     return memoryPages;
   }
 }

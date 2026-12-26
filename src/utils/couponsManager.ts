@@ -1,4 +1,3 @@
-import { COUPONS } from '../data/mockData';
 import type { CouponDefinition } from '../types';
 import {
   deleteCouponFromFirestore,
@@ -12,11 +11,6 @@ import { subscribeRealtimeEvent } from './realtimeSync';
 
 export const COUPONS_STORAGE_KEY = 'bt-coupons-v2';
 export const COUPONS_UPDATED_EVENT = 'bt-coupons-updated';
-
-const DEFAULT_COUPONS_WITH_STATUS: CouponDefinition[] = COUPONS.map((c) => ({
-  ...c,
-  active: true,
-}));
 
 let realtimeAttached = false;
 let hydratedFromServer = false;
@@ -120,16 +114,13 @@ export function getCoupons(): CouponDefinition[] {
   if (memoryCoupons) return memoryCoupons;
   try {
     const raw = localStorage.getItem(COUPONS_STORAGE_KEY);
-    if (!raw) return DEFAULT_COUPONS_WITH_STATUS;
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return DEFAULT_COUPONS_WITH_STATUS;
-    memoryCoupons =
-      parsed.length > 0 || cloudCouponsSyncedFlag
-        ? (parsed as CouponDefinition[])
-        : DEFAULT_COUPONS_WITH_STATUS;
+    if (!Array.isArray(parsed)) return [];
+    memoryCoupons = parsed as CouponDefinition[];
     return memoryCoupons;
   } catch {
-    return DEFAULT_COUPONS_WITH_STATUS;
+    return [];
   }
 }
 

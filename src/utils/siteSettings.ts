@@ -15,34 +15,82 @@ let realtimeAttached = false;
 let cloudSettingsAuthoritative = false;
 let memorySettings: SiteSettings | null = null;
 
+const BLANK_INITIAL_SITE_SETTINGS: SiteSettings = {
+  siteName: 'SS SMART DELIVERY',
+  siteNameEn: 'SS SMART DELIVERY',
+  logoUrl: '',
+  faviconUrl: '',
+  tagline: '',
+  ownerName: '',
+  phone: '',
+  whatsapp: '',
+  email: '',
+  address: '',
+  description: '',
+  dhakaDeliveryCharge: 0,
+  outsideDeliveryCharge: 0,
+  freeDeliveryThreshold: 0,
+  noticeBarText: '',
+  showNoticeBar: false,
+  showCategoryStrip: false,
+  announcementBadge: 'ANNOUNCEMENT',
+  announcementTopEnabled: false,
+  announcementTopText: '',
+  announcementMiddleEnabled: false,
+  announcementMiddleText: '',
+  announcementBottomEnabled: false,
+  announcementBottomText: '',
+  facebookUrl: '',
+  instagramUrl: '',
+  youtubeUrl: '',
+  tiktokUrl: '',
+  messengerUrl: '',
+  websiteUrl: '',
+  privacyUrl: '',
+  termsUrl: '',
+  refundPolicyUrl: '',
+  shippingPolicyUrl: '',
+  metaPixelEnabled: false,
+  metaPixelId: '',
+  gridCols: 5,
+  showLiveSupport: false,
+  seoTitle: DEFAULT_SITE_SETTINGS.seoTitle,
+  seoKeywords: DEFAULT_SITE_SETTINGS.seoKeywords,
+  seoDescription: DEFAULT_SITE_SETTINGS.seoDescription,
+};
+
 function normalizeSettings(parsed: Partial<SiteSettings>): SiteSettings {
   return {
-    ...DEFAULT_SITE_SETTINGS,
+    ...BLANK_INITIAL_SITE_SETTINGS,
     ...parsed,
+    siteName:
+      typeof parsed.siteName === 'string' && parsed.siteName.trim()
+        ? parsed.siteName
+        : BLANK_INITIAL_SITE_SETTINGS.siteName,
     logoUrl: typeof parsed.logoUrl === 'string' ? parsed.logoUrl.trim() : '',
     faviconUrl: typeof parsed.faviconUrl === 'string' ? parsed.faviconUrl.trim() : '',
     dhakaDeliveryCharge: Number.isFinite(Number(parsed.dhakaDeliveryCharge))
       ? Number(parsed.dhakaDeliveryCharge)
-      : DEFAULT_SITE_SETTINGS.dhakaDeliveryCharge,
+      : 0,
     outsideDeliveryCharge: Number.isFinite(Number(parsed.outsideDeliveryCharge))
       ? Number(parsed.outsideDeliveryCharge)
-      : DEFAULT_SITE_SETTINGS.outsideDeliveryCharge,
+      : 0,
     freeDeliveryThreshold: Number.isFinite(Number(parsed.freeDeliveryThreshold))
       ? Number(parsed.freeDeliveryThreshold)
-      : DEFAULT_SITE_SETTINGS.freeDeliveryThreshold,
+      : 0,
     metaPixelEnabled: Boolean(parsed.metaPixelEnabled),
     seoTitle:
       typeof parsed.seoTitle === 'string' && parsed.seoTitle.trim()
         ? parsed.seoTitle
-        : DEFAULT_SITE_SETTINGS.seoTitle,
+        : BLANK_INITIAL_SITE_SETTINGS.seoTitle,
     seoKeywords:
       typeof parsed.seoKeywords === 'string' && parsed.seoKeywords.trim()
         ? parsed.seoKeywords
-        : DEFAULT_SITE_SETTINGS.seoKeywords,
+        : BLANK_INITIAL_SITE_SETTINGS.seoKeywords,
     seoDescription:
       typeof parsed.seoDescription === 'string' && parsed.seoDescription.trim()
         ? parsed.seoDescription
-        : DEFAULT_SITE_SETTINGS.seoDescription,
+        : BLANK_INITIAL_SITE_SETTINGS.seoDescription,
   };
 }
 
@@ -61,11 +109,11 @@ export function getSiteSettings(): SiteSettings {
   if (memorySettings) return memorySettings;
   try {
     const raw = localStorage.getItem(SITE_SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SITE_SETTINGS;
+    if (!raw) return BLANK_INITIAL_SITE_SETTINGS;
     memorySettings = normalizeSettings(JSON.parse(raw) as Partial<SiteSettings>);
     return memorySettings;
   } catch {
-    return DEFAULT_SITE_SETTINGS;
+    return BLANK_INITIAL_SITE_SETTINGS;
   }
 }
 
