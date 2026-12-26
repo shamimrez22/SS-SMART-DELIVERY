@@ -12,13 +12,36 @@ import { subscribeRealtimeEvent } from './realtimeSync';
 
 export const CATEGORIES_STORAGE_KEY = 'bt-categories-v2';
 export const CATEGORIES_UPDATED_EVENT = 'bt-categories-updated';
+export const CATEGORIES_READY_EVENT = 'bt-categories-ready';
 
 let realtimeAttached = false;
 let hydratedFromServer = false;
 let cloudCategoriesAuthoritative = false;
 let cloudCategoriesSyncedFlag = false;
+let liveCategoriesResolved = false;
 let lastCloudCategories: Category[] | null = null;
 let memoryCategories: Category[] | null = null;
+
+function markCategoriesResolved(): void {
+  if (liveCategoriesResolved) return;
+  liveCategoriesResolved = true;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(CATEGORIES_READY_EVENT));
+  }
+}
+
+export function hasLiveCategoriesResolved(): boolean {
+  if (liveCategoriesResolved) return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = localStorage.getItem(CATEGORIES_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0;
+  } catch {
+    return false;
+  }
+}
 
 function persistAndEmit(next: Category[]): void {
   memoryCategories = next;
@@ -61,6 +84,7 @@ function hydrateCategories(): void {
       if (lastCloudCategories !== null) {
         cloudCategoriesAuthoritative = true;
         persistAndEmit(lastCloudCategories);
+        markCategoriesResolved();
       }
     }
   });
@@ -70,6 +94,7 @@ function hydrateCategories(): void {
     if (remote.length > 0 || cloudCategoriesSyncedFlag || serverConfirmed) {
       cloudCategoriesAuthoritative = true;
       persistAndEmit(remote);
+      markCategoriesResolved();
     }
   });
 

@@ -2005,7 +2005,15 @@ async function createServer(): Promise<void> {
         const indexPath = path.resolve(__dirname, 'index.html');
         const template = fs.readFileSync(indexPath, 'utf-8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, template);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(injectOgMeta(transformed, ogMeta));
+        res
+          .status(200)
+          .set({
+            'Content-Type': 'text/html',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+            Pragma: 'no-cache',
+            Expires: '0',
+          })
+          .end(injectOgMeta(transformed, ogMeta));
       } catch (err) {
         next(err);
       }
@@ -2017,6 +2025,9 @@ async function createServer(): Promise<void> {
     app.get('*', async (req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
         const ogMeta = await resolveOgMeta(req);
         if (ogMeta) {
           const html = fs.readFileSync(indexFile, 'utf-8');

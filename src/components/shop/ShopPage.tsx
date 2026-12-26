@@ -13,6 +13,7 @@ interface ShopPageProps {
   initialQuery?: string;
   gridCols?: StoreGridColumns;
   initialSearchOpen?: boolean;
+  isLoading?: boolean;
   onQuickView: (product: Product) => void;
   onAddToCart: (product: Product) => void;
   onOrderNow?: (product: Product) => void;
@@ -36,6 +37,7 @@ export function ShopPage({
   initialCategory = 'all',
   initialQuery = '',
   gridCols = 6,
+  isLoading = false,
   onQuickView,
   onAddToCart,
   onOrderNow,
@@ -245,23 +247,41 @@ export function ShopPage({
 
       {/* Product Grid (Max 100 DOM nodes rendered per page) */}
       {visibleProducts.length === 0 ? (
-        <div className="glass-surface rounded-sm p-12 text-center space-y-3">
-          <p className="text-lg font-bold text-[#0B1E40]">NO PRODUCTS MATCH YOUR FILTER</p>
-          <p className="text-xs text-gray-500">TRY ANOTHER CATEGORY OR RESET YOUR SEARCH.</p>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedCategory('all');
-              setOnlyInStock(false);
-              setMinPrice('');
-              setMaxPrice('');
-              clearSearch();
-            }}
-            className="mt-2 px-5 py-2.5 bg-[#F26522] text-white rounded-sm text-xs font-extrabold hover:bg-[#D95316] transition-colors cursor-pointer"
-          >
-            RESET FILTERS
-          </button>
-        </div>
+        isLoading ? (
+          <div className={`grid ${GRID_COL_CLASSES[gridCols] || GRID_COL_CLASSES[6]} gap-2.5 sm:gap-3`}>
+            {Array.from({ length: gridCols === 4 ? 8 : gridCols === 5 ? 10 : 12 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="bg-white border border-gray-200 rounded-sm overflow-hidden"
+              >
+                <div className="aspect-square bg-slate-100" />
+                <div className="p-2.5 space-y-2">
+                  <div className="h-3 bg-slate-100 rounded-xs w-4/5" />
+                  <div className="h-3 bg-slate-100 rounded-xs w-2/5" />
+                  <div className="h-7 bg-slate-100 rounded-xs w-full mt-1" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="glass-surface rounded-sm p-12 text-center space-y-3">
+            <p className="text-lg font-bold text-[#0B1E40]">NO PRODUCTS MATCH YOUR FILTER</p>
+            <p className="text-xs text-gray-500">TRY ANOTHER CATEGORY OR RESET YOUR SEARCH.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory('all');
+                setOnlyInStock(false);
+                setMinPrice('');
+                setMaxPrice('');
+                clearSearch();
+              }}
+              className="mt-2 px-5 py-2.5 bg-[#F26522] text-white rounded-sm text-xs font-extrabold hover:bg-[#D95316] transition-colors cursor-pointer"
+            >
+              RESET FILTERS
+            </button>
+          </div>
+        )
       ) : (
         <>
           <div className={`grid ${GRID_COL_CLASSES[gridCols] || GRID_COL_CLASSES[6]} gap-2.5 sm:gap-3`}>

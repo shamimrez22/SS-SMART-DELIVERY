@@ -64,7 +64,12 @@ import type {
 import { loadMyOrdersFromFirestore, signOutAdminFromFirebase } from './utils/firebase';
 import { readJsonSafe } from './utils/http';
 import { extractLocalCustomerUserId, isLocalCustomerToken } from './utils/localAuth';
-import { getCategories, subscribeCategories } from './utils/categoryManager';
+import {
+  CATEGORIES_READY_EVENT,
+  getCategories,
+  hasLiveCategoriesResolved,
+  subscribeCategories,
+} from './utils/categoryManager';
 import { getCoupons, subscribeCoupons } from './utils/couponsManager';
 import { getDiscountedPrice } from './utils/formatters';
 import {
@@ -77,7 +82,9 @@ import { getOrders, subscribeOrders } from './utils/ordersManager';
 import {
   addProductReview,
   getProducts,
+  hasLiveProductsResolved,
   preloadImageUrls,
+  PRODUCTS_READY_EVENT,
   subscribeProducts,
 } from './utils/productsManager';
 import {
@@ -115,6 +122,10 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>(() => getOrders());
   const [offers, setOffers] = useState<SpecialOfferSettings>(() => getSpecialOffers());
   const [offersResolved, setOffersResolved] = useState<boolean>(() => hasLiveOffersResolved());
+  const [productsResolved, setProductsResolved] = useState<boolean>(() => hasLiveProductsResolved());
+  const [categoriesResolved, setCategoriesResolved] = useState<boolean>(() =>
+    hasLiveCategoriesResolved()
+  );
 
   const [activePage, setActivePage] = useState<ActivePage>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -345,7 +356,11 @@ export default function App() {
 
   useEffect(() => {
     const handleOffersReady = () => setOffersResolved(true);
+    const handleProductsReady = () => setProductsResolved(true);
+    const handleCategoriesReady = () => setCategoriesResolved(true);
     window.addEventListener(OFFERS_READY_EVENT, handleOffersReady);
+    window.addEventListener(PRODUCTS_READY_EVENT, handleProductsReady);
+    window.addEventListener(CATEGORIES_READY_EVENT, handleCategoriesReady);
     const unsubs = [
       subscribeSiteSettings(setSettings),
       subscribeProducts(setProducts),
@@ -357,6 +372,8 @@ export default function App() {
     ];
     return () => {
       window.removeEventListener(OFFERS_READY_EVENT, handleOffersReady);
+      window.removeEventListener(PRODUCTS_READY_EVENT, handleProductsReady);
+      window.removeEventListener(CATEGORIES_READY_EVENT, handleCategoriesReady);
       unsubs.forEach((fn) => fn());
     };
   }, []);
@@ -1369,13 +1386,34 @@ export default function App() {
               onExplore={(cat) => navigate('shop', cat || 'all')}
             />
 
-            {settings.showCategoryStrip !== false && (
+            {settings.showCategoryStrip !== false && categories.length > 0 ? (
               <CategoryStrip
                 categories={categories}
                 products={products}
                 activeCategoryKey={activeHomeCategory?.key}
                 onSelectCategory={(catSlug) => navigate('shop', catSlug || 'all')}
               />
+            ) : (
+              !categoriesResolved && (
+                <section
+                  aria-hidden="true"
+                  className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-2 pb-1"
+                >
+                  <div className="flex overflow-hidden gap-1.5 md:gap-2 pb-0.5">
+                    {Array.from({ length: 8 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="bg-white rounded-[4px] border border-[#E5E7EB] w-[88px] sm:w-[104px] shrink-0 md:w-auto md:min-w-0 md:flex-1 md:shrink overflow-hidden"
+                      >
+                        <div className="w-full h-[64px] sm:h-[76px] lg:h-[90px] bg-slate-100" />
+                        <div className="h-[26px] px-2 flex items-center justify-center">
+                          <div className="h-2.5 w-3/4 bg-slate-100 rounded-xs" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )
             )}
 
             {settings.announcementMiddleEnabled && settings.announcementMiddleText?.trim() && (
@@ -1394,11 +1432,14 @@ export default function App() {
                 title={
                   activeHomeCategory
                     ? `${activeHomeCategory.label} (${activeHomeCategory.products.length})`
-                    : `LATEST PRODUCTS (${products.length})`
+                    : productsResolved || products.length > 0
+                      ? `LATEST PRODUCTS (${products.length})`
+                      : 'LATEST PRODUCTS'
                 }
                 products={homeProducts}
                 wishlistIds={wishlistIds}
                 gridCols={settings.gridCols}
+                isLoading={!productsResolved && products.length === 0}
                 onQuickView={handleOpenProduct}
                 onAddToCart={(prod) => handleAddToCart(prod, 1)}
                 onOrderNow={(prod) => handleDirectOrder(prod, 1)}
@@ -1406,16 +1447,18 @@ export default function App() {
                 onViewAll={() => navigate('shop', activeHomeCategory?.slug || 'all')}
               />
 
-              <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pb-4">
-                <div className="glass-surface rounded-sm px-3 sm:px-4">
-                  <PaginationBar
-                    currentPage={safeHomePage}
-                    totalItems={activeHomeProducts.length}
-                    pageSize={HOME_PAGE_SIZE}
-                    onPageChange={handleHomePageChange}
-                  />
+              {(productsResolved || activeHomeProducts.length > 0) && (
+                <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pb-4">
+                  <div className="glass-surface rounded-sm px-3 sm:px-4">
+                    <PaginationBar
+                      currentPage={safeHomePage}
+                      totalItems={activeHomeProducts.length}
+                      pageSize={HOME_PAGE_SIZE}
+                      onPageChange={handleHomePageChange}
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Recently Viewed Products */}
@@ -1444,6 +1487,7 @@ export default function App() {
             initialCategory={shopCategory}
             initialQuery={submittedSearch}
             gridCols={settings.gridCols}
+            isLoading={!productsResolved && products.length === 0}
             onQuickView={handleOpenProduct}
             onAddToCart={(p) => handleAddToCart(p, 1)}
             onOrderNow={(p) => handleDirectOrder(p, 1)}

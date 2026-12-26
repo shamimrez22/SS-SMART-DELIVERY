@@ -8,6 +8,7 @@ interface ProductGridProps {
   products: Product[];
   wishlistIds: string[];
   gridCols?: StoreGridColumns;
+  isLoading?: boolean;
   onQuickView: (product: Product) => void;
   onAddToCart: (product: Product) => void;
   onOrderNow?: (product: Product) => void;
@@ -27,6 +28,7 @@ export function ProductGrid({
   products,
   wishlistIds,
   gridCols = 6,
+  isLoading = false,
   onQuickView,
   onAddToCart,
   onOrderNow,
@@ -34,6 +36,7 @@ export function ProductGrid({
   onViewAll,
 }: ProductGridProps) {
   const wishlistSet = useMemo(() => new Set(wishlistIds), [wishlistIds]);
+  const skeletonCount = gridCols === 4 ? 8 : gridCols === 5 ? 10 : 12;
 
   return (
     <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 py-2 sm:py-2.5">
@@ -62,9 +65,27 @@ export function ProductGrid({
       )}
 
       {products.length === 0 ? (
-        <div className="bg-white border border-gray-200 rounded-sm p-10 text-center text-sm text-gray-500">
-          NO PRODUCTS FOUND.
-        </div>
+        isLoading ? (
+          <div className={`grid ${GRID_COL_CLASSES[gridCols] || GRID_COL_CLASSES[6]} gap-2.5 sm:gap-3`}>
+            {Array.from({ length: skeletonCount }).map((_, idx) => (
+              <div
+                key={idx}
+                className="bg-white border border-gray-200 rounded-sm overflow-hidden"
+              >
+                <div className="aspect-square bg-slate-100" />
+                <div className="p-2.5 space-y-2">
+                  <div className="h-3 bg-slate-100 rounded-xs w-4/5" />
+                  <div className="h-3 bg-slate-100 rounded-xs w-2/5" />
+                  <div className="h-7 bg-slate-100 rounded-xs w-full mt-1" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="bg-white border border-gray-200 rounded-sm p-10 text-center text-sm text-gray-500">
+            NO PRODUCTS FOUND.
+          </div>
+        )
       ) : (
         <div className={`grid ${GRID_COL_CLASSES[gridCols] || GRID_COL_CLASSES[6]} gap-2.5 sm:gap-3`}>
           {products.map((product, idx) => (

@@ -68,7 +68,7 @@ function markProductsResolved(): void {
 }
 
 export function hasLiveProductsResolved(): boolean {
-  return liveProductsResolved;
+  return liveProductsResolved || hasPersistedProductCache();
 }
 
 export function applyAuthoritativeProducts(next: Product[]): void {
