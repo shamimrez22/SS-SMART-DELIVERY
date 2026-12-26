@@ -831,7 +831,7 @@ export function LandingPageView({
                           type="text"
                           name="lp_fld_2"
                           required
-                          inputMode="tel"
+                          inputMode="numeric"
                           enterKeyHint="next"
                           {...NO_AUTOFILL_INPUT_PROPS}
                           value={phone}

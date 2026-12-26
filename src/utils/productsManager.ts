@@ -1,4 +1,3 @@
-import { DEFAULT_PRODUCTS } from '../data/mockData';
 import type { Product, ProductReview } from '../types';
 import {
   deleteProductFromFirestore,
@@ -103,14 +102,14 @@ function readInitialSync(): Product[] {
   try {
     const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
     if (!raw) {
-      memoryCache = DEFAULT_PRODUCTS;
+      memoryCache = [];
       return memoryCache;
     }
     const parsed = JSON.parse(raw);
-    memoryCache = Array.isArray(parsed) ? (parsed as Product[]) : DEFAULT_PRODUCTS;
+    memoryCache = Array.isArray(parsed) ? (parsed as Product[]) : [];
     return memoryCache;
   } catch {
-    memoryCache = DEFAULT_PRODUCTS;
+    memoryCache = [];
     return memoryCache;
   }
 }
@@ -130,8 +129,19 @@ export function hasPersistedProductCache(): boolean {
 export function hydrateProductsFromDB(): void {
   if (!hydratedFromIdb && typeof window !== 'undefined') {
     hydratedFromIdb = true;
+    let explicitlyEmpty = false;
+    try {
+      const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length === 0) explicitlyEmpty = true;
+      }
+    } catch {
+      // ignore
+    }
     void idbGet<Product[]>(PRODUCTS_STORAGE_KEY).then((stored) => {
       if (
+        !explicitlyEmpty &&
         Array.isArray(stored) &&
         stored.length > 0 &&
         !hydratedFromServer &&

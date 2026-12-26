@@ -192,9 +192,9 @@ export function VendorDashboardModal({
         'landing',
         'tracking',
       ];
-      return saved && allowed.includes(saved) ? saved : 'orders';
+      return saved && allowed.includes(saved) ? saved : 'overview';
     } catch {
-      return 'orders';
+      return 'overview';
     }
   });
   useEffect(() => {

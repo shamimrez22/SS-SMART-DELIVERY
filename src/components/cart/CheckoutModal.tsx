@@ -427,7 +427,7 @@ export function CheckoutModal({
                     type="text"
                     name="co_fld_2"
                     required
-                    inputMode="tel"
+                    inputMode="numeric"
                     enterKeyHint="next"
                     {...NO_AUTOFILL_INPUT_PROPS}
                     value={customerPhone}
@@ -731,7 +731,7 @@ export function CheckoutModal({
                           <input
                             type="text"
                             name="co_fld_7"
-                            inputMode="tel"
+                            inputMode="numeric"
                             enterKeyHint="next"
                             {...NO_AUTOFILL_INPUT_PROPS}
                             value={paymentSenderNumber}

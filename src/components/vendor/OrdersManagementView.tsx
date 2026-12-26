@@ -4,6 +4,7 @@ import {
   Copy,
   Download,
   Edit3,
+  Eye,
   FileText,
   PencilLine,
   Phone,
@@ -122,6 +123,7 @@ export function OrdersManagementView({
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [detailsOrder, setDetailsOrder] = useState<Order | null>(null);
   const [deletingOrder, setDeletingOrder] = useState<Order | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -651,7 +653,12 @@ export function OrdersManagementView({
                 return (
                   <tr
                     key={order.id}
-                    className={`align-middle transition-colors ${
+                    onClick={(e) => {
+                      const target = e.target as HTMLElement;
+                      if (target.closest('button, a, input, select, textarea, label')) return;
+                      setDetailsOrder(order);
+                    }}
+                    className={`align-middle transition-colors cursor-pointer ${
                       checked
                         ? 'bg-[#BBF7D0]'
                         : isNewOrder
@@ -1073,32 +1080,43 @@ export function OrdersManagementView({
                       </select>
                     </td>
 
-                    {/* 7. ACTION BUTTONS (Invoice / Edit / Delete) */}
+                    {/* 7. ACTION BUTTONS (Invoice / Edit / Delete + Details Popup) */}
                     <td className="py-1.5 px-2 align-middle">
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex flex-col items-end gap-1">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onOpenInvoice(order)}
+                            title="PRINT INVOICE / PDF"
+                            className="w-7 h-7 border border-[#F59E0B] bg-[#FFFBEB] hover:bg-[#F59E0B] text-[#B45309] hover:text-white rounded-[3px] flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <FileText className="w-3.5 h-3.5" strokeWidth={2.2} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(order)}
+                            title="EDIT ORDER"
+                            className="w-7 h-7 border border-[#3B82F6] bg-[#EFF6FF] hover:bg-[#2563EB] text-[#1D4ED8] hover:text-white rounded-[3px] flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" strokeWidth={2.2} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingOrder(order)}
+                            title="DELETE ORDER"
+                            className="w-7 h-7 border border-[#EF4444] bg-[#FEF2F2] hover:bg-[#DC2626] text-[#B91C1C] hover:text-white rounded-[3px] flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" strokeWidth={2.2} />
+                          </button>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => onOpenInvoice(order)}
-                          title="PRINT INVOICE / PDF"
-                          className="w-7 h-7 border border-[#F59E0B] bg-[#FFFBEB] hover:bg-[#F59E0B] text-[#B45309] hover:text-white rounded-[3px] flex items-center justify-center cursor-pointer transition-colors"
+                          onClick={() => setDetailsOrder(order)}
+                          title="VIEW & COPY FULL ORDER DETAILS"
+                          className="w-[92px] h-6 inline-flex items-center justify-center gap-1 bg-[#0B3D2E] hover:bg-[#007562] text-white text-[10.5px] font-extrabold rounded-[3px] cursor-pointer transition-colors"
                         >
-                          <FileText className="w-3.5 h-3.5" strokeWidth={2.2} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(order)}
-                          title="EDIT ORDER"
-                          className="w-7 h-7 border border-[#3B82F6] bg-[#EFF6FF] hover:bg-[#2563EB] text-[#1D4ED8] hover:text-white rounded-[3px] flex items-center justify-center cursor-pointer transition-colors"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" strokeWidth={2.2} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeletingOrder(order)}
-                          title="DELETE ORDER"
-                          className="w-7 h-7 border border-[#EF4444] bg-[#FEF2F2] hover:bg-[#DC2626] text-[#B91C1C] hover:text-white rounded-[3px] flex items-center justify-center cursor-pointer transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" strokeWidth={2.2} />
+                          <Eye className="w-3 h-3" strokeWidth={2.3} />
+                          <span>DETAILS</span>
                         </button>
                       </div>
                     </td>
@@ -1608,6 +1626,425 @@ export function OrdersManagementView({
           </div>
         </div>
       )}
+      {/* Order Details & Quick Copy Popup Modal */}
+      {detailsOrder && (() => {
+        const dOrder = detailsOrder;
+        const fullAddress = [dOrder.address, dOrder.city].filter(Boolean).join(', ');
+        const cleanTel = sanitizePhoneForLink(dOrder.customerPhone);
+        const waPhone = sanitizePhoneForWhatsApp(dOrder.customerPhone);
+        const summaryLines = [
+          `Order ID: ${dOrder.id}`,
+          `Name: ${dOrder.customerName}`,
+          `Mobile: ${dOrder.customerPhone}`,
+          `Address: ${fullAddress}`,
+          `Payment: ${dOrder.paymentMethod.toUpperCase()}${dOrder.paymentSenderNumber ? ` (${dOrder.paymentSenderNumber})` : ''}${dOrder.transactionId ? ` | TrxID: ${dOrder.transactionId}` : ''}`,
+          `Products: ${dOrder.items.map((it) => `${it.name}${it.variant ? ` [${it.variant}]` : ''} (SKU: ${it.sku}) x${it.quantity}`).join(' | ')}`,
+          `Total: ${formatBDT(dOrder.total)}`,
+          dOrder.note ? `Note: ${dOrder.note}` : '',
+        ].filter(Boolean).join('\n');
+
+        return (
+          <div
+            className="fixed inset-0 z-[90] bg-black/65 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Order details ${dOrder.id}`}
+            onClick={() => setDetailsOrder(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xl max-h-[92vh] bg-white border-2 border-[#0B3D2E] rounded-md shadow-2xl flex flex-col overflow-hidden font-sans"
+            >
+              {/* Header */}
+              <div className="bg-[#0B3D2E] text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-black tracking-wide tabular-nums">
+                      {dOrder.id}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyText(dOrder.id, `md-id-${dOrder.id}`, `ORDER ID কপি হয়েছে: ${dOrder.id}`)
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-white/15 hover:bg-white/25 text-[10.5px] font-bold cursor-pointer"
+                    >
+                      {copiedToken === `md-id-${dOrder.id}` ? (
+                        <Check className="w-3 h-3 text-[#6EE7B7]" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedToken === `md-id-${dOrder.id}` ? 'COPIED' : 'COPY ID'}</span>
+                    </button>
+                    <span
+                      className={`px-2 py-0.5 rounded-[3px] text-[10px] font-extrabold uppercase border ${STATUS_SELECT_STYLE[dOrder.status]}`}
+                    >
+                      {dOrder.status}
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-semibold text-white/80 tabular-nums mt-0.5">
+                    {formatOrderTimestamp(dOrder.createdAt)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailsOrder(null)}
+                  aria-label="Close details"
+                  className="w-8 h-8 rounded-[3px] bg-white/15 hover:bg-[#DC2626] text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                >
+                  <X className="w-4.5 h-4.5" strokeWidth={2.5} />
+                </button>
+              </div>
+
+              {/* Scrollable Body */}
+              <div className="p-4 space-y-3 overflow-y-auto flex-1">
+                {/* Customer Info Box with Easy Individual Copy Buttons */}
+                <div className="bg-[#ECFDF5] border border-[#10B981]/60 rounded-sm p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#10B981]/30">
+                    <span className="text-[11px] font-black text-[#065F46] tracking-wide">
+                      CUSTOMER INFORMATION
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyText(summaryLines, `md-all-${dOrder.id}`, 'সব কাস্টমার ডাটা কপি হয়েছে!')
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B3D2E] hover:bg-[#007562] text-white rounded-[3px] text-[10.5px] font-extrabold cursor-pointer transition-colors"
+                    >
+                      {copiedToken === `md-all-${dOrder.id}` ? (
+                        <>
+                          <Check className="w-3 h-3 text-[#6EE7B7]" />
+                          <span>COPIED ALL!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>COPY ALL DATA</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {[
+                    {
+                      label: 'NAME',
+                      value: dOrder.customerName,
+                      token: `md-name-${dOrder.id}`,
+                      toast: `নাম কপি হয়েছে: ${dOrder.customerName}`,
+                      bold: true,
+                    },
+                    {
+                      label: 'MOBILE',
+                      value: dOrder.customerPhone,
+                      token: `md-ph-${dOrder.id}`,
+                      toast: `মোবাইল কপি হয়েছে: ${dOrder.customerPhone}`,
+                      mono: true,
+                    },
+                    {
+                      label: 'ADDRESS',
+                      value: fullAddress,
+                      token: `md-addr-${dOrder.id}`,
+                      toast: 'ঠিকানা কপি হয়েছে',
+                    },
+                    ...(dOrder.city
+                      ? [
+                          {
+                            label: 'CITY / DISTRICT',
+                            value: dOrder.city,
+                            token: `md-city-${dOrder.id}`,
+                            toast: `জেলা কপি হয়েছে: ${dOrder.city}`,
+                          },
+                        ]
+                      : []),
+                    ...(dOrder.note
+                      ? [
+                          {
+                            label: 'NOTE',
+                            value: dOrder.note,
+                            token: `md-note-${dOrder.id}`,
+                            toast: 'নোট কপি হয়েছে',
+                          },
+                        ]
+                      : []),
+                  ].map((field) => (
+                    <div
+                      key={field.label}
+                      className="bg-white border border-[#CBD5E1] rounded-[3px] px-2.5 py-2 flex items-start justify-between gap-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[10px] font-extrabold text-[#475569] leading-none mb-1">
+                          {field.label}
+                        </div>
+                        <div
+                          className={`text-[13px] text-[#0F172A] break-words normal-case leading-snug ${
+                            field.mono ? 'font-bold tabular-nums' : 'font-bold'
+                          }`}
+                        >
+                          {field.value}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(field.value, field.token, field.toast)}
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 bg-[#ECFDF5] hover:bg-[#059669] border border-[#10B981] text-[#047857] hover:text-white rounded-[3px] text-[10.5px] font-extrabold cursor-pointer transition-colors"
+                      >
+                        {copiedToken === field.token ? (
+                          <>
+                            <Check className="w-3 h-3" strokeWidth={2.8} />
+                            <span>COPIED</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" strokeWidth={2.3} />
+                            <span>COPY</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ))}
+
+                  {/* Quick Call & WhatsApp Buttons */}
+                  <div className="flex items-center gap-2 pt-0.5">
+                    {cleanTel && (
+                      <a
+                        href={`tel:${cleanTel}`}
+                        className="flex-1 h-9 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-[3px] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Phone className="w-3.5 h-3.5 fill-white" />
+                        <span>CALL CUSTOMER</span>
+                      </a>
+                    )}
+                    {waPhone && (
+                      <a
+                        href={`https://wa.me/${waPhone}?text=${encodeURIComponent(
+                          `HELLO ${dOrder.customerName}, WE ARE CONTACTING YOU REGARDING YOUR ORDER ${dOrder.id} (TOTAL ${formatBDT(dOrder.total)}).`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 h-9 bg-[#25D366] hover:bg-[#1EBE5D] text-white rounded-[3px] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <WhatsAppLogo className="w-3.5 h-3.5" />
+                        <span>WHATSAPP</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {/* Payment Details (if sender / trxId present) */}
+                {(dOrder.paymentSenderNumber || dOrder.transactionId) && (
+                  <div className="bg-[#FDF2F8] border border-[#F472B6]/60 rounded-sm p-3 space-y-1.5">
+                    <div className="text-[11px] font-black text-[#9D174D]">
+                      PAYMENT: {dOrder.paymentMethod.toUpperCase()}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {dOrder.paymentSenderNumber && (
+                        <div className="bg-white border border-[#F9A8D4] rounded-[3px] px-2.5 py-1.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[9.5px] font-extrabold text-[#9D174D]">
+                              SENDER NUMBER
+                            </div>
+                            <div className="text-xs font-bold tabular-nums text-[#0F172A]">
+                              {dOrder.paymentSenderNumber}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyText(
+                                dOrder.paymentSenderNumber || '',
+                                `md-send-${dOrder.id}`,
+                                'পেমেন্ট নম্বর কপি হয়েছে'
+                              )
+                            }
+                            className="shrink-0 px-2 py-1 bg-[#FCE7F3] hover:bg-[#DB2777] text-[#9D174D] hover:text-white rounded-[3px] text-[10px] font-extrabold cursor-pointer"
+                          >
+                            {copiedToken === `md-send-${dOrder.id}` ? 'COPIED' : 'COPY'}
+                          </button>
+                        </div>
+                      )}
+                      {dOrder.transactionId && (
+                        <div className="bg-white border border-[#F9A8D4] rounded-[3px] px-2.5 py-1.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[9.5px] font-extrabold text-[#9D174D]">
+                              TRX ID
+                            </div>
+                            <div className="text-xs font-bold tabular-nums text-[#0F172A] truncate">
+                              {dOrder.transactionId}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyText(
+                                dOrder.transactionId || '',
+                                `md-trx-${dOrder.id}`,
+                                'TrxID কপি হয়েছে'
+                              )
+                            }
+                            className="shrink-0 px-2 py-1 bg-[#FCE7F3] hover:bg-[#DB2777] text-[#9D174D] hover:text-white rounded-[3px] text-[10px] font-extrabold cursor-pointer"
+                          >
+                            {copiedToken === `md-trx-${dOrder.id}` ? 'COPIED' : 'COPY'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Product List */}
+                <div className="bg-[#F8FAFC] border border-[#CBD5E1] rounded-sm p-3 space-y-2">
+                  <div className="text-[11px] font-black text-[#0F172A]">
+                    ORDERED PRODUCTS ({dOrder.items.reduce((s, i) => s + Math.max(1, i.quantity || 1), 0)} PCS)
+                  </div>
+                  <div className="space-y-2">
+                    {dOrder.items.map((item, iIdx) => {
+                      const postId = getItemPostId(item);
+                      return (
+                        <div
+                          key={`md-item-${dOrder.id}-${item.sku}-${iIdx}`}
+                          className="bg-white border border-[#CBD5E1] rounded-[3px] p-2 flex items-start gap-2.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewImage({
+                                src: item.image,
+                                name: item.name,
+                                sku: item.sku,
+                              })
+                            }
+                            className="w-16 h-16 shrink-0 border border-[#CBD5E1] rounded-[4px] overflow-hidden bg-white cursor-zoom-in"
+                          >
+                            <SafeImage
+                              src={item.image}
+                              alt={item.name}
+                              eager
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="text-[12.5px] font-bold text-[#0F172A] leading-snug normal-case">
+                              {item.name}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void copyText(
+                                    item.sku,
+                                    `md-sku-${dOrder.id}-${iIdx}`,
+                                    `SKU কপি হয়েছে: ${item.sku}`
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#ECFDF5] border border-[#10B981] text-[#047857] text-[10.5px] font-bold rounded-[3px] cursor-pointer"
+                              >
+                                <span>SKU: {item.sku}</span>
+                                <Copy className="w-2.5 h-2.5" />
+                              </button>
+                              {postId && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void copyText(
+                                      postId,
+                                      `md-post-${dOrder.id}-${iIdx}`,
+                                      `POST ID কপি হয়েছে: ${postId}`
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#EFF6FF] border border-[#60A5FA] text-[#1D4ED8] text-[10.5px] font-bold rounded-[3px] cursor-pointer"
+                                >
+                                  <span>POST: {postId}</span>
+                                  <Copy className="w-2.5 h-2.5" />
+                                </button>
+                              )}
+                              {item.variant && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void copyText(
+                                      item.variant || '',
+                                      `md-var-${dOrder.id}-${iIdx}`,
+                                      `সাইজ কপি হয়েছে: ${item.variant}`
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-white border border-[#CBD5E1] text-[#0F172A] text-[10.5px] font-bold rounded-[3px] cursor-pointer"
+                                >
+                                  <span>SIZE: {item.variant}</span>
+                                  <Copy className="w-2.5 h-2.5" />
+                                </button>
+                              )}
+                              <span className="px-1.5 py-0.5 bg-white border border-[#CBD5E1] text-[#0F172A] text-[10.5px] font-bold rounded-[3px] tabular-nums">
+                                QTY: {item.quantity}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Amount Summary */}
+                <div className="bg-white border border-[#CBD5E1] rounded-sm p-3 text-xs space-y-1 tabular-nums">
+                  <div className="flex justify-between font-semibold text-[#475569]">
+                    <span>PRICE</span>
+                    <span className="font-bold text-[#0F172A]">{formatBDT(dOrder.subtotal)}</span>
+                  </div>
+                  {dOrder.discountAmount > 0 && (
+                    <div className="flex justify-between font-semibold text-[#059669]">
+                      <span>DISCOUNT</span>
+                      <span className="font-bold">−{formatBDT(dOrder.discountAmount)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between font-semibold text-[#475569]">
+                    <span>DELIVERY</span>
+                    <span className="font-bold text-[#0F172A]">
+                      {dOrder.deliveryCharge === 0 ? 'FREE' : formatBDT(dOrder.deliveryCharge)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between pt-1.5 border-t border-[#CBD5E1] text-sm font-black text-[#C2410C]">
+                    <span>TOTAL ({dOrder.paymentMethod.toUpperCase()})</span>
+                    <span>{formatBDT(dOrder.total)}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Footer Actions */}
+              <div className="px-4 py-2.5 border-t border-[#CBD5E1] bg-[#F8FAFC] flex flex-wrap items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenInvoice(dOrder);
+                    setDetailsOrder(null);
+                  }}
+                  className="px-3 py-1.5 bg-[#FFFBEB] hover:bg-[#F59E0B] border border-[#F59E0B] text-[#B45309] hover:text-white rounded-[3px] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>INVOICE</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    openEditModal(dOrder);
+                    setDetailsOrder(null);
+                  }}
+                  className="px-3 py-1.5 bg-[#EFF6FF] hover:bg-[#2563EB] border border-[#3B82F6] text-[#1D4ED8] hover:text-white rounded-[3px] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>EDIT</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailsOrder(null)}
+                  className="px-4 py-1.5 bg-[#0F172A] hover:bg-[#1E293B] text-white rounded-[3px] text-[11px] font-extrabold cursor-pointer"
+                >
+                  CLOSE
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

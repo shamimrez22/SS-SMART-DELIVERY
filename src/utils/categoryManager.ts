@@ -115,18 +115,17 @@ export function getCategories(): Category[] {
   if (memoryCategories) return memoryCategories;
   try {
     const raw = localStorage.getItem(CATEGORIES_STORAGE_KEY);
-    if (!raw) return DEFAULT_CATEGORIES;
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return DEFAULT_CATEGORIES;
-    if (parsed.length === 0) return cloudCategoriesSyncedFlag ? [] : DEFAULT_CATEGORIES;
-    memoryCategories = (parsed as Category[]).map((cat) => {
-      if (Array.isArray(cat.subcategories)) return cat;
-      const fallback = DEFAULT_CATEGORIES.find((d) => d.id === cat.id || d.slug === cat.slug);
-      return fallback?.subcategories ? { ...cat, subcategories: fallback.subcategories } : cat;
-    });
+    if (!Array.isArray(parsed)) return [];
+    if (parsed.length === 0) {
+      memoryCategories = [];
+      return [];
+    }
+    memoryCategories = parsed as Category[];
     return memoryCategories;
   } catch {
-    return DEFAULT_CATEGORIES;
+    return [];
   }
 }
 
@@ -134,7 +133,11 @@ export async function saveCategoriesAsync(
   categories: Category[],
   authToken?: string | null
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
-  const prev = getCategories();
+  const knownById = new Map<string, Category>();
+  for (const old of [...getCategories(), ...(lastCloudCategories || [])]) {
+    const key = old.id || old.slug;
+    if (key) knownById.set(key, old);
+  }
   const nextIds = new Set(categories.map((c) => c.id || c.slug));
   const [serverSynced, savedList, deletedList, metaSynced] = await Promise.all([
     pushCategoriesToServer(categories, authToken),
@@ -142,7 +145,7 @@ export async function saveCategoriesAsync(
       categories.map((cat, idx) => saveCategoryToFirestore(cat, idx).catch(() => false))
     ),
     Promise.all(
-      prev
+      Array.from(knownById.values())
         .filter((old) => !nextIds.has(old.id || old.slug))
         .map((old) => deleteCategoryFromFirestore(old.id || old.slug).catch(() => false))
     ),
@@ -155,6 +158,7 @@ export async function saveCategoriesAsync(
   if (cloudSynced) {
     cloudCategoriesAuthoritative = true;
     cloudCategoriesSyncedFlag = true;
+    lastCloudCategories = categories;
     persistAndEmit(categories);
   }
 

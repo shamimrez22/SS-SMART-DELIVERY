@@ -51,6 +51,7 @@ interface VendorHubProps {
 const ADMIN_SESSION_TOKEN_KEY = 'ss-admin-session-token-v1';
 const ADMIN_SESSION_NAME_KEY = 'ss-admin-session-name-v1';
 const ADMIN_FIREBASE_FLAG_KEY = 'ss-admin-firebase-active-v1';
+const ADMIN_ACTIVE_SECTION_KEY = 'ss-admin-active-section-v1';
 
 async function preloadCloudData(): Promise<void> {
   setOrdersCloudAuthoritative(true);
@@ -67,9 +68,7 @@ async function preloadCloudData(): Promise<void> {
     });
   const loadProductsTask = loadProductsFromFirestore()
     .then((latestProducts) => {
-      if (latestProducts.length > 0) {
-        applyAuthoritativeProducts(latestProducts);
-      }
+      applyAuthoritativeProducts(latestProducts);
     })
     .catch(() => {
       // Live listener retries if transiently offline
@@ -153,6 +152,7 @@ export function VendorHub({
       sessionStorage.removeItem(ADMIN_SESSION_TOKEN_KEY);
       sessionStorage.removeItem(ADMIN_SESSION_NAME_KEY);
       sessionStorage.removeItem(ADMIN_FIREBASE_FLAG_KEY);
+      sessionStorage.removeItem(ADMIN_ACTIVE_SECTION_KEY);
     } catch {
       // Ignore storage errors
     }
@@ -215,7 +215,7 @@ export function VendorHub({
               syncAdminOrdersFromServer(savedToken!, true).catch(() => {}),
               loadProductsFromFirestore()
                 .then((latestProducts) => {
-                  if (latestProducts.length > 0) applyAuthoritativeProducts(latestProducts);
+                  applyAuthoritativeProducts(latestProducts);
                 })
                 .catch(() => {}),
             ]);
@@ -274,8 +274,15 @@ export function VendorHub({
     };
   }, [open]);
 
-  // Only revoke session when the panel actually closes (true -> false)
+  // Reset to Main Dashboard on every fresh open and revoke session only when the panel actually closes
   useEffect(() => {
+    if (!prevOpenRef.current && open) {
+      try {
+        sessionStorage.removeItem(ADMIN_ACTIVE_SECTION_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+    }
     if (prevOpenRef.current && !open) {
       clearAndRevokeSession();
     }
