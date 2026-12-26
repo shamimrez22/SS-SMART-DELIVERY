@@ -525,43 +525,43 @@ export function CheckoutModal({
                   <Truck className="w-3.5 h-3.5 text-[#F26522]" />
                   <span>DELIVERY AREA</span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setDeliveryArea('dhaka')}
-                    className={`p-3 border-2 rounded-xs text-left transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1.5 border-2 rounded-xs text-left transition-colors cursor-pointer ${
                       deliveryArea === 'dhaka'
                         ? 'border-[#F26522] bg-[#F26522] text-white'
                         : 'border-gray-300 bg-gray-50 text-[#0B1E40]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold">INSIDE DHAKA</span>
-                      <span className="text-xs font-black tabular-nums normal-case">
+                    <div className="flex items-center justify-between gap-2 leading-tight">
+                      <span className="text-[11px] font-extrabold whitespace-nowrap normal-case">ঢাকার ভিতরে</span>
+                      <span className="text-[11px] font-black tabular-nums normal-case whitespace-nowrap">
                         {effectiveDhakaCharge === 0 ? 'ফ্রি' : formatBDT(effectiveDhakaCharge)}
                       </span>
                     </div>
-                    <div className="text-[11px] font-semibold opacity-95 mt-1 leading-snug normal-case">
-                      সর্বোচ্চ ৭ দিন (এর আগেও হতে পারে)
+                    <div className="text-[9.5px] font-semibold opacity-95 mt-0.5 leading-[1.25] normal-case">
+                      ডেলিভারি হতে সর্বোচ্চ ৭ দিন সময় লাগতে পারে, এর আগেও হতে পারে।
                     </div>
                   </button>
                   <button
                     type="button"
                     onClick={() => setDeliveryArea('outside')}
-                    className={`p-3 border-2 rounded-xs text-left transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1.5 border-2 rounded-xs text-left transition-colors cursor-pointer ${
                       deliveryArea === 'outside'
                         ? 'border-[#F26522] bg-[#F26522] text-white'
                         : 'border-gray-300 bg-gray-50 text-[#0B1E40]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold">OUTSIDE DHAKA</span>
-                      <span className="text-xs font-black tabular-nums normal-case">
+                    <div className="flex items-center justify-between gap-2 leading-tight">
+                      <span className="text-[11px] font-extrabold whitespace-nowrap normal-case">ঢাকার বাইরে</span>
+                      <span className="text-[11px] font-black tabular-nums normal-case whitespace-nowrap">
                         {effectiveOutsideCharge === 0 ? 'ফ্রি' : formatBDT(effectiveOutsideCharge)}
                       </span>
                     </div>
-                    <div className="text-[11px] font-semibold opacity-95 mt-1 leading-snug normal-case">
-                      সর্বোচ্চ ৭ দিন (এর আগেও হতে পারে)
+                    <div className="text-[9.5px] font-semibold opacity-95 mt-0.5 leading-[1.25] normal-case">
+                      ডেলিভারি হতে সর্বোচ্চ ৭ দিন সময় লাগতে পারে, এর আগেও হতে পারে।
                     </div>
                   </button>
                 </div>

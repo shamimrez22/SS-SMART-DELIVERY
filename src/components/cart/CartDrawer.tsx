@@ -303,7 +303,7 @@ export function CartDrawer({
                     {effectiveOutsideCharge === 0 ? 'ফ্রি' : formatBDT(effectiveOutsideCharge)}
                   </span>
                   <span className="block text-[10.5px] font-semibold text-[#C2410C]">
-                    সর্বোচ্চ ৭ দিন (এর আগেও হতে পারে)
+                    ডেলিভারি হতে সর্বোচ্চ ৭ দিন সময় লাগতে পারে, এর আগেও হতে পারে।
                   </span>
                 </span>
               </div>

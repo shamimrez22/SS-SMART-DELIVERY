@@ -978,43 +978,43 @@ export function LandingPageView({
                         </div>
                       </div>
 
-                      <div className="sm:col-span-8 grid grid-cols-2 gap-2 text-xs">
+                      <div className="sm:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
                         <button
                           type="button"
                           onClick={() => setArea('dhaka')}
-                          className={`min-h-[56px] px-2.5 py-2 border-2 rounded-xs font-extrabold cursor-pointer leading-snug flex flex-col items-center justify-center text-center ${
+                          className={`px-2.5 py-1.5 border-2 rounded-xs font-extrabold cursor-pointer leading-tight flex flex-col items-start justify-center text-left ${
                             area === 'dhaka'
                               ? 'border-[#008000] bg-[#ECFDF5] text-[#065F46]'
                               : 'border-gray-200 bg-white text-gray-700'
                           }`}
                         >
-                          <span className="flex items-center justify-center gap-1.5 whitespace-nowrap">
-                            <span>ঢাকার ভিতরে</span>
-                            <span className="font-mono text-[11px] font-black">
+                          <span className="w-full flex items-center justify-between gap-2 leading-tight">
+                            <span className="text-[11px] font-extrabold whitespace-nowrap">ঢাকার ভিতরে</span>
+                            <span className="font-mono text-[11px] font-black normal-case tabular-nums whitespace-nowrap">
                               {effectiveDhakaCharge === 0 ? 'ফ্রি' : formatBDT(effectiveDhakaCharge)}
                             </span>
                           </span>
-                          <span className="text-[10px] font-semibold opacity-90 mt-0.5 normal-case leading-tight">
-                            সর্বোচ্চ ৭ দিন (আগেও হতে পারে)
+                          <span className="text-[9.5px] font-semibold opacity-90 mt-0.5 normal-case leading-[1.25]">
+                            ডেলিভারি হতে সর্বোচ্চ ৭ দিন সময় লাগতে পারে, এর আগেও হতে পারে।
                           </span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setArea('outside')}
-                          className={`min-h-[56px] px-2.5 py-2 border-2 rounded-xs font-extrabold cursor-pointer leading-snug flex flex-col items-center justify-center text-center ${
+                          className={`px-2.5 py-1.5 border-2 rounded-xs font-extrabold cursor-pointer leading-tight flex flex-col items-start justify-center text-left ${
                             area === 'outside'
                               ? 'border-[#008000] bg-[#ECFDF5] text-[#065F46]'
                               : 'border-gray-200 bg-white text-gray-700'
                           }`}
                         >
-                          <span className="flex items-center justify-center gap-1.5 whitespace-nowrap">
-                            <span>ঢাকার বাইরে</span>
-                            <span className="font-mono text-[11px] font-black">
+                          <span className="w-full flex items-center justify-between gap-2 leading-tight">
+                            <span className="text-[11px] font-extrabold whitespace-nowrap">ঢাকার বাইরে</span>
+                            <span className="font-mono text-[11px] font-black normal-case tabular-nums whitespace-nowrap">
                               {effectiveOutsideCharge === 0 ? 'ফ্রি' : formatBDT(effectiveOutsideCharge)}
                             </span>
                           </span>
-                          <span className="text-[10px] font-semibold opacity-90 mt-0.5 normal-case leading-tight">
-                            সর্বোচ্চ ৭ দিন (আগেও হতে পারে)
+                          <span className="text-[9.5px] font-semibold opacity-90 mt-0.5 normal-case leading-[1.25]">
+                            ডেলিভারি হতে সর্বোচ্চ ৭ দিন সময় লাগতে পারে, এর আগেও হতে পারে।
                           </span>
                         </button>
                       </div>

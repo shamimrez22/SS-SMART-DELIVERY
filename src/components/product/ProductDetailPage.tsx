@@ -425,8 +425,8 @@ export function ProductDetailPage({
                 </span>
                 <div className="min-w-0 leading-tight">
                   <div className="text-[11px] font-black text-[#0B1E40]">CASH ON DELIVERY</div>
-                  <div className="text-[10px] font-semibold text-gray-600 normal-case mt-0.5 tabular-nums">
-                    ঢাকা:{' '}
+                  <div className="text-[10px] font-semibold text-gray-700 normal-case mt-0.5 tabular-nums">
+                    ডেলিভারি চার্জ: ঢাকা{' '}
                     {(typeof product.dhakaDeliveryCharge === 'number'
                       ? product.dhakaDeliveryCharge
                       : (settings?.dhakaDeliveryCharge ?? 60)) === 0
@@ -436,7 +436,7 @@ export function ProductDetailPage({
                             ? product.dhakaDeliveryCharge
                             : (settings?.dhakaDeliveryCharge ?? 60)
                         )}{' '}
-                    · বাইরে:{' '}
+                    · বাইরে{' '}
                     {(typeof product.outsideDeliveryCharge === 'number'
                       ? product.outsideDeliveryCharge
                       : (settings?.outsideDeliveryCharge ?? 120)) === 0
@@ -447,8 +447,8 @@ export function ProductDetailPage({
                             : (settings?.outsideDeliveryCharge ?? 120)
                         )}
                   </div>
-                  <div className="text-[10px] font-semibold text-[#C2410C] normal-case mt-0.5">
-                    সর্বোচ্চ ৭ দিন (আগেও হতে পারে)
+                  <div className="text-[10px] font-semibold text-[#C2410C] normal-case mt-0.5 leading-snug">
+                    ডেলিভারি হতে সর্বোচ্চ ৭ দিন সময় লাগতে পারে, এর আগেও হতে পারে।
                   </div>
                 </div>
               </div>
