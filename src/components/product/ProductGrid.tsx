@@ -72,7 +72,7 @@ export function ProductGrid({
               key={product.id}
               product={product}
               isWishlisted={wishlistSet.has(product.id)}
-              eager={idx < 24}
+              eager={idx < 6}
               onQuickView={onQuickView}
               onAddToCart={onAddToCart}
               onOrderNow={onOrderNow}

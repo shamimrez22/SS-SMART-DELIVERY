@@ -1218,7 +1218,7 @@ export function LandingPageView({
 
       {/* Sticky Mobile Bottom Order CTA */}
       {!confirmed && (
-        <div className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t-2 border-[#008000] px-3 py-2 shadow-2xl flex items-center justify-between gap-2">
+        <div className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t-2 border-[#008000] px-3 py-2 shadow-lg flex items-center justify-between gap-2 transform-gpu">
           <div className="leading-tight shrink-0">
             <div className="text-[10px] font-bold text-gray-500">মোট মূল্য</div>
             <div className="text-base font-black text-[#E65100] tabular-nums">{formatBDT(total)}</div>

@@ -1917,7 +1917,7 @@ export function VendorDashboardModal({
           );
         })()}
 
-        <main className="admin-crisp flex-1 overflow-y-auto bg-[#E2E8F0] p-1.5 sm:p-2">
+        <main className="admin-crisp flex-1 overflow-y-auto overscroll-contain bg-[#E2E8F0] p-1.5 sm:p-2">
           <div className="w-full">
             {/* Main Dashboard Analytics */}
             {section === 'overview' && (

@@ -42,6 +42,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
   useEffect(() => {
     if (safeSlides.length <= 1 || paused) return;
     const timer = window.setInterval(() => {
+      if (document.hidden) return;
       transitionToSlide(current + 1);
     }, 4500);
     return () => window.clearInterval(timer);
@@ -67,7 +68,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
   return (
     <section className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-1.5 sm:pt-2 pb-1 sm:pb-1.5">
       <div
-        className="group relative w-full rounded-sm overflow-hidden shadow-sm border border-orange-300/60"
+        className="group relative w-full rounded-sm overflow-hidden shadow-sm border border-orange-300/60 [contain:layout_paint]"
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
       >
@@ -102,7 +103,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                   <SafeImage
                     src={slide.image}
                     alt={slide.title || `Banner slide ${idx + 1}`}
-                    eager
+                    eager={idx === 0 || isCurrent || isPrev}
                     className="w-full h-full block object-fill"
                   />
                 </button>
@@ -133,12 +134,12 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                       </span>
                     )}
 
-                    <h1 className="max-sm:text-[11px] sm:text-xl md:text-2xl lg:text-[2.15rem] font-black text-[#FFFDF5] leading-[1.08] lg:leading-[1.12] drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)] max-w-2xl line-clamp-2">
+                    <h1 className="max-sm:text-[11px] sm:text-xl md:text-2xl lg:text-[2.15rem] font-black text-[#FFFDF5] leading-[1.08] lg:leading-[1.12] [text-shadow:0_2px_4px_rgba(0,0,0,0.3)] max-w-2xl line-clamp-2">
                       {slide.title}
                     </h1>
 
                     {slide.subtitle && (
-                      <p className="max-sm:text-[7px] sm:text-[11px] lg:text-sm font-bold text-white/90 max-w-xl leading-snug lg:leading-relaxed drop-shadow-xs line-clamp-1 sm:line-clamp-2">
+                      <p className="max-sm:text-[7px] sm:text-[11px] lg:text-sm font-bold text-white/90 max-w-xl leading-snug lg:leading-relaxed [text-shadow:0_1px_2px_rgba(0,0,0,0.22)] line-clamp-1 sm:line-clamp-2">
                         {slide.subtitle}
                       </p>
                     )}
@@ -177,7 +178,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                         <SafeImage
                           src={partnerSlide.image}
                           alt={partnerSlide.title}
-                          eager
+                          eager={idx === 0 || isCurrent || isPrev}
                           className="w-full h-full object-contain"
                         />
                       </div>
@@ -186,7 +187,7 @@ export function HeroSection({ slides, onExplore }: HeroSectionProps) {
                       <SafeImage
                         src={slide.image}
                         alt={slide.title}
-                        eager
+                        eager={idx === 0 || isCurrent || isPrev}
                         className="w-full h-full object-contain"
                       />
                     </div>

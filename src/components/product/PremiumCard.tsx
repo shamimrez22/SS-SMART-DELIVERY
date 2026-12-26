@@ -30,7 +30,7 @@ export const PremiumCard = memo(function PremiumCard({
   return (
     <article className="group glass-card rounded-sm overflow-hidden flex flex-col hover:border-[#F26522]/70 transition-colors duration-150">
       {/* Square Product Image + Top-Left Orange Discount Tag */}
-      <div className="relative aspect-square w-full bg-white/95 overflow-hidden">
+      <div className="relative aspect-square w-full bg-white overflow-hidden">
         <button
           type="button"
           onClick={() => onQuickView(product)}
@@ -41,7 +41,7 @@ export const PremiumCard = memo(function PremiumCard({
             src={product.image}
             alt={product.name}
             eager={eager}
-            className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+            className="w-full h-full object-contain md:group-hover:scale-105 md:transition-transform md:duration-300"
           />
         </button>
 
@@ -61,10 +61,10 @@ export const PremiumCard = memo(function PremiumCard({
           type="button"
           onClick={() => onToggleWishlist(product.id)}
           aria-label="Toggle wishlist"
-          className={`absolute top-1.5 right-1.5 w-7 h-7 rounded-full border flex items-center justify-center transition-all shadow-xs cursor-pointer ${
+          className={`absolute top-1.5 right-1.5 w-7 h-7 rounded-full border flex items-center justify-center transition-colors shadow-xs cursor-pointer ${
             isWishlisted
               ? 'bg-[#F26522] border-[#F26522] text-white opacity-100'
-              : 'bg-white/90 border-gray-200 text-gray-600 hover:text-[#F26522] sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100'
+              : 'bg-white border-gray-200 text-gray-600 hover:text-[#F26522] sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100'
           }`}
         >
           <Heart className="w-3.5 h-3.5" fill={isWishlisted ? 'currentColor' : 'none'} />
@@ -76,7 +76,7 @@ export const PremiumCard = memo(function PremiumCard({
             type="button"
             onClick={() => onAddToCart(product)}
             aria-label="Add to cart"
-            className="absolute bottom-1.5 right-1.5 w-7 h-7 sm:w-8 sm:h-8 rounded-sm bg-white/95 border border-gray-200 text-[#0B1E40] hover:bg-[#F26522] hover:text-white hover:border-[#F26522] flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-all shadow-sm cursor-pointer"
+            className="absolute bottom-1.5 right-1.5 w-7 h-7 sm:w-8 sm:h-8 rounded-sm bg-white border border-gray-200 text-[#0B1E40] hover:bg-[#F26522] hover:text-white hover:border-[#F26522] flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-colors shadow-sm cursor-pointer"
           >
             <ShoppingCart className="w-3.5 h-3.5" />
           </button>
@@ -116,7 +116,7 @@ export const PremiumCard = memo(function PremiumCard({
             type="button"
             disabled={outOfStock}
             onClick={() => (onOrderNow ? onOrderNow(product) : onQuickView(product))}
-            className={`w-full h-7 rounded-[2px] text-[10.5px] sm:text-[11px] font-extrabold tracking-wide inline-flex items-center justify-center gap-1 transition-all ${
+            className={`w-full h-7 rounded-[2px] text-[10.5px] sm:text-[11px] font-extrabold tracking-wide inline-flex items-center justify-center gap-1 transition-colors ${
               outOfStock
                 ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
                 : 'bg-[#F26522] hover:bg-[#D95316] active:scale-[0.99] text-white cursor-pointer'

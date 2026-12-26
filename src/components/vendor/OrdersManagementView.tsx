@@ -1492,7 +1492,7 @@ export function OrdersManagementView({
           : qrModalOrder.customerPhone.trim() || qrModalOrder.id;
         return (
           <div
-            className="fixed inset-0 z-[95] bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+            className="fixed inset-0 z-[95] bg-black/75 sm:backdrop-blur-[2px] flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
             aria-label={`Phone QR Code for ${qrModalOrder.customerName}`}
@@ -1589,7 +1589,7 @@ export function OrdersManagementView({
       {/* Full-Size Product Image Lightbox Preview */}
       {previewImage && (
         <div
-          className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[95] bg-black/80 sm:backdrop-blur-[2px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label={previewImage.name}
@@ -1653,7 +1653,7 @@ export function OrdersManagementView({
 
         return (
           <div
-            className="fixed inset-0 z-[90] bg-black/65 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4"
+            className="fixed inset-0 z-[90] bg-black/65 sm:backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={`Order details ${dOrder.id}`}
@@ -1705,7 +1705,7 @@ export function OrdersManagementView({
               </div>
 
               {/* Scrollable Body */}
-              <div className="p-4 space-y-3 overflow-y-auto flex-1">
+              <div className="p-4 space-y-3 overflow-y-auto overscroll-contain flex-1">
                 {/* 1. Product Photo + Large Copyable SKU / POST / SIZE / QTY Cards at TOP */}
                 <div className="bg-[#F8FAFC] border border-[#CBD5E1] rounded-sm p-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#CBD5E1]">

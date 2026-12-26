@@ -164,7 +164,7 @@ export function ShopPage({
       <div className="glass-surface rounded-sm px-2.5 py-2 mb-2">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2">
           {/* Category Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar overscroll-x-contain pb-0.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setSelectedCategory('all')}

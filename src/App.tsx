@@ -3,32 +3,63 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Headphones, RotateCcw, ShieldCheck, Truck } from 'lucide-react';
-import { AboutPage } from './components/about/AboutPage';
-import { CartDrawer } from './components/cart/CartDrawer';
-import { CheckoutModal } from './components/cart/CheckoutModal';
 import { AnnouncementNoticeBar } from './components/common/AnnouncementNoticeBar';
-import { BkashPaymentModal } from './components/common/BkashPaymentModal';
 import { PaginationBar } from './components/common/PaginationBar';
 import { FloatingWhatsAppButton } from './components/common/WhatsAppButton';
-import { ContactPage } from './components/contact/ContactPage';
-import { InvoiceReportModal } from './components/invoice/InvoiceReportModal';
-import { LandingPageView } from './components/landing/LandingPageView';
-import { AutoNoticeModal } from './components/layout/AutoNoticeModal';
 import { Footer } from './components/layout/Footer';
 import { GlobalTopNoticeBar } from './components/layout/GlobalTopNoticeBar';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { Navbar } from './components/layout/Navbar';
 import { CategoryStrip } from './components/marketplace/CategoryStrip';
 import { HeroSection } from './components/marketplace/HeroSection';
-import { ProductDetailPage } from './components/product/ProductDetailPage';
 import { ProductGrid } from './components/product/ProductGrid';
-import { ShopPage } from './components/shop/ShopPage';
-import { TrackingPage } from './components/tracking/TrackingPage';
-import { AccountModal, FIREBASE_CUSTOMER_TOKEN } from './components/user/AccountModal';
-import { VendorHub } from './components/vendor/VendorHub';
-import { WishlistDrawer } from './components/wishlist/WishlistDrawer';
+
+// Code-split heavy secondary pages & modals so mobile Home Page boots with minimal JS
+const AboutPage = lazy(() =>
+  import('./components/about/AboutPage').then((m) => ({ default: m.AboutPage }))
+);
+const CartDrawer = lazy(() =>
+  import('./components/cart/CartDrawer').then((m) => ({ default: m.CartDrawer }))
+);
+const CheckoutModal = lazy(() =>
+  import('./components/cart/CheckoutModal').then((m) => ({ default: m.CheckoutModal }))
+);
+const BkashPaymentModal = lazy(() =>
+  import('./components/common/BkashPaymentModal').then((m) => ({ default: m.BkashPaymentModal }))
+);
+const ContactPage = lazy(() =>
+  import('./components/contact/ContactPage').then((m) => ({ default: m.ContactPage }))
+);
+const InvoiceReportModal = lazy(() =>
+  import('./components/invoice/InvoiceReportModal').then((m) => ({ default: m.InvoiceReportModal }))
+);
+const LandingPageView = lazy(() =>
+  import('./components/landing/LandingPageView').then((m) => ({ default: m.LandingPageView }))
+);
+const AutoNoticeModal = lazy(() =>
+  import('./components/layout/AutoNoticeModal').then((m) => ({ default: m.AutoNoticeModal }))
+);
+const ProductDetailPage = lazy(() =>
+  import('./components/product/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage }))
+);
+const ShopPage = lazy(() =>
+  import('./components/shop/ShopPage').then((m) => ({ default: m.ShopPage }))
+);
+const TrackingPage = lazy(() =>
+  import('./components/tracking/TrackingPage').then((m) => ({ default: m.TrackingPage }))
+);
+const AccountModal = lazy(() =>
+  import('./components/user/AccountModal').then((m) => ({ default: m.AccountModal }))
+);
+const VendorHub = lazy(() =>
+  import('./components/vendor/VendorHub').then((m) => ({ default: m.VendorHub }))
+);
+const WishlistDrawer = lazy(() =>
+  import('./components/wishlist/WishlistDrawer').then((m) => ({ default: m.WishlistDrawer }))
+);
+const FIREBASE_CUSTOMER_TOKEN = '__firebase_customer__';
 import { DEFAULT_USER_PROFILE } from './data/mockData';
 import type {
   ActivePage,
@@ -316,11 +347,11 @@ export default function App() {
     return () => unsubs.forEach((fn) => fn());
   }, []);
 
-  // Preload hero banner & top product photos immediately on boot so images appear right away
+  // Preload only the first visible hero slides & top row product photos to keep mobile fast
   useEffect(() => {
-    const heroUrls = offers.heroSlides.map((s) => s.image);
-    const topProductUrls = products.slice(0, 24).map((p) => p.image);
-    void preloadImageUrls([...heroUrls, ...topProductUrls], 32);
+    const heroUrls = offers.heroSlides.slice(0, 2).map((s) => s.image);
+    const topProductUrls = products.slice(0, 6).map((p) => p.image);
+    void preloadImageUrls([...heroUrls, ...topProductUrls], 8);
   }, [offers.heroSlides, products]);
 
   // Track main website visits & exits (guarded to once per session, skipped for admin dashboard or standalone landing pages)
@@ -1380,50 +1411,77 @@ export default function App() {
         )}
 
         {activePage === 'shop' && (
-          <ShopPage
-            key={`${shopCategory}-${submittedSearch}`}
-            products={products}
-            categories={categories}
-            wishlistIds={wishlistIds}
-            initialCategory={shopCategory}
-            initialQuery={submittedSearch}
-            gridCols={settings.gridCols}
-            onQuickView={handleOpenProduct}
-            onAddToCart={(p) => handleAddToCart(p, 1)}
-            onOrderNow={(p) => handleDirectOrder(p, 1)}
-            onToggleWishlist={handleToggleWishlist}
-          />
+          <Suspense
+            fallback={
+              <div className="min-h-[40vh] flex items-center justify-center p-6">
+                <span className="w-6 h-6 rounded-full border-2 border-[#F26522] border-t-transparent animate-spin" />
+              </div>
+            }
+          >
+            <ShopPage
+              key={`${shopCategory}-${submittedSearch}`}
+              products={products}
+              categories={categories}
+              wishlistIds={wishlistIds}
+              initialCategory={shopCategory}
+              initialQuery={submittedSearch}
+              gridCols={settings.gridCols}
+              onQuickView={handleOpenProduct}
+              onAddToCart={(p) => handleAddToCart(p, 1)}
+              onOrderNow={(p) => handleDirectOrder(p, 1)}
+              onToggleWishlist={handleToggleWishlist}
+            />
+          </Suspense>
         )}
 
         {activePage === 'product' && activeProduct && (
-          <ProductDetailPage
-            product={activeProduct}
-            allProducts={products}
-            wishlistIds={wishlistIds}
-            settings={settings}
-            onBack={() => navigate('home')}
-            onSelectCategory={(catSlug) => navigate('shop', catSlug)}
-            onSelectProduct={handleOpenProduct}
-            onAddToCart={handleAddToCart}
-            onDirectOrder={handleDirectOrder}
-            onToggleWishlist={handleToggleWishlist}
-            onAddReview={handleAddReview}
-          />
+          <Suspense
+            fallback={
+              <div className="min-h-[50vh] flex items-center justify-center p-6">
+                <span className="w-6 h-6 rounded-full border-2 border-[#F26522] border-t-transparent animate-spin" />
+              </div>
+            }
+          >
+            <ProductDetailPage
+              product={activeProduct}
+              allProducts={products}
+              wishlistIds={wishlistIds}
+              settings={settings}
+              onBack={() => navigate('home')}
+              onSelectCategory={(catSlug) => navigate('shop', catSlug)}
+              onSelectProduct={handleOpenProduct}
+              onAddToCart={handleAddToCart}
+              onDirectOrder={handleDirectOrder}
+              onToggleWishlist={handleToggleWishlist}
+              onAddReview={handleAddReview}
+            />
+          </Suspense>
         )}
 
         {activePage === 'landing' && (
           activeLanding ? (
-            <LandingPageView
-              config={activeLanding}
-              product={activeLandingProduct}
-              allProducts={products}
-              settings={settings}
-              customerToken={customerToken}
-              standalone
-              onBack={() => navigate('home')}
-              onOpenInvoice={setInvoiceOrder}
-              onSelectProduct={handleOpenProduct}
-            />
+            <Suspense
+              fallback={
+                <div className="min-h-screen flex items-center justify-center bg-[#F7F7F7] px-4">
+                  <div className="text-center space-y-2">
+                    <div className="w-6 h-6 rounded-full border-2 border-[#008000] border-t-transparent animate-spin mx-auto" />
+                    <div className="text-xs font-black text-[#008000]">LOADING OFFER...</div>
+                  </div>
+                </div>
+              }
+            >
+              <LandingPageView
+                config={activeLanding}
+                product={activeLandingProduct}
+                allProducts={products}
+                settings={settings}
+                customerToken={customerToken}
+                standalone
+                onBack={() => navigate('home')}
+                onOpenInvoice={setInvoiceOrder}
+                onSelectProduct={handleOpenProduct}
+              />
+            </Suspense>
           ) : (
             <div className="min-h-screen flex items-center justify-center bg-[#F7F7F7] px-4">
               <div className="text-center space-y-2">
@@ -1435,14 +1493,40 @@ export default function App() {
         )}
 
         {activePage === 'track' && (
-          <TrackingPage orders={orders} onOpenInvoice={setInvoiceOrder} />
+          <Suspense
+            fallback={
+              <div className="min-h-[40vh] flex items-center justify-center p-6">
+                <span className="w-6 h-6 rounded-full border-2 border-[#F26522] border-t-transparent animate-spin" />
+              </div>
+            }
+          >
+            <TrackingPage orders={orders} onOpenInvoice={setInvoiceOrder} />
+          </Suspense>
         )}
 
         {activePage === 'about' && (
-          <AboutPage settings={settings} onExploreShop={() => navigate('shop', 'all')} />
+          <Suspense
+            fallback={
+              <div className="min-h-[40vh] flex items-center justify-center p-6">
+                <span className="w-6 h-6 rounded-full border-2 border-[#F26522] border-t-transparent animate-spin" />
+              </div>
+            }
+          >
+            <AboutPage settings={settings} onExploreShop={() => navigate('shop', 'all')} />
+          </Suspense>
         )}
 
-        {activePage === 'contact' && <ContactPage settings={settings} />}
+        {activePage === 'contact' && (
+          <Suspense
+            fallback={
+              <div className="min-h-[40vh] flex items-center justify-center p-6">
+                <span className="w-6 h-6 rounded-full border-2 border-[#F26522] border-t-transparent animate-spin" />
+              </div>
+            }
+          >
+            <ContactPage settings={settings} />
+          </Suspense>
+        )}
       </main>
 
       {!isStandaloneLanding && settings.announcementBottomEnabled && settings.announcementBottomText?.trim() && (
@@ -1502,110 +1586,149 @@ export default function App() {
         />
       )}
 
-      {!isStandaloneLanding && (
-        <AutoNoticeModal
-          open={offerModalOpen}
-          offers={offers}
-          onClose={() => setOfferModalOpen(false)}
-          onShopNow={() => navigate('shop', 'all')}
-        />
+      {!isStandaloneLanding && offerModalOpen && (
+        <Suspense fallback={null}>
+          <AutoNoticeModal
+            open={offerModalOpen}
+            offers={offers}
+            onClose={() => setOfferModalOpen(false)}
+            onShopNow={() => navigate('shop', 'all')}
+          />
+        </Suspense>
       )}
 
       {/* Product view renders as a full page inside <main> */}
 
-      <CartDrawer
-        open={cartOpen}
-        items={cart}
-        settings={settings}
-        coupons={coupons}
-        appliedCoupon={appliedCoupon}
-        onClose={() => setCartOpen(false)}
-        onUpdateQty={handleUpdateCartQty}
-        onRemoveItem={handleRemoveCartItem}
-        onApplyCoupon={setAppliedCoupon}
-        onProceedCheckout={() => {
-          setDirectOrderItems(null);
-          setCartOpen(false);
-          setCheckoutOpen(true);
-        }}
-      />
+      {cartOpen && (
+        <Suspense fallback={null}>
+          <CartDrawer
+            open={cartOpen}
+            items={cart}
+            settings={settings}
+            coupons={coupons}
+            appliedCoupon={appliedCoupon}
+            onClose={() => setCartOpen(false)}
+            onUpdateQty={handleUpdateCartQty}
+            onRemoveItem={handleRemoveCartItem}
+            onApplyCoupon={setAppliedCoupon}
+            onProceedCheckout={() => {
+              setDirectOrderItems(null);
+              setCartOpen(false);
+              setCheckoutOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <CheckoutModal
-        key={customerUser?.id || 'guest'}
-        open={checkoutOpen}
-        items={directOrderItems ?? cart}
-        allProducts={products}
-        settings={settings}
-        user={userProfile}
-        customerToken={customerToken}
-        appliedCoupon={appliedCoupon}
-        onClose={() => {
-          setCheckoutOpen(false);
-          setDirectOrderItems(null);
-        }}
-        onOrderConfirmed={handleOrderConfirmed}
-        onOpenInvoice={(order) => {
-          setCheckoutOpen(false);
-          setDirectOrderItems(null);
-          setInvoiceOrder(order);
-        }}
-      />
+      {checkoutOpen && (
+        <Suspense fallback={null}>
+          <CheckoutModal
+            key={customerUser?.id || 'guest'}
+            open={checkoutOpen}
+            items={directOrderItems ?? cart}
+            allProducts={products}
+            settings={settings}
+            user={userProfile}
+            customerToken={customerToken}
+            appliedCoupon={appliedCoupon}
+            onClose={() => {
+              setCheckoutOpen(false);
+              setDirectOrderItems(null);
+            }}
+            onOrderConfirmed={handleOrderConfirmed}
+            onOpenInvoice={(order) => {
+              setCheckoutOpen(false);
+              setDirectOrderItems(null);
+              setInvoiceOrder(order);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <WishlistDrawer
-        open={wishlistOpen}
-        products={wishlistProducts}
-        onClose={() => setWishlistOpen(false)}
-        onRemove={handleToggleWishlist}
-        onMoveToCart={(product) => {
-          handleAddToCart(product, 1);
-          handleToggleWishlist(product.id);
-        }}
-      />
+      {wishlistOpen && (
+        <Suspense fallback={null}>
+          <WishlistDrawer
+            open={wishlistOpen}
+            products={wishlistProducts}
+            onClose={() => setWishlistOpen(false)}
+            onRemove={handleToggleWishlist}
+            onMoveToCart={(product) => {
+              handleAddToCart(product, 1);
+              handleToggleWishlist(product.id);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <AccountModal
-        open={accountOpen}
-        customerToken={customerToken}
-        customerUser={customerUser}
-        customerOrders={customerOrders}
-        onClose={() => setAccountOpen(false)}
-        onAuthenticated={handleCustomerAuthenticated}
-        onProfileUpdated={setCustomerUser}
-        onLogout={() => void handleCustomerLogout()}
-        onRefreshOrders={() => void fetchMyOrders()}
-        onOpenInvoice={setInvoiceOrder}
-      />
+      {accountOpen && (
+        <Suspense fallback={null}>
+          <AccountModal
+            open={accountOpen}
+            customerToken={customerToken}
+            customerUser={customerUser}
+            customerOrders={customerOrders}
+            onClose={() => setAccountOpen(false)}
+            onAuthenticated={handleCustomerAuthenticated}
+            onProfileUpdated={setCustomerUser}
+            onLogout={() => void handleCustomerLogout()}
+            onRefreshOrders={() => void fetchMyOrders()}
+            onOpenInvoice={setInvoiceOrder}
+          />
+        </Suspense>
+      )}
 
-      <VendorHub
-        open={adminOpen}
-        orders={orders}
-        products={products}
-        categories={categories}
-        coupons={coupons}
-        landingPages={landingPages}
-        settings={settings}
-        offers={offers}
-        onClose={() => setAdminOpen(false)}
-        onOpenInvoice={setInvoiceOrder}
-        onPreviewLandingPage={handlePreviewLandingPage}
-      />
+      {adminOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-[#F8FAFC] flex items-center justify-center p-4 no-print">
+              <div className="flex items-center gap-3 px-5 py-3.5 bg-white border border-[#CBD5E1] rounded-xs shadow-sm text-xs font-extrabold text-[#007562]">
+                <span className="w-4 h-4 rounded-full border-2 border-[#007562] border-t-transparent animate-spin" />
+                <span>অ্যাডমিন প্যানেল লোড হচ্ছে...</span>
+              </div>
+            </div>
+          }
+        >
+          <VendorHub
+            open={adminOpen}
+            orders={orders}
+            products={products}
+            categories={categories}
+            coupons={coupons}
+            landingPages={landingPages}
+            settings={settings}
+            offers={offers}
+            onClose={() => setAdminOpen(false)}
+            onOpenInvoice={setInvoiceOrder}
+            onPreviewLandingPage={handlePreviewLandingPage}
+          />
+        </Suspense>
+      )}
 
-      <InvoiceReportModal
-        order={invoiceOrder}
-        settings={settings}
-        onClose={() => setInvoiceOrder(null)}
-      />
+      {invoiceOrder && (
+        <Suspense fallback={null}>
+          <InvoiceReportModal
+            order={invoiceOrder}
+            settings={settings}
+            onClose={() => setInvoiceOrder(null)}
+          />
+        </Suspense>
+      )}
 
-      <BkashPaymentModal
-        open={Boolean(paymentModalMethod)}
-        method={paymentModalMethod || 'bkash'}
-        settings={settings}
-        onClose={() => setPaymentModalMethod(null)}
-        onSubmitted={(m) =>
-          showToast(
-            `${m === 'nagad' ? 'Nagad' : 'bKash'} পেমেন্ট তথ্য সফলভাবে পাঠানো হয়েছে!`
-          )
-        }
-      />
+      {paymentModalMethod && (
+        <Suspense fallback={null}>
+          <BkashPaymentModal
+            open={Boolean(paymentModalMethod)}
+            method={paymentModalMethod}
+            settings={settings}
+            onClose={() => setPaymentModalMethod(null)}
+            onSubmitted={(m) =>
+              showToast(
+                `${m === 'nagad' ? 'Nagad' : 'bKash'} পেমেন্ট তথ্য সফলভাবে পাঠানো হয়েছে!`
+              )
+            }
+          />
+        </Suspense>
+      )}
 
       <FloatingWhatsAppButton settings={settings} raiseAboveSupport={false} />
     </div>

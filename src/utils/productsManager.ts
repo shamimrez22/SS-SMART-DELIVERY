@@ -82,7 +82,7 @@ export function applyAuthoritativeProducts(next: Product[]): void {
 
 function persistAndEmit(next: Product[]): void {
   memoryCache = next;
-  void preloadImageUrls(next.slice(0, 24).map((p) => p.image), 24);
+  void preloadImageUrls(next.slice(0, 8).map((p) => p.image), 8);
   void idbSet(PRODUCTS_STORAGE_KEY, next);
   if (next.length <= 120) {
     try {
@@ -148,7 +148,7 @@ export function hydrateProductsFromDB(): void {
         !cloudProductsAuthoritative
       ) {
         memoryCache = stored;
-        void preloadImageUrls(stored.slice(0, 24).map((p) => p.image), 24);
+        void preloadImageUrls(stored.slice(0, 8).map((p) => p.image), 8);
         window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: stored }));
       }
     });

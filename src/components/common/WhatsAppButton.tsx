@@ -82,7 +82,7 @@ export function FloatingWhatsAppButton({
       onClick={() => trackFbContact('WhatsAppFloating')}
       aria-label="LIVE SUPPORT - WhatsApp-এ যোগাযোগ করুন"
       title="LIVE SUPPORT (WhatsApp)"
-      className={`no-print fixed right-2.5 sm:right-5 z-40 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2.5 bg-[#F26522] hover:bg-[#D95316] text-white font-bold text-[10px] sm:text-xs tracking-wide uppercase rounded-xs shadow-lg hover:shadow-xl transition-all active:scale-95 ${
+      className={`no-print fixed right-2.5 sm:right-5 z-40 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2.5 bg-[#F26522] hover:bg-[#D95316] text-white font-bold text-[10px] sm:text-xs tracking-wide uppercase rounded-xs shadow-lg hover:shadow-xl transition-colors active:scale-95 transform-gpu ${
         raiseAboveSupport
           ? 'bottom-[116px] md:bottom-[82px]'
           : 'bottom-[62px] md:bottom-5'

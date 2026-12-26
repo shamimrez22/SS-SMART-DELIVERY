@@ -46,7 +46,7 @@ export function CategoryStrip({
       aria-label="Shop by category"
       className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pt-1.5 pb-0.5"
     >
-      <div className="flex overflow-x-auto no-scrollbar gap-1.5 pb-0.5">
+      <div className="flex overflow-x-auto no-scrollbar overscroll-x-contain gap-1.5 pb-0.5 [contain:layout_paint]">
         {visibleCategories.map((cat) => {
           const slugKey = (cat.slug || '').trim().toLowerCase();
           const nameKey = (cat.name || '').trim().toLowerCase();
@@ -64,7 +64,7 @@ export function CategoryStrip({
               key={cat.id || cat.slug}
               type="button"
               onClick={() => onSelectCategory(cat.slug || cat.name)}
-              className={`group bg-white rounded-[3px] overflow-hidden transition-all hover:shadow-sm cursor-pointer text-center shrink-0 w-[94px] sm:w-[104px] lg:w-[114px] flex flex-col border ${
+              className={`group bg-white rounded-[3px] overflow-hidden transition-colors hover:shadow-sm cursor-pointer text-center shrink-0 w-[94px] sm:w-[104px] lg:w-[114px] flex flex-col border ${
                 isActive
                   ? 'border-[#F26522] ring-1 ring-[#F26522]/40'
                   : 'border-[#E5E7EB] hover:border-[#F26522]'
@@ -75,7 +75,7 @@ export function CategoryStrip({
                   <SafeImage
                     src={imageSrc}
                     alt={cat.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    className="w-full h-full object-cover md:group-hover:scale-105 md:transition-transform md:duration-300"
                   />
                 ) : (
                   <LayoutGrid className="w-5 h-5 text-gray-300" />

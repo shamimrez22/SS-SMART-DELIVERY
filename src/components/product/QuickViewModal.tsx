@@ -83,14 +83,14 @@ export function QuickViewModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/65 backdrop-blur-[2px] overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/65 sm:backdrop-blur-[2px] overflow-y-auto overscroll-contain"
       role="dialog"
       aria-modal="true"
       aria-labelledby="quick-view-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl max-h-[92vh] overflow-y-auto bg-white border border-gray-200 rounded-md shadow-2xl relative my-auto"
+        className="w-full max-w-5xl max-h-[92vh] overflow-y-auto overscroll-contain bg-white border border-gray-200 rounded-md shadow-2xl relative my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <button

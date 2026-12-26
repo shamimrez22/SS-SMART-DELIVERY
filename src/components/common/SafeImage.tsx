@@ -45,7 +45,7 @@ export function SafeImage({
       src={src}
       alt={alt}
       loading={eager ? 'eager' : 'lazy'}
-      decoding={eager ? 'sync' : 'async'}
+      decoding="async"
       fetchPriority={eager ? 'high' : 'auto'}
       referrerPolicy="no-referrer"
       onLoad={onLoad}

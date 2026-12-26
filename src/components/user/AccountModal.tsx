@@ -293,14 +293,14 @@ export function AccountModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/65 sm:backdrop-blur-xs overflow-y-auto overscroll-contain"
       role="dialog"
       aria-modal="true"
       aria-label="CUSTOMER ACCOUNT"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white/95 backdrop-blur-xl border border-white/80 rounded-md shadow-2xl my-auto"
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto overscroll-contain bg-white border border-gray-200 rounded-md shadow-2xl my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 bg-[#F8F9FA]/95 border-b border-gray-200 flex items-center justify-between sticky top-0 z-10">

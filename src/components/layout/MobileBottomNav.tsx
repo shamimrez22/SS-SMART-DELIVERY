@@ -21,7 +21,7 @@ export function MobileBottomNav({
   return (
     <nav
       aria-label="Mobile quick navigation"
-      className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t border-gray-200 shadow-[0_-2px_10px_rgba(15,23,42,0.08)] grid grid-cols-5 h-14 no-print"
+      className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t border-gray-200 shadow-[0_-2px_10px_rgba(15,23,42,0.08)] grid grid-cols-5 h-14 no-print transform-gpu"
     >
       <button
         type="button"
