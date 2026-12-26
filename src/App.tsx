@@ -16,13 +16,26 @@ import { CategoryStrip } from './components/marketplace/CategoryStrip';
 import { HeroSection } from './components/marketplace/HeroSection';
 import { ProductGrid } from './components/product/ProductGrid';
 
-import { AboutPage } from './components/about/AboutPage';
-import { ContactPage } from './components/contact/ContactPage';
-import { LandingPageView } from './components/landing/LandingPageView';
-import { ProductDetailPage } from './components/product/ProductDetailPage';
-import { ShopPage } from './components/shop/ShopPage';
-import { TrackingPage } from './components/tracking/TrackingPage';
 import { VendorHub } from './components/vendor/VendorHub';
+
+const AboutPage = lazy(() =>
+  import('./components/about/AboutPage').then((m) => ({ default: m.AboutPage }))
+);
+const ContactPage = lazy(() =>
+  import('./components/contact/ContactPage').then((m) => ({ default: m.ContactPage }))
+);
+const LandingPageView = lazy(() =>
+  import('./components/landing/LandingPageView').then((m) => ({ default: m.LandingPageView }))
+);
+const ProductDetailPage = lazy(() =>
+  import('./components/product/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage }))
+);
+const ShopPage = lazy(() =>
+  import('./components/shop/ShopPage').then((m) => ({ default: m.ShopPage }))
+);
+const TrackingPage = lazy(() =>
+  import('./components/tracking/TrackingPage').then((m) => ({ default: m.TrackingPage }))
+);
 
 // Keep modals/drawers & heavy PDF generator split (prefetched silently after first paint)
 const loadCartDrawer = () =>
@@ -343,11 +356,13 @@ export default function App() {
       requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
-    if (typeof w.requestIdleCallback === 'function') {
-      const idleId = w.requestIdleCallback(prefetchAll, { timeout: 1000 });
-      return () => w.cancelIdleCallback?.(idleId);
-    }
-    const timerId = window.setTimeout(prefetchAll, 350);
+    const timerId = window.setTimeout(() => {
+      if (typeof w.requestIdleCallback === 'function') {
+        w.requestIdleCallback(prefetchAll, { timeout: 2500 });
+      } else {
+        prefetchAll();
+      }
+    }, 2500);
     return () => window.clearTimeout(timerId);
   }, []);
   const [paymentModalMethod, setPaymentModalMethod] = useState<'bkash' | 'nagad' | null>(null);
@@ -1593,51 +1608,57 @@ export default function App() {
         )}
 
         {activePage === 'shop' && (
-          <ShopPage
-            key={`${shopCategory}-${submittedSearch}`}
-            products={products}
-            categories={categories}
-            wishlistIds={wishlistIds}
-            initialCategory={shopCategory}
-            initialQuery={submittedSearch}
-            gridCols={settings.gridCols}
-            isLoading={!productsResolved && products.length === 0}
-            onQuickView={handleOpenProduct}
-            onAddToCart={(p) => handleAddToCart(p, 1)}
-            onOrderNow={(p) => handleDirectOrder(p, 1)}
-            onToggleWishlist={handleToggleWishlist}
-          />
+          <Suspense fallback={<div className="min-h-[50vh]" />}>
+            <ShopPage
+              key={`${shopCategory}-${submittedSearch}`}
+              products={products}
+              categories={categories}
+              wishlistIds={wishlistIds}
+              initialCategory={shopCategory}
+              initialQuery={submittedSearch}
+              gridCols={settings.gridCols}
+              isLoading={!productsResolved && products.length === 0}
+              onQuickView={handleOpenProduct}
+              onAddToCart={(p) => handleAddToCart(p, 1)}
+              onOrderNow={(p) => handleDirectOrder(p, 1)}
+              onToggleWishlist={handleToggleWishlist}
+            />
+          </Suspense>
         )}
 
         {activePage === 'product' && activeProduct && (
-          <ProductDetailPage
-            product={activeProduct}
-            allProducts={products}
-            wishlistIds={wishlistIds}
-            settings={settings}
-            onBack={() => navigate('home')}
-            onSelectCategory={(catSlug) => navigate('shop', catSlug)}
-            onSelectProduct={handleOpenProduct}
-            onAddToCart={handleAddToCart}
-            onDirectOrder={handleDirectOrder}
-            onToggleWishlist={handleToggleWishlist}
-            onAddReview={handleAddReview}
-          />
+          <Suspense fallback={<div className="min-h-[50vh]" />}>
+            <ProductDetailPage
+              product={activeProduct}
+              allProducts={products}
+              wishlistIds={wishlistIds}
+              settings={settings}
+              onBack={() => navigate('home')}
+              onSelectCategory={(catSlug) => navigate('shop', catSlug)}
+              onSelectProduct={handleOpenProduct}
+              onAddToCart={handleAddToCart}
+              onDirectOrder={handleDirectOrder}
+              onToggleWishlist={handleToggleWishlist}
+              onAddReview={handleAddReview}
+            />
+          </Suspense>
         )}
 
         {activePage === 'landing' && (
           activeLanding ? (
-            <LandingPageView
-              config={activeLanding}
-              product={activeLandingProduct}
-              allProducts={products}
-              settings={settings}
-              customerToken={customerToken}
-              standalone
-              onBack={handleLandingBack}
-              onOpenInvoice={setInvoiceOrder}
-              onSelectProduct={handleOpenProduct}
-            />
+            <Suspense fallback={<div className="min-h-screen bg-[#F7F7F7]" />}>
+              <LandingPageView
+                config={activeLanding}
+                product={activeLandingProduct}
+                allProducts={products}
+                settings={settings}
+                customerToken={customerToken}
+                standalone
+                onBack={handleLandingBack}
+                onOpenInvoice={setInvoiceOrder}
+                onSelectProduct={handleOpenProduct}
+              />
+            </Suspense>
           ) : (
             <div className="min-h-screen flex items-center justify-center bg-[#F7F7F7] px-4">
               <div className="text-center space-y-2">
@@ -1649,15 +1670,21 @@ export default function App() {
         )}
 
         {activePage === 'track' && (
-          <TrackingPage orders={orders} onOpenInvoice={setInvoiceOrder} />
+          <Suspense fallback={<div className="min-h-[40vh]" />}>
+            <TrackingPage orders={orders} onOpenInvoice={setInvoiceOrder} />
+          </Suspense>
         )}
 
         {activePage === 'about' && (
-          <AboutPage settings={settings} onExploreShop={() => navigate('shop', 'all')} />
+          <Suspense fallback={<div className="min-h-[40vh]" />}>
+            <AboutPage settings={settings} onExploreShop={() => navigate('shop', 'all')} />
+          </Suspense>
         )}
 
         {activePage === 'contact' && (
-          <ContactPage settings={settings} />
+          <Suspense fallback={<div className="min-h-[40vh]" />}>
+            <ContactPage settings={settings} />
+          </Suspense>
         )}
       </main>
 

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import express from 'express';
 import { GoogleGenAI } from '@google/genai';
 
@@ -2021,7 +2022,60 @@ async function createServer(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, { index: false }));
+    const gzipAssetCache = new Map<string, { buf: Buffer; mime: string }>();
+    const MIME_BY_EXT: Record<string, string> = {
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.svg': 'image/svg+xml',
+      '.json': 'application/json; charset=utf-8',
+      '.html': 'text/html; charset=utf-8',
+    };
+
+    // Serve hashed build assets gzip-compressed (~5x smaller) with immutable long-term caching
+    app.get('/assets/*', (req, res, next) => {
+      const ext = path.extname(req.path).toLowerCase();
+      const mime = MIME_BY_EXT[ext];
+      const acceptGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
+      if (!mime || !acceptGzip) {
+        next();
+        return;
+      }
+      const relPath = req.path.replace(/^\/+/, '');
+      const fullPath = path.resolve(distDir, relPath);
+      if (!fullPath.startsWith(path.join(distDir, 'assets') + path.sep) || !fs.existsSync(fullPath)) {
+        next();
+        return;
+      }
+      try {
+        let cached = gzipAssetCache.get(fullPath);
+        if (!cached) {
+          const raw = fs.readFileSync(fullPath);
+          cached = { buf: zlib.gzipSync(raw, { level: 6 }), mime };
+          gzipAssetCache.set(fullPath, cached);
+        }
+        res.setHeader('Content-Type', cached.mime);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.status(200).end(cached.buf);
+      } catch {
+        next();
+      }
+    });
+
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+          }
+        },
+      })
+    );
     app.get('*', async (req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
@@ -2029,12 +2083,16 @@ async function createServer(): Promise<void> {
         res.setHeader('Pragma', 'no-cache');
         res.setHeader('Expires', '0');
         const ogMeta = await resolveOgMeta(req);
-        if (ogMeta) {
-          const html = fs.readFileSync(indexFile, 'utf-8');
-          res.status(200).set({ 'Content-Type': 'text/html' }).send(injectOgMeta(html, ogMeta));
+        const rawHtml = fs.readFileSync(indexFile, 'utf-8');
+        const finalHtml = ogMeta ? injectOgMeta(rawHtml, ogMeta) : rawHtml;
+        if (String(req.headers['accept-encoding'] || '').includes('gzip')) {
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.status(200).end(zlib.gzipSync(Buffer.from(finalHtml, 'utf-8')));
           return;
         }
-        res.sendFile(indexFile);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(finalHtml);
       } else {
         res.status(404).send('Build output not found. Run npm run build first.');
       }

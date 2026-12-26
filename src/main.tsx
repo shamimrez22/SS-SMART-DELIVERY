@@ -1,6 +1,7 @@
 import './index.css';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import App from './App.tsx';
 
 declare global {
   interface Window {
@@ -75,16 +76,14 @@ const rootEl = document.getElementById('root');
 if (!rootEl) {
   reportBootFailure('Root container #root not found.');
 } else {
-  import('./App.tsx')
-    .then(({ default: App }) => {
-      createRoot(rootEl).render(
-        <AppErrorBoundary>
-          <App />
-        </AppErrorBoundary>
-      );
-      window.__btMarkMounted?.();
-    })
-    .catch((err) => {
-      reportBootFailure(err);
-    });
+  try {
+    createRoot(rootEl).render(
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
+    );
+    window.__btMarkMounted?.();
+  } catch (err) {
+    reportBootFailure(err);
+  }
 }
