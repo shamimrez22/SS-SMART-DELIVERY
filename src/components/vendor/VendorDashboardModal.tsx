@@ -107,6 +107,11 @@ import {
   updateAdminFirebaseCredentials,
 } from '../../utils/firebase';
 import {
+  extractFacebookPixelId,
+  sendTestFacebookPixelEvent,
+  syncFacebookPixel,
+} from '../../utils/facebookPixel';
+import {
   getSiteSettings,
   saveSiteSettingsAsync,
   SITE_SETTINGS_STORAGE_KEY,
@@ -4241,20 +4246,28 @@ export function VendorDashboardModal({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <h3 className="text-base font-extrabold text-[#0F172A] normal-case leading-tight">
-                              Facebook Pixel Setup
+                              Facebook Pixel Setup (Meta Ads)
                             </h3>
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                settingsDraft.metaPixelEnabled
+                                settingsDraft.metaPixelEnabled &&
+                                extractFacebookPixelId(settingsDraft.metaPixelId)
                                   ? 'bg-[#DCFCE7] text-[#166534]'
-                                  : 'bg-[#F1F5F9] text-[#64748B]'
+                                  : settingsDraft.metaPixelEnabled
+                                    ? 'bg-[#FEF3C7] text-[#92400E]'
+                                    : 'bg-[#F1F5F9] text-[#64748B]'
                               }`}
                             >
-                              {settingsDraft.metaPixelEnabled ? 'ACTIVE' : 'OFF'}
+                              {settingsDraft.metaPixelEnabled &&
+                              extractFacebookPixelId(settingsDraft.metaPixelId)
+                                ? 'ACTIVE'
+                                : settingsDraft.metaPixelEnabled
+                                  ? 'ID NEEDED'
+                                  : 'OFF'}
                             </span>
                           </div>
                           <p className="text-xs font-medium text-[#64748B] normal-case mt-0.5 leading-relaxed">
-                            Enable dynamic event tracking (ViewContent, AddToCart, Purchase, Contact) for marketing funnels.
+                            Enable dynamic event tracking (PageView, ViewContent, AddToCart, InitiateCheckout, Purchase, Contact) for Facebook Ads.
                           </p>
                         </div>
                       </div>
@@ -4265,7 +4278,7 @@ export function VendorDashboardModal({
                             Activate Facebook Pixel
                           </div>
                           <div className="text-xs font-medium text-[#64748B] normal-case mt-0.5">
-                            Fires conversion events dynamically on user actions.
+                            Fires conversion events live on every browser once saved.
                           </div>
                         </div>
                         <button
@@ -4291,31 +4304,115 @@ export function VendorDashboardModal({
                         </button>
                       </div>
 
-                      <div className="pt-1 text-xs">
-                        <label className="block font-bold text-[#1D2327] normal-case mb-1">
-                          Facebook Pixel ID
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={settingsDraft.metaPixelId || ''}
-                          onChange={(e) =>
-                            setSettingsDraft((s) => ({
-                              ...s,
-                              metaPixelId: e.target.value.replace(/[^\d]/g, ''),
-                            }))
-                          }
-                          placeholder="123456789012345"
-                          className="normal-case w-full sm:max-w-sm h-9 px-3 border border-[#8C8F94] rounded-xs bg-white font-mono text-sm focus:border-[#1877F2] focus:outline-none"
-                        />
-                        <p className="mt-1.5 text-[11px] font-medium text-[#64748B] normal-case">
-                          Auto-fires: PageView · ViewContent · AddToCart · Purchase · Contact
-                          {settingsDraft.metaPixelEnabled && !settingsDraft.metaPixelId?.trim() && (
-                            <span className="ml-2 text-[#B45309] font-bold">
-                              (Pixel ID দিয়ে Save Settings Live ক্লিক করুন)
+                      <div className="pt-1 text-xs space-y-2.5">
+                        <div>
+                          <label className="block font-bold text-[#1D2327] normal-case mb-1">
+                            Facebook Pixel ID (অথবা পুরো Pixel Code পেস্ট করুন)
+                          </label>
+                          <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+                            <input
+                              type="text"
+                              value={settingsDraft.metaPixelId || ''}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const extracted = extractFacebookPixelId(raw);
+                                const nextId = extracted || raw.replace(/[^\d]/g, '').slice(0, 25);
+                                setSettingsDraft((s) => ({
+                                  ...s,
+                                  metaPixelId: nextId,
+                                  metaPixelEnabled:
+                                    !s.metaPixelEnabled && !s.metaPixelId && Boolean(extracted)
+                                      ? true
+                                      : s.metaPixelEnabled,
+                                }));
+                              }}
+                              placeholder="যেমন: 123456789012345"
+                              className="normal-case w-full sm:max-w-sm h-9 px-3 border border-[#8C8F94] rounded-xs bg-white font-mono text-sm focus:border-[#1877F2] focus:outline-none"
+                            />
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const cleanId = extractFacebookPixelId(settingsDraft.metaPixelId);
+                                  if (settingsDraft.metaPixelEnabled && !cleanId) {
+                                    showToast('সঠিক সংখ্যায় Pixel ID দিন (৫–২৫ ডিজিট)');
+                                    return;
+                                  }
+                                  const nextSettings = {
+                                    ...settingsDraft,
+                                    metaPixelId: cleanId,
+                                  };
+                                  setSettingsDraft(nextSettings);
+                                  syncFacebookPixel(
+                                    Boolean(nextSettings.metaPixelEnabled),
+                                    cleanId
+                                  );
+                                  const status = await saveSiteSettingsAsync(
+                                    nextSettings,
+                                    authToken
+                                  );
+                                  showToast(
+                                    status.cloudSynced || status.serverSynced
+                                      ? nextSettings.metaPixelEnabled
+                                        ? `Facebook Pixel (${cleanId}) LIVE সেভ হয়েছে!`
+                                        : 'Facebook Pixel বন্ধ করে সেভ করা হয়েছে।'
+                                      : status.error
+                                        ? `সেভ ব্যর্থ: ${formatFirestoreErrorForToast(status.error)}`
+                                        : 'লোকাল সেভ হয়েছে — লাইভ সিঙ্কের জন্য Admin Gmail লগইন করুন।'
+                                  );
+                                }}
+                                className="h-9 px-3.5 bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-extrabold rounded-xs cursor-pointer shrink-0"
+                              >
+                                SAVE PIXEL LIVE
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const cleanId = extractFacebookPixelId(settingsDraft.metaPixelId);
+                                  if (!cleanId) {
+                                    showToast('টেস্ট করার আগে একটি Pixel ID দিন');
+                                    return;
+                                  }
+                                  syncFacebookPixel(true, cleanId);
+                                  const ok = sendTestFacebookPixelEvent();
+                                  showToast(
+                                    ok
+                                      ? `Test PageView পাঠানো হয়েছে (Pixel: ${cleanId}) — Meta Pixel Helper চেক করুন!`
+                                      : 'Pixel চালু করা যায়নি — অ্যাড-ব্লকার বন্ধ করে আবার চেষ্টা করুন।'
+                                  );
+                                }}
+                                className="h-9 px-3 border border-[#1877F2] text-[#1877F2] bg-white hover:bg-[#EFF6FF] text-xs font-extrabold rounded-xs cursor-pointer shrink-0"
+                              >
+                                TEST PIXEL
+                              </button>
+                            </div>
+                          </div>
+                          <p className="mt-1.5 text-[11px] font-medium text-[#64748B] normal-case">
+                            Auto-fires: PageView · ViewContent · AddToCart · InitiateCheckout · Purchase · Contact
+                          </p>
+                        </div>
+
+                        <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xs p-3 text-[11px] text-[#334155] normal-case space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="font-extrabold text-[#0F172A]">
+                              Facebook Ads থেকে Pixel ID বের করে বসানোর নিয়ম:
                             </span>
-                          )}
-                        </p>
+                            <a
+                              href="https://business.facebook.com/events_manager2"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[#1877F2] font-bold hover:underline"
+                            >
+                              Meta Events Manager খুলুন ↗
+                            </a>
+                          </div>
+                          <ol className="list-decimal list-inside space-y-1 leading-relaxed text-[#475569]">
+                            <li>Meta Events Manager-এ গিয়ে <strong>Connect Data Sources → Web</strong> সিলেক্ট করুন।</li>
+                            <li>নাম দিয়ে নতুন <strong>Meta Pixel / Dataset</strong> তৈরি করুন এবং <strong>Settings</strong> থেকে শুধু সংখ্যার <strong>Dataset / Pixel ID</strong> কপি করুন।</li>
+                            <li>উপরের ঘরে Pixel ID (অথবা পুরো Pixel Code) পেস্ট করুন — চালু না থাকলে অটো <strong>ON</strong> হবে।</li>
+                            <li><strong>SAVE PIXEL LIVE</strong> ক্লিক করুন — সব ব্রাউজারে সাথে সাথে লাইভ হয়ে যাবে।</li>
+                          </ol>
+                        </div>
                       </div>
                     </div>
 

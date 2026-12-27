@@ -86,6 +86,7 @@ function normalizeSettings(parsed: Partial<SiteSettings>): SiteSettings {
       ? Number(parsed.freeDeliveryThreshold)
       : 0,
     metaPixelEnabled: Boolean(parsed.metaPixelEnabled),
+    metaPixelId: String(parsed.metaPixelId || '').replace(/[^\d]/g, '').slice(0, 80),
     seoTitle:
       typeof parsed.seoTitle === 'string' && parsed.seoTitle.trim()
         ? parsed.seoTitle

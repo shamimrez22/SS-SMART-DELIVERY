@@ -21,7 +21,12 @@ import type {
   Product,
   SiteSettings,
 } from '../../types';
-import { trackFbContact, trackFbPurchase, trackFbViewContent } from '../../utils/facebookPixel';
+import {
+  trackFbContact,
+  trackFbInitiateCheckout,
+  trackFbPurchase,
+  trackFbViewContent,
+} from '../../utils/facebookPixel';
 import { formatBDT, sanitizePhoneForLink, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
 import { getLandingPageUrl, getProductAutoLandingUrl } from '../../utils/scaledStore';
@@ -84,6 +89,7 @@ export function LandingPageView({
   const visitLoggedSlugRef = useRef<string>('');
   const orderedRef = useRef(false);
   const exitLoggedRef = useRef(false);
+  const initiateCheckoutLoggedRef = useRef(false);
   const [activeProductOverride, setActiveProductOverride] = useState<Product | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -932,6 +938,19 @@ export function LandingPageView({
                           enterKeyHint="next"
                           {...NO_AUTOFILL_INPUT_PROPS}
                           value={name}
+                          onFocus={() => {
+                            if (initiateCheckoutLoggedRef.current) return;
+                            initiateCheckoutLoggedRef.current = true;
+                            trackFbInitiateCheckout({
+                              total: unitPrice * qty,
+                              items: [
+                                {
+                                  productId: displayProduct?.id || config.productId,
+                                  quantity: qty,
+                                },
+                              ],
+                            });
+                          }}
                           onChange={(e) => setName(e.target.value)}
                           placeholder="পূর্ণ নাম লিখুন / Full Name"
                           className="normal-case w-full h-9 sm:h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"

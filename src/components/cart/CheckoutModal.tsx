@@ -11,7 +11,11 @@ import type {
   UserProfile,
 } from '../../types';
 import { DEFAULT_SITE_SETTINGS } from '../../defaults/mockData';
-import { trackFbContact, trackFbPurchase } from '../../utils/facebookPixel';
+import {
+  trackFbContact,
+  trackFbInitiateCheckout,
+  trackFbPurchase,
+} from '../../utils/facebookPixel';
 import { formatBDT, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
 import { submitPaymentMessage } from '../../utils/paymentMessagesManager';
@@ -97,6 +101,17 @@ export function CheckoutModal({
     setSelectedVariants(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, itemsSignature]);
+
+  useEffect(() => {
+    if (!open || items.length === 0) return;
+    const estSubtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    trackFbInitiateCheckout({
+      total: estSubtotal,
+      items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+    });
+    // Fire once each time checkout opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   if (!open) return null;
 
