@@ -21,7 +21,7 @@
     font-family: var(--font-sans);
     background-color: #EEF2F7;
     color: #1E293B;
-    font-size: 14px;
+    font-size: 13.5px;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: auto;
@@ -30,7 +30,7 @@
 
   @media (min-width: 768px) {
     html {
-      font-size: 14.5px;
+      font-size: 13px;
     }
   }
 
@@ -401,9 +401,9 @@
 
 /* Keep crisp proportional text sizing identically across every device & live browser */
 
-/* Crisp, clear, proportional readability inside Admin Panel */
+/* Crisp, clear, proportional compact readability inside Admin Panel */
 .admin-crisp label {
-  font-size: 12.5px !important;
+  font-size: 11.5px !important;
   font-weight: 800 !important;
   color: #0F172A !important;
   letter-spacing: 0.02em;
@@ -416,7 +416,7 @@
 .admin-crisp input[type="url"],
 .admin-crisp select,
 .admin-crisp textarea {
-  font-size: 14px !important;
+  font-size: 13px !important;
   font-weight: 700 !important;
   color: #0F172A !important;
 }
@@ -426,7 +426,7 @@
   font-weight: 600 !important;
 }
 .admin-crisp p {
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #334155;
   line-height: 1.5;

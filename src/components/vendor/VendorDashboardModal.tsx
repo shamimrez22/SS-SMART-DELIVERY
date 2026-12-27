@@ -2213,11 +2213,20 @@ export function VendorDashboardModal({
               />
             )}
 
-            {/* Supabase Live Database Storage & Daily Keep-Alive Status */}
+            {/* Supabase / Firebase Live Database Status & Daily Keep-Alive */}
             {section === 'database' && (
               <DatabaseStatusView
                 authToken={authToken}
                 syncing={syncingFirebase}
+                firebaseAdminConnected={firebaseAdminConnected}
+                counts={{
+                  products: products.length,
+                  orders: orders.length,
+                  landingPages: landingPages.length,
+                  categories: categories.length,
+                  coupons: coupons.length,
+                  paymentMessages: paymentMessages.length,
+                }}
                 onSyncAll={pushAllDataNow}
                 onToast={showToast}
               />

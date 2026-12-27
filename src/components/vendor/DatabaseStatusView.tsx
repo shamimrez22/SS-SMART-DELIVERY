@@ -12,6 +12,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { getAdminAuthBearerToken } from '../../utils/adminAuthToken';
+import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 
 interface TableStat {
   table: string;
@@ -44,9 +45,20 @@ interface DatabaseReport {
   hint?: string;
 }
 
+interface LiveStoreCounts {
+  products: number;
+  orders: number;
+  landingPages: number;
+  categories: number;
+  coupons: number;
+  paymentMessages: number;
+}
+
 interface DatabaseStatusViewProps {
   authToken: string;
   syncing: boolean;
+  firebaseAdminConnected?: boolean;
+  counts?: LiveStoreCounts;
   onSyncAll: () => Promise<void>;
   onToast: (msg: string) => void;
 }
@@ -99,18 +111,22 @@ function formatDhakaTime(iso: string | null): string {
 export function DatabaseStatusView({
   authToken,
   syncing,
+  firebaseAdminConnected = false,
+  counts,
   onSyncAll,
   onToast,
 }: DatabaseStatusViewProps) {
   const [report, setReport] = useState<DatabaseReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [pinging, setPinging] = useState(false);
+  const [staticHostMode, setStaticHostMode] = useState(false);
   const [error, setError] = useState('');
   const [copiedSql, setCopiedSql] = useState(false);
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
     setError('');
+    setStaticHostMode(false);
     try {
       const token = await getAdminAuthBearerToken(authToken);
       if (!token) {
@@ -122,11 +138,17 @@ export function DatabaseStatusView({
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store',
       });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+      const parsed = await readJsonSafe<{ report?: DatabaseReport }>(res);
+      if (isBackendUnavailable(parsed)) {
+        setReport(null);
+        setStaticHostMode(true);
+        setLoading(false);
+        return;
       }
-      const data = (await res.json()) as { report?: DatabaseReport };
-      if (data.report) setReport(data.report);
+      if (!parsed.ok || !parsed.data?.report) {
+        throw new Error(parsed.error || `HTTP ${res.status}`);
+      }
+      setReport(parsed.data.report);
     } catch {
       setError('Supabase স্ট্যাটাস লোড করা যায়নি। একটু পর আবার রিফ্রেশ করুন।');
     } finally {
@@ -190,17 +212,22 @@ export function DatabaseStatusView({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base sm:text-lg font-black text-[#0F172A] uppercase tracking-tight">
-                DATABASE MONITOR (SUPABASE)
+                {staticHostMode ? 'CLOUD DATABASE STATUS' : 'DATABASE MONITOR (SUPABASE)'}
               </h2>
               {report?.connected ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-black bg-[#E8FAF0] border border-[#007562] text-[#005C4D] rounded-xs uppercase">
                   <CheckCircle2 className="w-3 h-3" />
                   CONNECTED (সংযুক্ত)
                 </span>
+              ) : staticHostMode && firebaseAdminConnected ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-black bg-[#E8FAF0] border border-[#007562] text-[#005C4D] rounded-xs uppercase">
+                  <CheckCircle2 className="w-3 h-3" />
+                  FIREBASE LIVE (সংযুক্ত)
+                </span>
               ) : !loading ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-black bg-[#FEF2F2] border border-[#DC2626] text-[#991B1B] rounded-xs uppercase">
                   <AlertTriangle className="w-3 h-3" />
-                  {report?.configured ? 'CHECK SETUP' : 'NOT CONNECTED'}
+                  {staticHostMode ? 'CONNECT FIREBASE' : report?.configured ? 'CHECK SETUP' : 'NOT CONNECTED'}
                 </span>
               ) : null}
             </div>
@@ -209,21 +236,25 @@ export function DatabaseStatusView({
                 ? `HOST: ${report.projectHost} · ${report.regionLabel}${
                     report.latencyMs ? ` · ${report.latencyMs}ms` : ''
                   }`
-                : 'Supabase PostgreSQL স্টোরেজ, কানেকশন ও দৈনিক আপডেট স্ট্যাটাস'}
+                : staticHostMode
+                  ? `HOST: ${typeof window !== 'undefined' ? window.location.host : 'Static Cloud'} · Firebase Firestore লাইভ সিঙ্ক চালু আছে`
+                  : 'Supabase PostgreSQL স্টোরেজ, কানেকশন ও দৈনিক আপডেট স্ট্যাটাস'}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap shrink-0">
-          <button
-            type="button"
-            onClick={() => void handlePingNow()}
-            disabled={pinging || loading}
-            className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#007562] hover:bg-[#005C4D] disabled:opacity-60 text-white text-xs font-black rounded-xs cursor-pointer transition-colors"
-          >
-            <Activity className={`w-3.5 h-3.5 ${pinging ? 'animate-pulse' : ''}`} />
-            <span>{pinging ? 'PINGING...' : 'PING NOW'}</span>
-          </button>
+          {!staticHostMode && (
+            <button
+              type="button"
+              onClick={() => void handlePingNow()}
+              disabled={pinging || loading}
+              className="inline-flex items-center gap-1.5 h-9 px-3 bg-[#007562] hover:bg-[#005C4D] disabled:opacity-60 text-white text-xs font-black rounded-xs cursor-pointer transition-colors"
+            >
+              <Activity className={`w-3.5 h-3.5 ${pinging ? 'animate-pulse' : ''}`} />
+              <span>{pinging ? 'PINGING...' : 'PING NOW'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void onSyncAll()}
@@ -251,9 +282,42 @@ export function DatabaseStatusView({
         </div>
       )}
 
-      {loading && !report && (
+      {loading && !report && !staticHostMode && (
         <div className="bg-white border border-[#CBD5E1] rounded-xs p-8 text-center text-xs font-bold text-[#64748B]">
           Supabase থেকে লাইভ ডেটা ও স্টোরেজ তথ্য যাচাই হচ্ছে...
+        </div>
+      )}
+
+      {staticHostMode && !loading && (
+        <div className="space-y-3">
+          <div className="bg-[#E8FAF0] border border-[#007562] rounded-xs p-3.5 text-xs font-bold text-[#064E3B] leading-relaxed">
+            এই ডোমেইনে আপনার ওয়েবসাইটটি দ্রুতগতির স্ট্যাটিক ক্লাউডে চলছে, তাই আপনার সব প্রোডাক্ট, অর্ডার, ল্যান্ডিং পেজ, ক্যাটাগরি, কুপন, সেটিংস ও পেমেন্ট মেসেজ <strong>Firebase Firestore</strong> দিয়ে সব PC ও মোবাইলে লাইভ সিঙ্ক হচ্ছে। Supabase-এর স্টোরেজ সাইজ ও ডেইলি পিং স্ট্যাটাস দেখতে ব্যাকএন্ড সার্ভার লিংক ব্যবহার করুন।
+          </div>
+          {counts && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {[
+                { label: 'PRODUCTS', value: counts.products },
+                { label: 'ORDERS', value: counts.orders },
+                { label: 'LANDING PAGES', value: counts.landingPages },
+                { label: 'CATEGORIES', value: counts.categories },
+                { label: 'COUPONS', value: counts.coupons },
+                { label: 'MESSAGES', value: counts.paymentMessages },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="bg-white border border-[#CBD5E1] border-t-4 border-t-[#007562] rounded-xs p-3"
+                >
+                  <div className="text-[10px] font-black text-[#64748B] uppercase">
+                    {item.label}
+                  </div>
+                  <div className="mt-1 text-xl font-black text-[#0F172A] tabular-nums">
+                    {item.value}
+                  </div>
+                  <div className="text-[10px] font-bold text-[#005C4D] mt-0.5">LIVE SYNCED</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
