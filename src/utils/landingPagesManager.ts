@@ -7,7 +7,7 @@ import {
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
 import { getDiscountedPrice } from './formatters';
-import { LOCAL_ADMIN_TOKEN } from './localAuth';
+import { getAdminAuthBearerToken } from './adminAuthToken';
 import { subscribeRealtimeEvent } from './realtimeSync';
 import { idbGet, idbSet, safeLocalSet, slugifyText } from './scaledStore';
 
@@ -183,13 +183,14 @@ export async function pushLandingPagesToServer(
   pages: LandingPageConfig[],
   authToken?: string | null
 ): Promise<boolean> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return false;
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token) return false;
   try {
     const res = await fetch('/api/admin/landing-pages', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ landingPages: pages }),
     });
@@ -238,16 +239,16 @@ export async function saveLandingPagesAsync(
 
   const allSaved = savedList.length === 0 || savedList.every(Boolean);
   const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
-  const cloudSynced = touched
-    ? Boolean(metaSynced && allSaved && allDeleted)
-    : cloudLpSyncedFlag;
+  const cloudSynced = Boolean(
+    serverSynced || (touched ? metaSynced && allSaved && allDeleted : cloudLpSyncedFlag)
+  );
   if (cloudSynced) {
     cloudLpAuthoritative = true;
     cloudLpSyncedFlag = true;
     persistAndEmit(pages);
   }
 
-  return { cloudSynced, serverSynced: Boolean(serverSynced && cloudSynced) };
+  return { cloudSynced, serverSynced: Boolean(serverSynced || cloudSynced) };
 }
 
 export function saveLandingPages(

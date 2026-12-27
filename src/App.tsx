@@ -302,6 +302,13 @@ export default function App() {
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [adminPreviewHidden, setAdminPreviewHidden] = useState(false);
+  const adminPreviewHiddenRef = useRef(false);
+  adminPreviewHiddenRef.current = adminPreviewHidden;
+  const [adminRequestedSection, setAdminRequestedSection] = useState<{
+    section: 'landing';
+    nonce: number;
+  } | null>(null);
   const adminBackHandlerRef = useRef<(() => boolean) | null>(null);
   const registerAdminBackHandler = useCallback((handler: (() => boolean) | null) => {
     adminBackHandlerRef.current = handler;
@@ -661,6 +668,7 @@ export default function App() {
     wishlistOpen: false,
     accountOpen: false,
     adminOpen: false,
+    adminPreviewHidden: false,
     offerModalOpen: false,
     bkashModalOpen: false,
   });
@@ -671,6 +679,7 @@ export default function App() {
     wishlistOpen,
     accountOpen,
     adminOpen,
+    adminPreviewHidden,
     offerModalOpen,
     bkashModalOpen: Boolean(paymentModalMethod),
   };
@@ -747,8 +756,33 @@ export default function App() {
         lpId: null,
       };
       if (lpSlug || prodSku) {
+        const landingUrl = window.location.href;
+        const targetState: HistoryNavState = lpSlug
+          ? {
+              ...homeState,
+              page: 'landing',
+              lpSlug,
+              lpId: activeLandingIdRef.current,
+            }
+          : activePageRef.current === 'landing'
+            ? {
+                ...homeState,
+                page: 'landing',
+                productSku: prodSku,
+                productId: activeProductIdRef.current || autoLandingProductIdRef.current,
+                lpId: activeLandingIdRef.current,
+              }
+            : {
+                ...homeState,
+                page: 'product',
+                productSku: prodSku,
+                productId: activeProductIdRef.current,
+              };
+        // Immediately place a Home entry behind the landing page so pressing Back never exits right away
+        window.history.replaceState(homeState, '', buildHistoryUrl('home', null, null));
+        window.history.pushState(targetState, '', landingUrl);
         directLandingNeedsGuardRef.current = true;
-        internalHistoryDepthRef.current = 0;
+        internalHistoryDepthRef.current = 1;
       } else {
         directLandingNeedsGuardRef.current = false;
         internalHistoryDepthRef.current = 0;
@@ -842,7 +876,7 @@ export default function App() {
     cartOpen ||
     wishlistOpen ||
     accountOpen ||
-    adminOpen ||
+    (adminOpen && !adminPreviewHidden) ||
     offerModalOpen ||
     Boolean(paymentModalMethod);
 
@@ -888,10 +922,11 @@ export default function App() {
         setAccountOpen(false);
         return;
       }
-      if (ov.adminOpen) {
+      if (ov.adminOpen && !ov.adminPreviewHidden) {
         if (adminBackHandlerRef.current?.()) {
           return;
         }
+        setAdminPreviewHidden(false);
         setAdminOpen(false);
         return;
       }
@@ -901,6 +936,36 @@ export default function App() {
       }
       if (ov.bkashModalOpen) {
         setPaymentModalMethod(null);
+        return;
+      }
+      if (ov.adminOpen && ov.adminPreviewHidden && activePageRef.current === 'landing') {
+        directLandingNeedsGuardRef.current = false;
+        userNavigatedFromUrlRef.current = true;
+        setAutoLandingProductId(null);
+        setActiveLandingId(null);
+        setActivePage('home');
+        setAdminPreviewHidden(false);
+        setAdminRequestedSection({ section: 'landing', nonce: Date.now() });
+        try {
+          window.history.replaceState(
+            {
+              btNav: true,
+              btOverlay: true,
+              page: 'home',
+              category: 'all',
+              search: '',
+              productSku: null,
+              productId: null,
+              lpSlug: null,
+              lpId: null,
+            },
+            '',
+            buildHistoryUrl('home', null, null)
+          );
+        } catch {
+          // Ignore history API restrictions in embedded frames
+        }
+        window.scrollTo({ top: 0, behavior: 'auto' });
         return;
       }
 
@@ -957,6 +1022,32 @@ export default function App() {
           }
         }
         setActivePage(nextPage);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        return;
+      }
+
+      // If user pressed Back from a standalone landing page and hit an unknown/non-btNav entry,
+      // always return to the main storefront Home page instead of leaving or re-opening the landing page.
+      if (activePageRef.current === 'landing') {
+        const homeState: HistoryNavState = {
+          btNav: true,
+          page: 'home',
+          category: 'all',
+          search: '',
+          productSku: null,
+          productId: null,
+          lpSlug: null,
+          lpId: null,
+        };
+        setAutoLandingProductId(null);
+        setActiveLandingId(null);
+        setActiveProductId(null);
+        setActivePage('home');
+        try {
+          window.history.replaceState(homeState, '', buildHistoryUrl('home', null, null));
+        } catch {
+          // Ignore history API restrictions in embedded frames
+        }
         window.scrollTo({ top: 0, behavior: 'auto' });
         return;
       }
@@ -1040,8 +1131,38 @@ export default function App() {
   const handleLandingBack = useCallback(() => {
     userNavigatedFromUrlRef.current = true;
     directLandingNeedsGuardRef.current = false;
-    // Never call window.history.back() on the X/Back button — always step back 1 page inside
-    // the app (Shop/Product/Home) so closing a landing page can never exit the website.
+    // If an authenticated admin opened this landing page as a preview from the Admin Panel,
+    // return directly to the Landing Pages Create/Manage screen without logging them out.
+    if (adminPreviewHiddenRef.current) {
+      setAutoLandingProductId(null);
+      setActiveLandingId(null);
+      setActivePage('home');
+      setAdminPreviewHidden(false);
+      setAdminRequestedSection({ section: 'landing', nonce: Date.now() });
+      try {
+        window.history.replaceState(
+          {
+            btNav: true,
+            btOverlay: true,
+            page: 'home',
+            category: 'all',
+            search: '',
+            productSku: null,
+            productId: null,
+            lpSlug: null,
+            lpId: null,
+          },
+          '',
+          buildHistoryUrl('home', null, null)
+        );
+      } catch {
+        // Ignore history API restrictions in embedded frames
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+    // Never call window.history.back() on the X/Back button — always return cleanly inside
+    // the storefront (Shop/Product/Home) so closing a landing page can never exit the website.
     const prev = navPageStackRef.current.pop();
     const targetPage: ActivePage = prev && prev.page !== 'landing' ? prev.page : 'home';
     const targetCategory = targetPage === 'shop' ? prev?.category || 'all' : 'all';
@@ -1050,12 +1171,15 @@ export default function App() {
     const targetProdSku = targetPage === 'product' ? prev?.productSku || null : null;
 
     setAutoLandingProductId(null);
+    setActiveLandingId(null);
     if (targetPage === 'shop') {
       setShopCategory(targetCategory);
       setHeaderSearch(targetSearch);
       setSubmittedSearch(targetSearch);
     } else if (targetPage === 'product' && targetProdId) {
       setActiveProductId(targetProdId);
+    } else {
+      setActiveProductId(null);
     }
     setActivePage(targetPage);
 
@@ -1069,12 +1193,18 @@ export default function App() {
       lpSlug: null,
       lpId: null,
     };
+    const nextUrl = buildHistoryUrl(targetPage, null, targetProdSku);
     try {
-      window.history.replaceState(prevState, '', buildHistoryUrl(targetPage, null, targetProdSku));
+      // Keep a Home guard behind target page so a subsequent Back click stays inside the store
+      if (internalHistoryDepthRef.current === 0) {
+        window.history.pushState(prevState, '', nextUrl);
+        internalHistoryDepthRef.current = 1;
+      } else {
+        window.history.replaceState(prevState, '', nextUrl);
+      }
     } catch {
       // Ignore history API restrictions in embedded frames
     }
-    if (internalHistoryDepthRef.current > 0) internalHistoryDepthRef.current -= 1;
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [buildHistoryUrl]);
 
@@ -1108,14 +1238,20 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const handlePreviewLandingPage = (pageId: string) => {
+  const handlePreviewLandingPage = (pageId: string, fromAdmin = false) => {
     userNavigatedFromUrlRef.current = true;
     directLandingNeedsGuardRef.current = false;
     pushPrevPageSnapshot();
     const target = landingPages.find((lp) => lp.id === pageId);
     setAutoLandingProductId(null);
     setActiveLandingId(pageId);
-    setAdminOpen(false);
+    if (fromAdmin) {
+      // Keep VendorHub mounted (hidden) so the admin session stays active when returning
+      setAdminPreviewHidden(true);
+    } else {
+      setAdminPreviewHidden(false);
+      setAdminOpen(false);
+    }
     setActivePage('landing');
     if (
       pushNavHistory({
@@ -1516,13 +1652,17 @@ export default function App() {
           onNavigate={navigate}
           onSelectSubcategory={handleSelectSubcategory}
           onOpenLandingPage={
-            activeLanding ? () => handlePreviewLandingPage(activeLanding.id) : undefined
+            activeLanding ? () => handlePreviewLandingPage(activeLanding.id, false) : undefined
           }
           onOpenCart={() => setCartOpen(true)}
           onOpenWishlist={() => setWishlistOpen(true)}
           onOpenAccount={() => setAccountOpen(true)}
           accountName={customerUser?.name || null}
-          onOpenAdmin={() => setAdminOpen(true)}
+          onOpenAdmin={() => {
+            setAdminPreviewHidden(false);
+            setAdminRequestedSection(null);
+            setAdminOpen(true);
+          }}
         />
       )}
 
@@ -1873,6 +2013,8 @@ export default function App() {
       {adminOpen && (
         <VendorHub
           open={adminOpen}
+          hidden={adminPreviewHidden}
+          requestedSection={adminRequestedSection}
           orders={orders}
           products={products}
           categories={categories}
@@ -1880,9 +2022,13 @@ export default function App() {
           landingPages={landingPages}
           settings={settings}
           offers={offers}
-          onClose={() => setAdminOpen(false)}
+          onClose={() => {
+            setAdminPreviewHidden(false);
+            setAdminRequestedSection(null);
+            setAdminOpen(false);
+          }}
           onOpenInvoice={setInvoiceOrder}
-          onPreviewLandingPage={handlePreviewLandingPage}
+          onPreviewLandingPage={(pageId) => handlePreviewLandingPage(pageId, true)}
           registerBackHandler={registerAdminBackHandler}
         />
       )}

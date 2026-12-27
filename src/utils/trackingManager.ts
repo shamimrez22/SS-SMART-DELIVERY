@@ -1,5 +1,5 @@
+import { getAdminAuthBearerToken } from './adminAuthToken';
 import { readJsonSafe } from './http';
-import { LOCAL_ADMIN_TOKEN } from './localAuth';
 
 export type TrackingEventType = 'visit' | 'order' | 'exit';
 
@@ -169,10 +169,12 @@ export function trackLandingEvent(payload: {
 }
 
 export async function fetchAdminTrackingStats(authToken?: string): Promise<TrackingSummary> {
-  if (authToken && authToken !== LOCAL_ADMIN_TOKEN) {
+  const token = await getAdminAuthBearerToken(authToken);
+  if (token) {
     try {
       const res = await fetch('/api/admin/tracking', {
-        headers: { Authorization: `Bearer ${authToken}` },
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
       });
       const parsed = await readJsonSafe<{ tracking?: TrackingSummary }>(res);
       if (parsed.ok && parsed.data?.tracking) {
@@ -191,11 +193,12 @@ export async function resetAdminTrackingStats(authToken?: string): Promise<boole
   } catch {
     // ignore
   }
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return true;
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token) return false;
   try {
     const res = await fetch('/api/admin/tracking/reset', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
+      headers: { Authorization: `Bearer ${token}` },
     });
     return res.ok;
   } catch {

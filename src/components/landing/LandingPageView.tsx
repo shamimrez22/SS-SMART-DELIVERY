@@ -172,7 +172,9 @@ export function LandingPageView({
     };
   }, [config.slug, config.headline]);
 
-  const handleExitLanding = () => {
+  const handleExitLanding = (e?: { preventDefault?: () => void; stopPropagation?: () => void }) => {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
     if (!orderedRef.current && !exitLoggedRef.current) {
       exitLoggedRef.current = true;
       trackLandingEvent({
@@ -613,8 +615,8 @@ export function LandingPageView({
               type="button"
               data-landing-back="true"
               onClick={handleExitLanding}
-              aria-label="EXIT LANDING PAGE"
-              title="CLOSE / BACK TO STORE"
+              aria-label="মূল ওয়েবসাইটে ফিরুন"
+              title="মূল ওয়েবসাইটে ফিরুন"
               className="w-8 h-8 sm:w-10 sm:h-10 bg-white/15 hover:bg-red-600 border border-white/40 text-white rounded-xs flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
               <X className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={2.8} />

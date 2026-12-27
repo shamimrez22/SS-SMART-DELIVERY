@@ -8,6 +8,7 @@ import {
   Check,
   Cloud,
   Copy,
+  Database,
   DollarSign,
   Download,
   ExternalLink,
@@ -49,6 +50,7 @@ import type {
   SpecialOfferSettings,
   StoreGridColumns,
 } from '../../types';
+import { getAdminAuthBearerToken } from '../../utils/adminAuthToken';
 import { exportFullStoreBackup, restoreFullStoreBackup } from '../../utils/backupManager';
 import { getCategories, saveCategoriesAsync } from '../../utils/categoryManager';
 import { saveCouponsAsync } from '../../utils/couponsManager';
@@ -75,6 +77,7 @@ import {
   applyAuthoritativePaymentMessages,
   getPaymentMessages,
   subscribePaymentMessages,
+  syncAdminPaymentMessagesFromServer,
 } from '../../utils/paymentMessagesManager';
 import {
   deleteProductOnServer,
@@ -119,6 +122,7 @@ import { BrandLogo } from '../common/BrandLogo';
 import { PaginationBar } from '../common/PaginationBar';
 import { SafeImage } from '../common/SafeImage';
 import { AdminOverviewPanel } from './AdminOverviewPanel';
+import { DatabaseStatusView } from './DatabaseStatusView';
 import { FacebookPostModal } from './FacebookPostModal';
 import { OrdersManagementView } from './OrdersManagementView';
 import { PaymentMessagesView } from './PaymentMessagesView';
@@ -142,9 +146,10 @@ interface VendorDashboardModalProps {
   onOpenInvoice: (order: Order) => void;
   onPreviewLandingPage: (pageId: string) => void;
   registerBackHandler?: (handler: (() => boolean) | null) => void;
+  requestedSection?: { section: AdminSection; nonce: number } | null;
 }
 
-type AdminSection =
+export type AdminSection =
   | 'overview'
   | 'monetize'
   | 'categories'
@@ -155,7 +160,8 @@ type AdminSection =
   | 'orders'
   | 'messages'
   | 'landing'
-  | 'tracking';
+  | 'tracking'
+  | 'database';
 
 const THEME_SWATCHES = [
   { name: 'Marketplace Orange', hex: '#F26522' },
@@ -180,6 +186,7 @@ export function VendorDashboardModal({
   onOpenInvoice,
   onPreviewLandingPage,
   registerBackHandler,
+  requestedSection,
 }: VendorDashboardModalProps) {
   const [section, setSection] = useState<AdminSection>('overview');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -242,6 +249,21 @@ export function VendorDashboardModal({
     registerBackHandler(stepBack);
     return () => registerBackHandler(null);
   }, [registerBackHandler, stepBack]);
+
+  useEffect(() => {
+    if (!requestedSection) return;
+    const target = requestedSection.section;
+    setMobileSidebarOpen(false);
+    setSection(target);
+    if (sectionStackRef.current[sectionStackRef.current.length - 1] !== target) {
+      const nextStack =
+        target === 'overview'
+          ? (['overview'] as AdminSection[])
+          : (['overview', target] as AdminSection[]);
+      sectionStackRef.current = nextStack;
+      setStackDepth(nextStack.length);
+    }
+  }, [requestedSection]);
 
   const handleHeaderBackClick = () => {
     if (sectionStackRef.current.length > 1) {
@@ -549,20 +571,106 @@ export function VendorDashboardModal({
     };
   }, [firebaseAdminConnected]);
 
-  // Instant SSE orders ping when operating in server auth mode (without Firebase Admin)
+  // Instant SSE sync for orders & payment verification messages (works via Supabase/server even if Firestore hits quota)
   useEffect(() => {
-    if (!hasServerToken || firebaseAdminConnected) return;
+    void syncAdminOrdersFromServer(authToken, true);
+    void syncAdminPaymentMessagesFromServer(authToken);
     const unsubOrdersPing = subscribeRealtimeEvent('ordersPing', () => {
-      void syncAdminOrdersFromServer(authToken);
+      void syncAdminOrdersFromServer(authToken, true);
+    });
+    const unsubMessagesPing = subscribeRealtimeEvent('messagesPing', () => {
+      void syncAdminPaymentMessagesFromServer(authToken);
     });
     return () => {
       unsubOrdersPing();
+      unsubMessagesPing();
     };
-  }, [authToken, hasServerToken, firebaseAdminConnected]);
+  }, [authToken, firebaseAdminConnected]);
+
+  // One-time automatic background push of existing catalog/settings/orders into Supabase if empty
+  const autoSupaSyncAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (autoSupaSyncAttemptedRef.current) return;
+    const hasLocalData =
+      products.length > 0 ||
+      categories.length > 0 ||
+      landingPages.length > 0 ||
+      orders.length > 0 ||
+      coupons.length > 0;
+    if (!hasLocalData) return;
+
+    let cancelled = false;
+    const runAutoPush = async () => {
+      try {
+        const token = authToken || (await getCurrentFirebaseUser()?.getIdToken());
+        if (!token || cancelled) return;
+
+        const healthRes = await fetch('/api/health');
+        if (!healthRes.ok || cancelled) return;
+        const health = (await healthRes.json()) as { supabaseAdminConfigured?: boolean };
+        if (!health.supabaseAdminConfigured) return;
+
+        const prodRes = await fetch('/api/store/products');
+        if (!prodRes.ok || cancelled) return;
+        const prodJson = (await prodRes.json()) as { products?: unknown[] };
+        const supaHasProducts = Array.isArray(prodJson.products) && prodJson.products.length > 0;
+        if (supaHasProducts) {
+          autoSupaSyncAttemptedRef.current = true;
+          return;
+        }
+
+        autoSupaSyncAttemptedRef.current = true;
+        const syncRes = await fetch('/api/admin/supabase-sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            products,
+            landingPages,
+            settings,
+            categories,
+            coupons,
+            offers,
+            orders,
+          }),
+        });
+        if (syncRes.ok && !cancelled) {
+          showToast('আপনার সব পুরোনো ডেটা স্বয়ংক্রিয়ভাবে Supabase-এ সেভ হয়েছে।');
+        }
+      } catch {
+        // Non-fatal; admin can still use manual sync or next edit will auto-save
+      }
+    };
+    void runAutoPush();
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, firebaseAdminConnected, products, categories, landingPages, orders, coupons, settings, offers]);
 
   const pushAllDataNow = async () => {
     setSyncingFirebase(true);
     try {
+      const token = authToken || (await getCurrentFirebaseUser()?.getIdToken());
+      if (token) {
+        await fetch('/api/admin/supabase-sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            products,
+            landingPages,
+            settings,
+            categories,
+            coupons,
+            offers,
+            orders,
+          }),
+        }).catch(() => {});
+      }
       const res = await syncAllStoreDataToFirestore({
         products,
         landingPages,
@@ -575,7 +683,7 @@ export function VendorDashboardModal({
         `LIVE Cloud synced everywhere! (${res.products} products, ${res.landingPages} landing pages, ${res.categories} categories, ${res.coupons} coupons, ${res.slides} banners)`
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Firebase sync failed.');
+      showToast(err instanceof Error ? err.message : 'Cloud sync failed.');
     } finally {
       setSyncingFirebase(false);
     }
@@ -1056,11 +1164,12 @@ export function VendorDashboardModal({
     setAiDescLoading(true);
     setAiDescError('');
     try {
+      const token = await getAdminAuthBearerToken(authToken);
       const res = await fetch('/api/ai-vendor-describe', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           name: prodDraft.name,
@@ -1721,6 +1830,7 @@ export function VendorDashboardModal({
     { label: 'THEME & LAYOUT', target: 'theme', icon: Palette },
     { label: 'SETTING & VERIFY', target: 'verify', icon: Sliders },
     { label: 'TRACKING', target: 'tracking', icon: Activity },
+    { label: 'DATABASE', target: 'database', icon: Database },
     { label: 'MESSAGE', target: 'messages', icon: MessageSquare, isMessages: true },
     { label: 'E-COMMERCE', target: 'orders', icon: ShoppingBag, isPrimary: true },
   ];
@@ -2099,6 +2209,16 @@ export function VendorDashboardModal({
               <TrackingDashboardView
                 authToken={authToken}
                 landingPages={landingPages}
+                onToast={showToast}
+              />
+            )}
+
+            {/* Supabase Live Database Storage & Daily Keep-Alive Status */}
+            {section === 'database' && (
+              <DatabaseStatusView
+                authToken={authToken}
+                syncing={syncingFirebase}
+                onSyncAll={pushAllDataNow}
                 onToast={showToast}
               />
             )}

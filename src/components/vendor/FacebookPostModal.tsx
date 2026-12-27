@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { LandingPageConfig, Product, SiteSettings } from '../../types';
+import { getAdminAuthBearerToken } from '../../utils/adminAuthToken';
 import { formatBDT } from '../../utils/formatters';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import { getLandingPageUrl } from '../../utils/scaledStore';
@@ -49,11 +50,12 @@ export function FacebookPostModal({
     setLoading(true);
     setError('');
     try {
+      const token = await getAdminAuthBearerToken(authToken);
       const res = await fetch('/api/admin/generate-facebook-post', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           product: {

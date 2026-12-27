@@ -6,7 +6,7 @@ import {
   subscribeLiveProductsFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import { LOCAL_ADMIN_TOKEN } from './localAuth';
+import { getAdminAuthBearerToken } from './adminAuthToken';
 import { subscribeRealtimeEvent } from './realtimeSync';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
 
@@ -18,6 +18,7 @@ export const PRODUCTS_READY_EVENT = 'bt-products-ready';
 let memoryCache: Product[] | null = null;
 let hydratedFromIdb = false;
 let hydratedFromServer = false;
+let serverHasProducts = false;
 let realtimeAttached = false;
 let cloudProductsAuthoritative = false;
 let cloudProductsSyncedFlag = false;
@@ -206,10 +207,12 @@ export function hydrateProductsFromDB(): void {
     void fetch('/api/store/products', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { products?: Product[] } | null) => {
-        if (cloudProductsAuthoritative) return;
         if (data && Array.isArray(data.products) && data.products.length > 0) {
-          persistAndEmit(data.products);
-          markProductsResolved();
+          serverHasProducts = true;
+          if (!cloudProductsAuthoritative) {
+            persistAndEmit(data.products);
+            markProductsResolved();
+          }
         }
       })
       .catch(() => {
@@ -248,7 +251,7 @@ export function hydrateProductsFromDB(): void {
     subscribeLiveStoreMetaFromFirestore((meta) => {
       if (meta.productsSynced === true) {
         cloudProductsSyncedFlag = true;
-        if (lastCloudProducts !== null) {
+        if (lastCloudProducts !== null && (lastCloudProducts.length > 0 || !serverHasProducts)) {
           cloudProductsAuthoritative = true;
           persistAndEmit(lastCloudProducts);
           markProductsResolved();
@@ -262,6 +265,8 @@ export function hydrateProductsFromDB(): void {
         (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
       );
       lastCloudProducts = sorted;
+      // Never wipe live Supabase products with an empty Firestore snapshot
+      if (sorted.length === 0 && serverHasProducts) return;
       if (hasDocs || cloudProductsSyncedFlag || serverConfirmed) {
         cloudProductsAuthoritative = true;
         persistAndEmit(sorted);
@@ -292,19 +297,21 @@ export function hydrateProductsFromDB(): void {
 export async function pushProductsToServer(
   products: Product[],
   authToken?: string | null
-): Promise<void> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+): Promise<boolean> {
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token) return false;
   try {
-    await fetch('/api/admin/products', {
+    const res = await fetch('/api/admin/products', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ products }),
     });
+    return res.ok;
   } catch {
-    // Keep local save
+    return false;
   }
 }
 
@@ -312,6 +319,7 @@ export async function upsertProductOnServer(
   product: Product,
   authToken?: string | null
 ): Promise<{ ok: boolean; cloudSynced: boolean }> {
+  const tokenPromise = getAdminAuthBearerToken(authToken);
   const cloudWriteOk = await saveProductToFirestore(product).catch(() => false);
   const metaWriteOk = cloudWriteOk
     ? await saveStoreMetaToFirestore({ productsSynced: true }).catch(() => false)
@@ -321,19 +329,21 @@ export async function upsertProductOnServer(
     cloudProductsAuthoritative = true;
     cloudProductsSyncedFlag = true;
   }
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) {
+  const token = await tokenPromise;
+  if (!token) {
     return { ok: cloudSynced, cloudSynced };
   }
   try {
-    await fetch('/api/admin/products/upsert', {
+    const res = await fetch('/api/admin/products/upsert', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ product }),
     });
-    return { ok: cloudSynced, cloudSynced };
+    const serverOk = res.ok;
+    return { ok: serverOk || cloudSynced, cloudSynced: serverOk || cloudSynced };
   } catch {
     return { ok: cloudSynced, cloudSynced };
   }
@@ -343,6 +353,7 @@ export async function deleteProductOnServer(
   productId: string,
   authToken?: string | null
 ): Promise<{ ok: boolean; cloudSynced: boolean }> {
+  const tokenPromise = getAdminAuthBearerToken(authToken);
   const cloudOk = await deleteProductFromFirestore(productId).catch(() => false);
   const metaOk = cloudOk
     ? await saveStoreMetaToFirestore({ productsSynced: true }).catch(() => false)
@@ -351,17 +362,19 @@ export async function deleteProductOnServer(
     cloudProductsAuthoritative = true;
     cloudProductsSyncedFlag = true;
   }
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) {
+  const token = await tokenPromise;
+  if (!token) {
     return { ok: cloudOk && metaOk, cloudSynced: cloudOk && metaOk };
   }
   try {
-    await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
+    const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
       method: 'DELETE',
       headers: {
-        Authorization: `Bearer ${authToken}`,
+        Authorization: `Bearer ${token}`,
       },
     });
-    return { ok: cloudOk && metaOk, cloudSynced: cloudOk && metaOk };
+    const serverOk = res.ok;
+    return { ok: serverOk || (cloudOk && metaOk), cloudSynced: serverOk || (cloudOk && metaOk) };
   } catch {
     return { ok: cloudOk && metaOk, cloudSynced: cloudOk && metaOk };
   }

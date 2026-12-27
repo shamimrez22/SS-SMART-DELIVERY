@@ -6,6 +6,36 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import express from 'express';
 import { GoogleGenAI } from '@google/genai';
+import {
+  bulkSupabaseOrders,
+  deleteSupabaseOrder,
+  deleteSupabasePaymentMessage,
+  deleteSupabaseProduct,
+  getSupabaseDatabaseReport,
+  getSupabaseOffers,
+  getSupabaseSettings,
+  insertPublicSupabaseOrder,
+  insertPublicSupabasePaymentMessage,
+  isSupabaseAdminConfigured,
+  isSupabaseConfigured,
+  listSupabaseCategories,
+  listSupabaseCoupons,
+  listSupabaseLandingPages,
+  listSupabaseOrders,
+  listSupabasePaymentMessages,
+  listSupabaseProducts,
+  pingSupabaseKeepAlive,
+  replaceSupabaseCategories,
+  replaceSupabaseCoupons,
+  replaceSupabaseLandingPages,
+  replaceSupabaseProducts,
+  saveSupabaseOffers,
+  saveSupabaseSettings,
+  upsertSupabaseOrder,
+  upsertSupabasePaymentMessage,
+  upsertSupabaseProduct,
+} from './src/lib/supabaseDb.ts';
+import { isDecodedFirebaseAdmin, tryVerifyFirebaseToken } from './src/middleware/auth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -414,15 +444,25 @@ function loadAdminAuth(): AdminAuthRecord {
   } catch {
     // Re-bootstrap safely below
   }
-  const initialUsername = (process.env.ADMIN_USERNAME || 'SHAMIM').trim();
-  const initialPassword = (process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSCODE || '321').trim();
-  const record: AdminAuthRecord = {
-    username: initialUsername,
-    passwordHash: hashPasscode(initialPassword),
-    updatedAt: new Date().toISOString(),
+  const envPassword = (process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSCODE || '').trim();
+  const envUsername = (process.env.ADMIN_USERNAME || '').trim();
+  if (envPassword && envUsername) {
+    const record: AdminAuthRecord = {
+      username: envUsername,
+      passwordHash: hashPasscode(envPassword),
+      updatedAt: new Date().toISOString(),
+    };
+    persistAdminAuth(record);
+    return record;
+  }
+  // Never bootstrap a weak hardcoded fallback password (e.g. 'SHAMIM' / '321').
+  // Without explicit ADMIN_USERNAME + ADMIN_PASSWORD env vars, admin access requires
+  // cryptographically verified Admin Gmail (shamimrez22@gmail.com) Firebase ID tokens.
+  return {
+    username: '',
+    passwordHash: '',
+    updatedAt: '',
   };
-  persistAdminAuth(record);
-  return record;
 }
 
 let adminAuthRecord: AdminAuthRecord = loadAdminAuth();
@@ -453,11 +493,11 @@ function extractBearerToken(req: express.Request): string | null {
   return token.length > 0 ? token : null;
 }
 
-function requireAdminAuth(
+async function requireAdminAuth(
   req: express.Request,
   res: express.Response,
   next: express.NextFunction
-): void {
+): Promise<void> {
   pruneExpiredSessions();
   const token = extractBearerToken(req);
   if (!token) {
@@ -465,12 +505,19 @@ function requireAdminAuth(
     return;
   }
   const expiresAt = activeSessions.get(token);
-  if (!expiresAt || expiresAt <= Date.now()) {
-    activeSessions.delete(token);
-    res.status(401).json({ error: 'SESSION EXPIRED. PLEASE SIGN IN AGAIN.' });
+  if (expiresAt && expiresAt > Date.now()) {
+    next();
     return;
   }
-  next();
+  if (expiresAt && expiresAt <= Date.now()) {
+    activeSessions.delete(token);
+  }
+  const decoded = await tryVerifyFirebaseToken(token);
+  if (decoded && isDecodedFirebaseAdmin(decoded)) {
+    next();
+    return;
+  }
+  res.status(401).json({ error: 'SESSION EXPIRED. PLEASE SIGN IN AGAIN.' });
 }
 
 // --- Customer Account Auth & Strict Per-User Isolation ---
@@ -676,33 +723,156 @@ async function createServer(): Promise<void> {
       service: 'ss-smart-delivery',
       aiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
       adminEnvConfigured: getEnvPasscode().length > 0,
+      supabaseConfigured: isSupabaseConfigured(),
+      supabaseAdminConfigured: isSupabaseAdminConfigured(),
       ordersCount: storeDB.orders.length,
       landingPagesCount: storeDB.landingPages.length,
       timestamp: new Date().toISOString(),
     });
   });
 
-  // 2. Public Storefront Sync Routes (so ANY browser / phone sees live landing pages & products)
-  app.get('/api/store/landing-pages', (_req, res) => {
-    res.json({ landingPages: storeDB.landingPages });
+  // 1B. Supabase 7-day auto-pause keep-alive system
+  // Automatically pings Supabase: (1) on server boot, (2) every 48h while running,
+  // (3) lazily in the background on incoming traffic if >=48h passed since last ping.
+  // Optional external monitor URL: GET /api/supabase/keepalive every 3 days.
+  const KEEP_ALIVE_MIN_INTERVAL_MS = 48 * 60 * 60 * 1000;
+  let lastKeepAliveAtMs = 0;
+  let keepAliveInFlight = false;
+
+  const runManagedSupabaseKeepAlive = async (force = false) => {
+    if (!isSupabaseConfigured()) {
+      return { ok: false, configured: false, skipped: false, lastPingAt: lastKeepAliveAtMs ? new Date(lastKeepAliveAtMs).toISOString() : null };
+    }
+    const now = Date.now();
+    if (!force && (keepAliveInFlight || (lastKeepAliveAtMs > 0 && now - lastKeepAliveAtMs < KEEP_ALIVE_MIN_INTERVAL_MS))) {
+      return {
+        ok: true,
+        configured: true,
+        skipped: true,
+        lastPingAt: lastKeepAliveAtMs ? new Date(lastKeepAliveAtMs).toISOString() : null,
+      };
+    }
+    keepAliveInFlight = true;
+    try {
+      const result = await pingSupabaseKeepAlive();
+      if (result.ok) {
+        lastKeepAliveAtMs = Date.now();
+      }
+      return {
+        ...result,
+        skipped: false,
+        lastPingAt: lastKeepAliveAtMs ? new Date(lastKeepAliveAtMs).toISOString() : null,
+      };
+    } finally {
+      keepAliveInFlight = false;
+    }
+  };
+
+  app.use((req, _res, next) => {
+    if (
+      isSupabaseConfigured() &&
+      !keepAliveInFlight &&
+      (lastKeepAliveAtMs === 0 || Date.now() - lastKeepAliveAtMs >= KEEP_ALIVE_MIN_INTERVAL_MS) &&
+      req.path.startsWith('/api/store/')
+    ) {
+      void runManagedSupabaseKeepAlive(false);
+    }
+    next();
   });
 
-  app.get('/api/store/landing-pages/:slug', (req, res) => {
-    const slug = String(req.params.slug || '').toLowerCase().trim();
-    const found = storeDB.landingPages.find((lp) => lp.slug.toLowerCase() === slug);
-    if (!found) {
-      res.status(404).json({ error: 'LANDING PAGE NOT FOUND.' });
+  app.get('/api/supabase/keepalive', async (_req, res) => {
+    const result = await runManagedSupabaseKeepAlive(true);
+    res.status(result.ok || !result.configured ? 200 : 502).json({
+      ...result,
+      intervalHours: 48,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // 2. Public Storefront Sync Routes (backed by Supabase PostgreSQL with instant SSE broadcasts)
+  app.get('/api/store/landing-pages', async (_req, res) => {
+    const cached = getCachedStore<unknown[]>('landingPages');
+    if (cached !== undefined) {
+      res.json({ landingPages: cached });
       return;
     }
-    res.json({ landingPage: found });
+    try {
+      if (isSupabaseConfigured()) {
+        const rows = await listSupabaseLandingPages();
+        if (rows.length > 0 || storeDB.landingPages.length === 0) {
+          setCachedStore('landingPages', rows);
+          res.json({ landingPages: rows });
+          return;
+        }
+      }
+      setCachedStore('landingPages', storeDB.landingPages);
+      res.json({ landingPages: storeDB.landingPages });
+    } catch (err) {
+      console.error('GET /api/store/landing-pages error:', err);
+      res.json({ landingPages: storeDB.landingPages });
+    }
   });
+
+  app.get('/api/store/landing-pages/:slug', async (req, res) => {
+    const slug = String(req.params.slug || '').toLowerCase().trim();
+    try {
+      if (isSupabaseConfigured()) {
+        const rows = await listSupabaseLandingPages();
+        const foundSupa = rows.find((lp) => String(lp.slug || '').toLowerCase() === slug);
+        if (foundSupa) {
+          res.json({ landingPage: foundSupa });
+          return;
+        }
+      }
+      const found = storeDB.landingPages.find((lp) => lp.slug.toLowerCase() === slug);
+      if (!found) {
+        res.status(404).json({ error: 'LANDING PAGE NOT FOUND.' });
+        return;
+      }
+      res.json({ landingPage: found });
+    } catch (err) {
+      console.error('GET /api/store/landing-pages/:slug error:', err);
+      res.status(500).json({ error: 'DATABASE QUERY FAILED.' });
+    }
+  });
+
+  // Short-lived in-memory cache (15s) for instant storefront loads on any PC/browser;
+  // immediately invalidated whenever any admin update broadcasts via SSE.
+  const STORE_CACHE_TTL_MS = 15_000;
+  const storeReadCache = new Map<string, { value: unknown; expiresAt: number }>();
+  const getCachedStore = <T>(key: string): T | undefined => {
+    const entry = storeReadCache.get(key);
+    if (!entry) return undefined;
+    if (entry.expiresAt <= Date.now()) {
+      storeReadCache.delete(key);
+      return undefined;
+    }
+    return entry.value as T;
+  };
+  const setCachedStore = (key: string, value: unknown): void => {
+    storeReadCache.set(key, { value, expiresAt: Date.now() + STORE_CACHE_TTL_MS });
+  };
+  const clearAllStoreCaches = (): void => {
+    storeReadCache.clear();
+  };
 
   // Real-time SSE client pool for instant cross-device updates across all storefront data
   const sseClients = new Set<express.Response>();
   const broadcastStoreEvent = (
-    event: 'settings' | 'products' | 'landingPages' | 'categories' | 'coupons' | 'offers' | 'ordersPing',
+    event:
+      | 'settings'
+      | 'products'
+      | 'landingPages'
+      | 'categories'
+      | 'coupons'
+      | 'offers'
+      | 'ordersPing'
+      | 'messagesPing',
     payload: unknown
   ) => {
+    if (event !== 'ordersPing' && event !== 'messagesPing') {
+      storeReadCache.delete(event);
+    }
     if (sseClients.size === 0) return;
     const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
     for (const client of sseClients) {
@@ -736,24 +906,165 @@ async function createServer(): Promise<void> {
     });
   });
 
-  app.get('/api/store/products', (_req, res) => {
-    res.json({ products: storeDB.products });
+  app.get('/api/store/products', async (_req, res) => {
+    const cached = getCachedStore<unknown[]>('products');
+    if (cached !== undefined) {
+      res.json({ products: cached });
+      return;
+    }
+    try {
+      if (isSupabaseConfigured()) {
+        const rows = await listSupabaseProducts();
+        if (rows.length > 0 || storeDB.products.length === 0) {
+          setCachedStore('products', rows);
+          res.json({ products: rows });
+          return;
+        }
+      }
+      setCachedStore('products', storeDB.products);
+      res.json({ products: storeDB.products });
+    } catch (err) {
+      console.error('GET /api/store/products error:', err);
+      res.json({ products: storeDB.products });
+    }
   });
 
-  app.get('/api/store/settings', (_req, res) => {
-    res.json({ settings: storeDB.settings || null });
+  app.get('/api/store/settings', async (_req, res) => {
+    const cached = getCachedStore<Record<string, unknown> | null>('settings');
+    if (cached !== undefined) {
+      res.json({ settings: cached });
+      return;
+    }
+    try {
+      if (isSupabaseConfigured()) {
+        const row = await getSupabaseSettings();
+        if (row) {
+          setCachedStore('settings', row);
+          res.json({ settings: row });
+          return;
+        }
+      }
+      const fallback = storeDB.settings || null;
+      setCachedStore('settings', fallback);
+      res.json({ settings: fallback });
+    } catch (err) {
+      console.error('GET /api/store/settings error:', err);
+      res.json({ settings: storeDB.settings || null });
+    }
   });
 
-  app.get('/api/store/categories', (_req, res) => {
-    res.json({ categories: Array.isArray(storeDB.categories) ? storeDB.categories : [] });
+  app.get('/api/store/categories', async (_req, res) => {
+    const cached = getCachedStore<unknown[]>('categories');
+    if (cached !== undefined) {
+      res.json({ categories: cached });
+      return;
+    }
+    try {
+      if (isSupabaseConfigured()) {
+        const rows = await listSupabaseCategories();
+        if (rows.length > 0 || (storeDB.categories || []).length === 0) {
+          setCachedStore('categories', rows);
+          res.json({ categories: rows });
+          return;
+        }
+      }
+      const fallback = Array.isArray(storeDB.categories) ? storeDB.categories : [];
+      setCachedStore('categories', fallback);
+      res.json({ categories: fallback });
+    } catch (err) {
+      console.error('GET /api/store/categories error:', err);
+      res.json({ categories: Array.isArray(storeDB.categories) ? storeDB.categories : [] });
+    }
   });
 
-  app.get('/api/store/coupons', (_req, res) => {
-    res.json({ coupons: Array.isArray(storeDB.coupons) ? storeDB.coupons : [] });
+  app.get('/api/store/coupons', async (_req, res) => {
+    const cached = getCachedStore<unknown[]>('coupons');
+    if (cached !== undefined) {
+      res.json({ coupons: cached });
+      return;
+    }
+    try {
+      if (isSupabaseConfigured()) {
+        const rows = await listSupabaseCoupons();
+        if (rows.length > 0 || (storeDB.coupons || []).length === 0) {
+          setCachedStore('coupons', rows);
+          res.json({ coupons: rows });
+          return;
+        }
+      }
+      const fallback = Array.isArray(storeDB.coupons) ? storeDB.coupons : [];
+      setCachedStore('coupons', fallback);
+      res.json({ coupons: fallback });
+    } catch (err) {
+      console.error('GET /api/store/coupons error:', err);
+      res.json({ coupons: Array.isArray(storeDB.coupons) ? storeDB.coupons : [] });
+    }
   });
 
-  app.get('/api/store/offers', (_req, res) => {
-    res.json({ offers: storeDB.offers || null });
+  app.get('/api/store/offers', async (_req, res) => {
+    const cached = getCachedStore<Record<string, unknown> | null>('offers');
+    if (cached !== undefined) {
+      res.json({ offers: cached });
+      return;
+    }
+    try {
+      if (isSupabaseConfigured()) {
+        const row = await getSupabaseOffers();
+        if (row) {
+          setCachedStore('offers', row);
+          res.json({ offers: row });
+          return;
+        }
+      }
+      const fallback = storeDB.offers || null;
+      setCachedStore('offers', fallback);
+      res.json({ offers: fallback });
+    } catch (err) {
+      console.error('GET /api/store/offers error:', err);
+      res.json({ offers: storeDB.offers || null });
+    }
+  });
+
+  // Public payment verification submission (bKash / Nagad)
+  app.post('/api/payment-messages', orderSubmitLimiter, standardJson, async (req, res) => {
+    const raw = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const senderNumber = String(raw.senderNumber || '').trim().slice(0, 40);
+    const transactionId = String(raw.transactionId || '').trim().slice(0, 80);
+    if (!senderNumber || !transactionId) {
+      res.status(400).json({ error: 'SENDER NUMBER AND TRANSACTION ID ARE REQUIRED.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const clean = {
+      id:
+        typeof raw.id === 'string' && raw.id.trim()
+          ? raw.id.trim().replace(/[^a-zA-Z0-9-_]/g, '').slice(0, 60)
+          : `pm-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      method: raw.method === 'nagad' ? 'nagad' : 'bkash',
+      senderNumber,
+      transactionId,
+      ...(Number.isFinite(Number(raw.amount)) ? { amount: Math.max(0, Number(raw.amount)) } : {}),
+      ...(typeof raw.customerName === 'string' && raw.customerName.trim()
+        ? { customerName: raw.customerName.trim().slice(0, 140) }
+        : {}),
+      ...(typeof raw.orderId === 'string' && raw.orderId.trim()
+        ? { orderId: raw.orderId.trim().slice(0, 80) }
+        : {}),
+      ...(typeof raw.note === 'string' && raw.note.trim() ? { note: raw.note.trim().slice(0, 500) } : {}),
+      status: 'Unread',
+      createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : now,
+      updatedAt: now,
+    };
+    try {
+      if (isSupabaseConfigured()) {
+        await insertPublicSupabasePaymentMessage(clean);
+      }
+      broadcastStoreEvent('messagesPing', { ts: Date.now() });
+      res.status(201).json({ ok: true, message: clean });
+    } catch (err) {
+      console.error('POST /api/payment-messages error:', err);
+      res.status(500).json({ error: 'FAILED TO SAVE PAYMENT MESSAGE.' });
+    }
   });
 
   // 2B. Isolated Customer Account Auth (Sign Up, Sign In, Sign Out, Own Profile & Own Orders)
@@ -890,7 +1201,7 @@ async function createServer(): Promise<void> {
   });
 
   // 3. Public Order Submission Route (Checkout & Landing Pages from ANY browser/phone)
-  app.post('/api/orders', orderSubmitLimiter, standardJson, (req, res) => {
+  app.post('/api/orders', orderSubmitLimiter, standardJson, async (req, res) => {
     const sanitized = sanitizeIncomingOrder(req.body, true);
     if (!sanitized) {
       res.status(400).json({ error: 'PLEASE PROVIDE VALID NAME, PHONE, ADDRESS AND ITEMS.' });
@@ -909,6 +1220,13 @@ async function createServer(): Promise<void> {
     }
     storeDB.orders.unshift(sanitized);
     persistStoreDB();
+    try {
+      if (isSupabaseConfigured()) {
+        await insertPublicSupabaseOrder(sanitized as unknown as Record<string, unknown>);
+      }
+    } catch (err) {
+      console.error('POST /api/orders Supabase persist error:', err);
+    }
     // Contentless ping only — zero customer PII exposed publicly
     broadcastStoreEvent('ordersPing', { ts: Date.now() });
     res.status(201).json({ ok: true, order: sanitized });
@@ -950,13 +1268,22 @@ async function createServer(): Promise<void> {
 
   // 4. Admin Auth Routes (Username + Password, editable live inside Admin Panel)
   app.get('/api/admin/status', (_req, res) => {
+    const envEnabled = Boolean(getEnvPasscode() && adminAuthRecord.username && adminAuthRecord.passwordHash);
     res.json({
       configured: true,
-      source: 'credentials',
+      source: envEnabled ? 'credentials' : 'firebase-gmail',
     });
   });
 
   app.post('/api/admin/login', loginLimiter, standardJson, (req, res) => {
+    const envEnabled = Boolean(getEnvPasscode() && adminAuthRecord.username && adminAuthRecord.passwordHash);
+    if (!envEnabled) {
+      res.status(403).json({
+        error: 'PLEASE SIGN IN WITH YOUR AUTHORIZED ADMIN GMAIL AND PASSWORD.',
+      });
+      return;
+    }
+
     const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
     const password =
       typeof req.body?.password === 'string'
@@ -1021,7 +1348,7 @@ async function createServer(): Promise<void> {
     res.json({ ok: true, username: adminAuthRecord.username });
   });
 
-  app.post('/api/admin/settings', requireAdminAuth, standardJson, (req, res) => {
+  app.post('/api/admin/settings', requireAdminAuth, standardJson, async (req, res) => {
     const raw = req.body?.settings;
     if (!raw || typeof raw !== 'object') {
       res.status(400).json({ error: 'INVALID SETTINGS PAYLOAD.' });
@@ -1029,11 +1356,19 @@ async function createServer(): Promise<void> {
     }
     storeDB.settings = raw as Record<string, unknown>;
     persistStoreDB();
-    broadcastStoreEvent('settings', { settings: storeDB.settings });
-    res.json({ ok: true, settings: storeDB.settings });
+    try {
+      if (isSupabaseAdminConfigured()) {
+        await saveSupabaseSettings(storeDB.settings);
+      }
+      broadcastStoreEvent('settings', { settings: storeDB.settings });
+      res.json({ ok: true, settings: storeDB.settings });
+    } catch (err) {
+      console.error('POST /api/admin/settings Supabase error:', err);
+      res.status(500).json({ error: 'DATABASE SAVE FAILED.' });
+    }
   });
 
-  app.post('/api/admin/categories', requireAdminAuth, largeJson, (req, res) => {
+  app.post('/api/admin/categories', requireAdminAuth, largeJson, async (req, res) => {
     const rawList = req.body?.categories;
     if (!Array.isArray(rawList)) {
       res.status(400).json({ error: 'INVALID CATEGORIES PAYLOAD.' });
@@ -1047,11 +1382,19 @@ async function createServer(): Promise<void> {
         ...(item.promoBanner ? { promoBanner: isSafeImageSrc(item.promoBanner) } : {}),
       }));
     persistStoreDB();
-    broadcastStoreEvent('categories', { categories: storeDB.categories });
-    res.json({ ok: true, count: storeDB.categories.length });
+    try {
+      if (isSupabaseAdminConfigured()) {
+        await replaceSupabaseCategories(storeDB.categories);
+      }
+      broadcastStoreEvent('categories', { categories: storeDB.categories });
+      res.json({ ok: true, count: storeDB.categories.length });
+    } catch (err) {
+      console.error('POST /api/admin/categories Supabase error:', err);
+      res.status(500).json({ error: 'DATABASE SAVE FAILED.' });
+    }
   });
 
-  app.post('/api/admin/coupons', requireAdminAuth, standardJson, (req, res) => {
+  app.post('/api/admin/coupons', requireAdminAuth, standardJson, async (req, res) => {
     const rawList = req.body?.coupons;
     if (!Array.isArray(rawList)) {
       res.status(400).json({ error: 'INVALID COUPONS PAYLOAD.' });
@@ -1061,11 +1404,19 @@ async function createServer(): Promise<void> {
       (item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object'
     );
     persistStoreDB();
-    broadcastStoreEvent('coupons', { coupons: storeDB.coupons });
-    res.json({ ok: true, count: storeDB.coupons.length });
+    try {
+      if (isSupabaseAdminConfigured()) {
+        await replaceSupabaseCoupons(storeDB.coupons);
+      }
+      broadcastStoreEvent('coupons', { coupons: storeDB.coupons });
+      res.json({ ok: true, count: storeDB.coupons.length });
+    } catch (err) {
+      console.error('POST /api/admin/coupons Supabase error:', err);
+      res.status(500).json({ error: 'DATABASE SAVE FAILED.' });
+    }
   });
 
-  app.post('/api/admin/offers', requireAdminAuth, largeJson, (req, res) => {
+  app.post('/api/admin/offers', requireAdminAuth, largeJson, async (req, res) => {
     const raw = req.body?.offers;
     if (!raw || typeof raw !== 'object') {
       res.status(400).json({ error: 'INVALID OFFERS PAYLOAD.' });
@@ -1079,8 +1430,16 @@ async function createServer(): Promise<void> {
       : [];
     storeDB.offers = { ...obj, heroSlides };
     persistStoreDB();
-    broadcastStoreEvent('offers', { offers: storeDB.offers });
-    res.json({ ok: true, offers: storeDB.offers });
+    try {
+      if (isSupabaseAdminConfigured()) {
+        await saveSupabaseOffers(storeDB.offers);
+      }
+      broadcastStoreEvent('offers', { offers: storeDB.offers });
+      res.json({ ok: true, offers: storeDB.offers });
+    } catch (err) {
+      console.error('POST /api/admin/offers Supabase error:', err);
+      res.status(500).json({ error: 'DATABASE SAVE FAILED.' });
+    }
   });
 
   const TRACKING_RETENTION_MS = 24 * 60 * 60 * 1000;
@@ -1201,65 +1560,150 @@ async function createServer(): Promise<void> {
     res.json({ ok: true });
   });
 
-  // 5. Admin Protected Orders / Landing Pages / Products Sync Routes
-  app.get('/api/admin/orders', requireAdminAuth, (_req, res) => {
-    res.json({ orders: storeDB.orders });
-  });
-
-  app.put('/api/admin/orders/:id', requireAdminAuth, standardJson, (req, res) => {
-    const orderId = String(req.params.id || '').trim();
-    const idx = storeDB.orders.findIndex((o) => o.id === orderId);
-    if (idx < 0) {
-      res.status(404).json({ error: 'ORDER NOT FOUND.' });
-      return;
+  // 5. Admin Protected Orders / Payment Messages / Landing Pages / Products Sync Routes
+  app.get('/api/admin/payment-messages', requireAdminAuth, async (_req, res) => {
+    try {
+      const messages = isSupabaseAdminConfigured() ? await listSupabasePaymentMessages() : [];
+      res.json({ messages });
+    } catch (err) {
+      console.error('GET /api/admin/payment-messages error:', err);
+      res.status(500).json({ error: 'DATABASE QUERY FAILED.' });
     }
-    const current = storeDB.orders[idx];
-    const patch = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const nextStatus = VALID_STATUSES.has(patch.status as OrderStatus)
-      ? (patch.status as OrderStatus)
-      : current.status;
-    const deliveryCharge = Number.isFinite(Number(patch.deliveryCharge))
-      ? Math.max(0, Number(patch.deliveryCharge))
-      : current.deliveryCharge;
-    const discountAmount = Number.isFinite(Number(patch.discountAmount))
-      ? Math.max(0, Number(patch.discountAmount))
-      : current.discountAmount;
-    const total = Number.isFinite(Number(patch.total))
-      ? Math.max(0, Number(patch.total))
-      : Math.max(0, current.subtotal - discountAmount + deliveryCharge);
-
-    const updated: StoredOrder = {
-      ...current,
-      customerName: typeof patch.customerName === 'string' && patch.customerName.trim()
-        ? patch.customerName.trim().slice(0, 140)
-        : current.customerName,
-      customerPhone: typeof patch.customerPhone === 'string' && patch.customerPhone.trim()
-        ? patch.customerPhone.trim().slice(0, 40)
-        : current.customerPhone,
-      city: typeof patch.city === 'string' ? patch.city.trim().slice(0, 80) : current.city,
-      address: typeof patch.address === 'string' ? patch.address.trim().slice(0, 400) : current.address,
-      note: typeof patch.note === 'string' ? patch.note.trim().slice(0, 500) : current.note,
-      deliveryCharge,
-      discountAmount,
-      total,
-      status: nextStatus,
-      updatedAt: new Date().toISOString(),
-    };
-    storeDB.orders[idx] = updated;
-    persistStoreDB();
-    broadcastStoreEvent('ordersPing', { ts: Date.now() });
-    res.json({ ok: true, order: updated });
   });
 
-  app.delete('/api/admin/orders/:id', requireAdminAuth, (req, res) => {
+  app.put('/api/admin/payment-messages/:id', requireAdminAuth, standardJson, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const status = req.body?.status === 'Verified' ? 'Verified' : 'Unread';
+    try {
+      if (isSupabaseAdminConfigured()) {
+        const list = await listSupabasePaymentMessages();
+        const found = list.find((m) => String(m.id) === id);
+        if (found) {
+          await upsertSupabasePaymentMessage({ ...found, status });
+        }
+      }
+      broadcastStoreEvent('messagesPing', { ts: Date.now() });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('PUT /api/admin/payment-messages/:id error:', err);
+      res.status(500).json({ error: 'DATABASE SAVE FAILED.' });
+    }
+  });
+
+  app.delete('/api/admin/payment-messages/:id', requireAdminAuth, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    try {
+      if (isSupabaseAdminConfigured()) {
+        await deleteSupabasePaymentMessage(id);
+      }
+      broadcastStoreEvent('messagesPing', { ts: Date.now() });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('DELETE /api/admin/payment-messages/:id error:', err);
+      res.status(500).json({ error: 'DATABASE DELETE FAILED.' });
+    }
+  });
+
+  app.get('/api/admin/orders', requireAdminAuth, async (_req, res) => {
+    try {
+      if (isSupabaseAdminConfigured()) {
+        const rows = await listSupabaseOrders();
+        if (rows.length > 0 || storeDB.orders.length === 0) {
+          res.json({ orders: rows });
+          return;
+        }
+      }
+      res.json({ orders: storeDB.orders });
+    } catch (err) {
+      console.error('GET /api/admin/orders error:', err);
+      res.json({ orders: storeDB.orders });
+    }
+  });
+
+  app.put('/api/admin/orders/:id', requireAdminAuth, standardJson, async (req, res) => {
+    const orderId = String(req.params.id || '').trim();
+    const patch = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    try {
+      let current: Record<string, unknown> | undefined = storeDB.orders.find(
+        (o) => o.id === orderId
+      ) as unknown as Record<string, unknown> | undefined;
+      if (isSupabaseAdminConfigured()) {
+        const supaRows = await listSupabaseOrders();
+        const supaMatch = supaRows.find((o) => String(o.id) === orderId);
+        if (supaMatch) current = supaMatch;
+      }
+      if (!current) {
+        res.status(404).json({ error: 'ORDER NOT FOUND.' });
+        return;
+      }
+      const nextStatus = VALID_STATUSES.has(patch.status as OrderStatus)
+        ? (patch.status as OrderStatus)
+        : (current.status as OrderStatus);
+      const deliveryCharge = Number.isFinite(Number(patch.deliveryCharge))
+        ? Math.max(0, Number(patch.deliveryCharge))
+        : Number(current.deliveryCharge) || 0;
+      const discountAmount = Number.isFinite(Number(patch.discountAmount))
+        ? Math.max(0, Number(patch.discountAmount))
+        : Number(current.discountAmount) || 0;
+      const subtotal = Number(current.subtotal) || 0;
+      const total = Number.isFinite(Number(patch.total))
+        ? Math.max(0, Number(patch.total))
+        : Math.max(0, subtotal - discountAmount + deliveryCharge);
+
+      const updated: StoredOrder = {
+        ...(current as unknown as StoredOrder),
+        customerName:
+          typeof patch.customerName === 'string' && patch.customerName.trim()
+            ? patch.customerName.trim().slice(0, 140)
+            : String(current.customerName || ''),
+        customerPhone:
+          typeof patch.customerPhone === 'string' && patch.customerPhone.trim()
+            ? patch.customerPhone.trim().slice(0, 40)
+            : String(current.customerPhone || ''),
+        city: typeof patch.city === 'string' ? patch.city.trim().slice(0, 80) : String(current.city || ''),
+        address:
+          typeof patch.address === 'string'
+            ? patch.address.trim().slice(0, 400)
+            : String(current.address || ''),
+        note: typeof patch.note === 'string' ? patch.note.trim().slice(0, 500) : (current.note as string | undefined),
+        deliveryCharge,
+        discountAmount,
+        total,
+        status: nextStatus,
+        updatedAt: new Date().toISOString(),
+      };
+      const idx = storeDB.orders.findIndex((o) => o.id === orderId);
+      if (idx >= 0) storeDB.orders[idx] = updated;
+      else storeDB.orders.unshift(updated);
+      persistStoreDB();
+      if (isSupabaseAdminConfigured()) {
+        await upsertSupabaseOrder(updated as unknown as Record<string, unknown>);
+      }
+      broadcastStoreEvent('ordersPing', { ts: Date.now() });
+      res.json({ ok: true, order: updated });
+    } catch (err) {
+      console.error('PUT /api/admin/orders/:id error:', err);
+      res.status(500).json({ error: 'DATABASE SAVE FAILED.' });
+    }
+  });
+
+  app.delete('/api/admin/orders/:id', requireAdminAuth, async (req, res) => {
     const orderId = String(req.params.id || '').trim();
     storeDB.orders = storeDB.orders.filter((o) => o.id !== orderId);
     persistStoreDB();
-    broadcastStoreEvent('ordersPing', { ts: Date.now() });
-    res.json({ ok: true });
+    try {
+      if (isSupabaseAdminConfigured()) {
+        await deleteSupabaseOrder(orderId);
+      }
+      broadcastStoreEvent('ordersPing', { ts: Date.now() });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('DELETE /api/admin/orders/:id error:', err);
+      res.status(500).json({ error: 'DATABASE DELETE FAILED.' });
+    }
   });
 
-  app.post('/api/admin/orders/bulk', requireAdminAuth, standardJson, (req, res) => {
+  app.post('/api/admin/orders/bulk', requireAdminAuth, standardJson, async (req, res) => {
     const ids = Array.isArray(req.body?.ids)
       ? req.body.ids.map((x: unknown) => String(x)).slice(0, 500)
       : [];
@@ -1282,11 +1726,19 @@ async function createServer(): Promise<void> {
       return;
     }
     persistStoreDB();
-    broadcastStoreEvent('ordersPing', { ts: Date.now() });
-    res.json({ ok: true, orders: storeDB.orders });
+    try {
+      if (isSupabaseAdminConfigured()) {
+        await bulkSupabaseOrders(ids, action as 'status' | 'delete', req.body?.status as string | undefined);
+      }
+      broadcastStoreEvent('ordersPing', { ts: Date.now() });
+      res.json({ ok: true, orders: isSupabaseAdminConfigured() ? await listSupabaseOrders() : storeDB.orders });
+    } catch (err) {
+      console.error('POST /api/admin/orders/bulk error:', err);
+      res.status(500).json({ error: 'DATABASE SAVE FAILED.' });
+    }
   });
 
-  app.post('/api/admin/landing-pages', requireAdminAuth, largeJson, (req, res) => {
+  app.post('/api/admin/landing-pages', requireAdminAuth, largeJson, async (req, res) => {
     const rawList: unknown[] | null = Array.isArray(req.body?.landingPages)
       ? (req.body.landingPages as unknown[])
       : null;
@@ -1298,11 +1750,19 @@ async function createServer(): Promise<void> {
       .map(sanitizeLandingPage)
       .filter((x: StoredLandingPage | null): x is StoredLandingPage => x !== null);
     persistStoreDB();
-    broadcastStoreEvent('landingPages', { landingPages: storeDB.landingPages });
-    res.json({ ok: true, count: storeDB.landingPages.length });
+    try {
+      if (isSupabaseAdminConfigured()) {
+        await replaceSupabaseLandingPages(storeDB.landingPages as unknown as Record<string, unknown>[]);
+      }
+      broadcastStoreEvent('landingPages', { landingPages: storeDB.landingPages });
+      res.json({ ok: true, count: storeDB.landingPages.length });
+    } catch (err) {
+      console.error('POST /api/admin/landing-pages Supabase error:', err);
+      res.status(500).json({ error: 'DATABASE SAVE FAILED.' });
+    }
   });
 
-  app.post('/api/admin/products', requireAdminAuth, largeJson, (req, res) => {
+  app.post('/api/admin/products', requireAdminAuth, largeJson, async (req, res) => {
     const rawList: unknown[] | null = Array.isArray(req.body?.products)
       ? (req.body.products as unknown[])
       : null;
@@ -1320,12 +1780,20 @@ async function createServer(): Promise<void> {
         image: isSafeImageSrc(item.image),
       }));
     persistStoreDB();
-    broadcastStoreEvent('products', { action: 'sync', count: storeDB.products.length });
-    res.json({ ok: true, count: storeDB.products.length });
+    try {
+      if (isSupabaseAdminConfigured()) {
+        await replaceSupabaseProducts(storeDB.products);
+      }
+      broadcastStoreEvent('products', { action: 'sync', count: storeDB.products.length });
+      res.json({ ok: true, count: storeDB.products.length });
+    } catch (err) {
+      console.error('POST /api/admin/products Supabase error:', err);
+      res.status(500).json({ error: 'DATABASE SAVE FAILED.' });
+    }
   });
 
   // Fast O(1)-payload single product upsert/delete for massive catalogs
-  app.post('/api/admin/products/upsert', requireAdminAuth, standardJson, (req, res) => {
+  app.post('/api/admin/products/upsert', requireAdminAuth, standardJson, async (req, res) => {
     const raw = req.body?.product as Record<string, unknown> | undefined;
     if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id.trim()) {
       res.status(400).json({ error: 'INVALID PRODUCT PAYLOAD.' });
@@ -1343,11 +1811,19 @@ async function createServer(): Promise<void> {
       storeDB.products.unshift(clean);
     }
     persistStoreDB();
-    broadcastStoreEvent('products', { action: 'upsert', product: clean });
-    res.json({ ok: true, count: storeDB.products.length });
+    try {
+      if (isSupabaseAdminConfigured()) {
+        await upsertSupabaseProduct(clean);
+      }
+      broadcastStoreEvent('products', { action: 'upsert', product: clean });
+      res.json({ ok: true, count: storeDB.products.length });
+    } catch (err) {
+      console.error('POST /api/admin/products/upsert Supabase error:', err);
+      res.status(500).json({ error: 'DATABASE SAVE FAILED.' });
+    }
   });
 
-  app.delete('/api/admin/products/:id', requireAdminAuth, (req, res) => {
+  app.delete('/api/admin/products/:id', requireAdminAuth, async (req, res) => {
     const id = String(req.params.id || '').trim();
     if (!id) {
       res.status(400).json({ error: 'MISSING PRODUCT ID.' });
@@ -1355,8 +1831,78 @@ async function createServer(): Promise<void> {
     }
     storeDB.products = storeDB.products.filter((p) => String(p.id) !== id);
     persistStoreDB();
-    broadcastStoreEvent('products', { action: 'delete', id });
-    res.json({ ok: true, count: storeDB.products.length });
+    try {
+      if (isSupabaseAdminConfigured()) {
+        await deleteSupabaseProduct(id);
+      }
+      broadcastStoreEvent('products', { action: 'delete', id });
+      res.json({ ok: true, count: storeDB.products.length });
+    } catch (err) {
+      console.error('DELETE /api/admin/products/:id Supabase error:', err);
+      res.status(500).json({ error: 'DATABASE DELETE FAILED.' });
+    }
+  });
+
+  // Admin-only batch mirror from client cache/Firestore into Supabase PostgreSQL
+  app.post('/api/admin/supabase-sync', requireAdminAuth, largeJson, async (req, res) => {
+    if (!isSupabaseAdminConfigured()) {
+      res.json({ ok: true, synced: false });
+      return;
+    }
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      if (Array.isArray(body.products) && body.products.length > 0) {
+        await replaceSupabaseProducts(body.products as Record<string, unknown>[]);
+      }
+      if (Array.isArray(body.categories) && body.categories.length > 0) {
+        await replaceSupabaseCategories(body.categories as Record<string, unknown>[]);
+      }
+      if (Array.isArray(body.coupons) && body.coupons.length > 0) {
+        await replaceSupabaseCoupons(body.coupons as Record<string, unknown>[]);
+      }
+      if (Array.isArray(body.landingPages) && body.landingPages.length > 0) {
+        await replaceSupabaseLandingPages(body.landingPages as Record<string, unknown>[]);
+      }
+      if (body.offers && typeof body.offers === 'object') {
+        await saveSupabaseOffers(body.offers as Record<string, unknown>);
+      }
+      if (body.settings && typeof body.settings === 'object') {
+        await saveSupabaseSettings(body.settings as Record<string, unknown>);
+      }
+      if (Array.isArray(body.orders) && body.orders.length > 0) {
+        for (const o of body.orders as Record<string, unknown>[]) {
+          await upsertSupabaseOrder(o);
+        }
+      }
+      clearAllStoreCaches();
+      broadcastStoreEvent('products', { action: 'sync', ts: Date.now() });
+      res.json({ ok: true, synced: true });
+    } catch (err) {
+      console.error('POST /api/admin/supabase-sync error:', err);
+      res.status(500).json({ error: 'DATABASE SYNC FAILED.' });
+    }
+  });
+
+  // Admin-only live Supabase storage, connection, row counts & keep-alive status
+  app.get('/api/admin/database-status', requireAdminAuth, async (_req, res) => {
+    try {
+      const report = await getSupabaseDatabaseReport();
+      res.json({ ok: true, report });
+    } catch (err) {
+      console.error('GET /api/admin/database-status error:', err);
+      res.status(500).json({ error: 'FAILED TO READ DATABASE STATUS.' });
+    }
+  });
+
+  app.post('/api/admin/database-ping', requireAdminAuth, async (_req, res) => {
+    try {
+      const ping = await runManagedSupabaseKeepAlive(true);
+      const report = await getSupabaseDatabaseReport();
+      res.json({ ok: ping.ok, ping, report });
+    } catch (err) {
+      console.error('POST /api/admin/database-ping error:', err);
+      res.status(500).json({ error: 'FAILED TO PING DATABASE.' });
+    }
   });
 
   // 6. AI Smart Search
@@ -2101,6 +2647,18 @@ async function createServer(): Promise<void> {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`SS SMART DELIVERY server running at http://localhost:${PORT}`);
+    if (isSupabaseConfigured()) {
+      const bootTimer = setTimeout(() => {
+        void runManagedSupabaseKeepAlive(false);
+      }, 10_000);
+      bootTimer.unref?.();
+
+      const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
+      const timer = setInterval(() => {
+        void runManagedSupabaseKeepAlive(false);
+      }, TWELVE_HOURS_MS);
+      timer.unref?.();
+    }
   });
 }
 

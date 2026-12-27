@@ -1,4 +1,5 @@
 import type { Order, OrderStatus } from '../types';
+import { hasQueuedCloudSyncKey } from './cloudSyncQueue';
 import {
   createOrderInFirestore,
   deleteOrderFromFirestore,
@@ -6,7 +7,8 @@ import {
 } from './firebase';
 import { generateOrderId } from './formatters';
 import { readJsonSafe } from './http';
-import { extractLocalCustomerUserId, isLocalCustomerToken, LOCAL_ADMIN_TOKEN } from './localAuth';
+import { getAdminAuthBearerToken } from './adminAuthToken';
+import { extractLocalCustomerUserId, isLocalCustomerToken } from './localAuth';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
 
 export const ORDERS_STORAGE_KEY = 'bt-orders-v2';
@@ -47,7 +49,8 @@ function mergePendingLocal(authoritative: Order[]): Order[] {
     recentLocalOrders.delete(o.id);
   }
   for (const [id, entry] of recentLocalOrders.entries()) {
-    if (entry.expiresAt <= now) {
+    const isQueued = hasQueuedCloudSyncKey(`order:${id}`);
+    if (!isQueued && entry.expiresAt <= now) {
       recentLocalOrders.delete(id);
       continue;
     }
@@ -158,7 +161,9 @@ export function addOrderFromCheckout(
   const next = [newOrder, ...existing.filter((o) => o.id !== newOrder.id)];
   saveOrders(next);
   void createOrderInFirestore(newOrder).then((ok) => {
-    if (ok) recentLocalOrders.delete(newOrder.id);
+    if (ok && !hasQueuedCloudSyncKey(`order:${newOrder.id}`)) {
+      recentLocalOrders.delete(newOrder.id);
+    }
   });
   const serverToken =
     customerToken === '__firebase_customer__' || isLocalCustomerToken(customerToken)
@@ -169,15 +174,15 @@ export function addOrderFromCheckout(
 }
 
 export async function syncAdminOrdersFromServer(
-  authToken: string,
+  authToken?: string | null,
   force = false
 ): Promise<Order[] | null> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return null;
-  // When Firestore live listener is active, Firestore is the single source of truth across ALL devices
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token) return null;
   if (ordersCloudAuthoritative && !force) return null;
   try {
     const res = await fetch('/api/admin/orders', {
-      headers: { Authorization: `Bearer ${authToken}` },
+      headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
     });
     const parsed = await readJsonSafe<{ orders?: Order[] }>(res);
@@ -195,13 +200,14 @@ export async function updateOrderOnServer(
   patch: Partial<Order>,
   authToken?: string | null
 ): Promise<void> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token) return;
   try {
     await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify(patch),
     });
@@ -214,11 +220,12 @@ export async function deleteOrderOnServer(
   orderId: string,
   authToken?: string | null
 ): Promise<void> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token) return;
   try {
     await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${authToken}` },
+      headers: { Authorization: `Bearer ${token}` },
     });
   } catch {
     // Keep optimistic local update
@@ -231,13 +238,14 @@ export async function bulkOrdersOnServer(
   authToken?: string | null,
   status?: OrderStatus
 ): Promise<void> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN || ids.length === 0) return;
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token || ids.length === 0) return;
   try {
     await fetch('/api/admin/orders/bulk', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ ids, action, status }),
     });

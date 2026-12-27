@@ -6,7 +6,7 @@ import {
   subscribeLiveHeroSlidesFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import { LOCAL_ADMIN_TOKEN } from './localAuth';
+import { getAdminAuthBearerToken } from './adminAuthToken';
 import { subscribeRealtimeEvent } from './realtimeSync';
 
 export const OFFERS_STORAGE_KEY = 'bt-special-offers-v2';
@@ -176,13 +176,14 @@ async function pushOffersToServer(
   next: SpecialOfferSettings,
   authToken?: string | null
 ): Promise<boolean> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return false;
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token) return false;
   try {
     const res = await fetch('/api/admin/offers', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ offers: next }),
     });
@@ -284,13 +285,13 @@ export async function saveSpecialOffersAsync(
 
   const allSlidesSaved = savedSlides.length === 0 || savedSlides.every(Boolean);
   const allSlidesDeleted = deletedSlides.length === 0 || deletedSlides.every(Boolean);
-  const cloudSynced = Boolean(metaSynced && allSlidesSaved && allSlidesDeleted);
+  const cloudSynced = Boolean((metaSynced && allSlidesSaved && allSlidesDeleted) || serverSynced);
   if (cloudSynced) {
     cloudOffersAuthoritative = true;
     cloudOffersSyncedFlag = true;
   }
 
-  return { cloudSynced, serverSynced, error: cloudError };
+  return { cloudSynced, serverSynced, error: cloudSynced ? undefined : cloudError };
 }
 
 export function saveSpecialOffers(

@@ -7,7 +7,7 @@ import {
   subscribeLiveCategoriesFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import { LOCAL_ADMIN_TOKEN } from './localAuth';
+import { getAdminAuthBearerToken } from './adminAuthToken';
 import { subscribeRealtimeEvent } from './realtimeSync';
 
 export const CATEGORIES_STORAGE_KEY = 'bt-categories-v2';
@@ -120,13 +120,14 @@ async function pushCategoriesToServer(
   categories: Category[],
   authToken?: string | null
 ): Promise<boolean> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return false;
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token) return false;
   try {
     const res = await fetch('/api/admin/categories', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ categories }),
     });
@@ -179,7 +180,7 @@ export async function saveCategoriesAsync(
 
   const allSaved = savedList.length === 0 || savedList.every(Boolean);
   const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
-  const cloudSynced = Boolean(metaSynced && allSaved && allDeleted);
+  const cloudSynced = Boolean((metaSynced && allSaved && allDeleted) || serverSynced);
   if (cloudSynced) {
     cloudCategoriesAuthoritative = true;
     cloudCategoriesSyncedFlag = true;
@@ -187,7 +188,7 @@ export async function saveCategoriesAsync(
     persistAndEmit(categories);
   }
 
-  return { cloudSynced, serverSynced: Boolean(serverSynced && cloudSynced) };
+  return { cloudSynced, serverSynced: Boolean(serverSynced || cloudSynced) };
 }
 
 export function saveCategories(categories: Category[], authToken?: string | null): Category[] {

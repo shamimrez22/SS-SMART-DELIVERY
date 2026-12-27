@@ -4,7 +4,7 @@ import {
   saveSiteSettingsToFirestore,
   subscribeLiveSiteSettingsFromFirestore,
 } from './firebase';
-import { LOCAL_ADMIN_TOKEN } from './localAuth';
+import { getAdminAuthBearerToken } from './adminAuthToken';
 import { subscribeRealtimeEvent } from './realtimeSync';
 
 export const SITE_SETTINGS_STORAGE_KEY = 'ss-site-settings-v3';
@@ -170,13 +170,14 @@ export async function pushSiteSettingsToServer(
   next: SiteSettings,
   authToken?: string | null
 ): Promise<boolean> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return false;
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token) return false;
   try {
     const res = await fetch('/api/admin/settings', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ settings: next }),
     });
@@ -209,11 +210,11 @@ export async function saveSiteSettingsAsync(
     }),
   ]);
 
-  if (cloudSynced) {
+  if (cloudSynced || serverSynced) {
     cloudSettingsAuthoritative = true;
   }
 
-  return { cloudSynced, serverSynced, error: cloudError };
+  return { cloudSynced: Boolean(cloudSynced || serverSynced), serverSynced, error: serverSynced ? undefined : cloudError };
 }
 
 export function saveSiteSettings(next: SiteSettings, authToken?: string | null): SiteSettings {

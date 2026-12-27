@@ -108,6 +108,13 @@ function attachGlobalListeners(): void {
     if (document.visibilityState === 'visible') triggerFlush();
   });
 
+  // Warm memoryQueue immediately so hasQueuedCloudSyncKey is accurate before snapshots arrive
+  void loadQueue().then((q) => {
+    if (q.length > 0) {
+      updateRetryTimer(true);
+    }
+  });
+
   // On page boot, silently check if any unsynced writes remain from a previous session
   window.setTimeout(() => {
     void loadQueue().then((q) => {
@@ -135,17 +142,65 @@ export function scheduleCloudSyncFlush(delayMs = 1500): void {
   }, delayMs);
 }
 
+export function hasQueuedCloudSyncKey(key: string): boolean {
+  if (!memoryQueue) return false;
+  return memoryQueue.some((entry) => entry.key === key);
+}
+
 export async function enqueueCloudSyncItem(
   item: Omit<CloudSyncQueueItem, 'queuedAt'>
 ): Promise<void> {
   attachGlobalListeners();
   const current = [...(await loadQueue())];
-  const existingIdx = current.findIndex((entry) => entry.key === item.key);
   const nextEntry: CloudSyncQueueItem = {
     ...item,
     queuedAt: Date.now(),
   };
 
+  // Never let an admin status update overwrite an unsynced order:create entry.
+  // Keep order:create first (status: Pending) and queue the update right after it
+  // so FIFO replay creates the doc in Firestore before applying the admin update.
+  if (item.op === 'order:update') {
+    const createIdx = current.findIndex(
+      (entry) => entry.key === item.key && entry.op === 'order:create'
+    );
+    if (createIdx >= 0) {
+      const updateKey = `order-update:${item.key.slice('order:'.length)}`;
+      const existingUpdateIdx = current.findIndex((entry) => entry.key === updateKey);
+      const updateEntry: CloudSyncQueueItem = {
+        ...nextEntry,
+        key: updateKey,
+      };
+      if (existingUpdateIdx >= 0) {
+        current[existingUpdateIdx] = updateEntry;
+      } else {
+        current.splice(createIdx + 1, 0, updateEntry);
+      }
+      if (current.length > 300) {
+        current.splice(0, current.length - 300);
+      }
+      await persistQueue(current);
+      return;
+    }
+  }
+
+  // If an order is deleted before its queued create/update synced, remove stale entries.
+  if (item.op === 'order:delete' && item.key.startsWith('order:')) {
+    const orderId = item.key.slice('order:'.length);
+    const updateKey = `order-update:${orderId}`;
+    const hadCreate = current.some((entry) => entry.key === item.key && entry.op === 'order:create');
+    const filtered = current.filter((entry) => entry.key !== item.key && entry.key !== updateKey);
+    if (!hadCreate) {
+      filtered.push(nextEntry);
+    }
+    if (filtered.length > 300) {
+      filtered.splice(0, filtered.length - 300);
+    }
+    await persistQueue(filtered);
+    return;
+  }
+
+  const existingIdx = current.findIndex((entry) => entry.key === item.key);
   if (existingIdx >= 0) {
     if (
       item.op === 'storeMeta:save' &&

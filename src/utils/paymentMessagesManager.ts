@@ -1,4 +1,5 @@
 import type { PaymentMessage, PaymentMessageStatus } from '../types';
+import { getAdminAuthBearerToken } from './adminAuthToken';
 import {
   deletePaymentMessageFromFirestore,
   savePaymentMessageToFirestore,
@@ -95,23 +96,69 @@ export async function submitPaymentMessage(input: {
   // Save optimistically locally so instant feedback is guaranteed
   writeStorage([msg, ...readStorage().filter((m) => m.id !== msg.id)]);
 
+  let serverOk = false;
+  try {
+    const res = await fetch('/api/payment-messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(msg),
+    });
+    serverOk = res.ok;
+  } catch {
+    // Offline fallback
+  }
+
   let cloudSynced = false;
   try {
     cloudSynced = await savePaymentMessageToFirestore(msg);
   } catch (err) {
     console.warn('Payment message cloud save failed:', err);
   }
-  return { message: msg, cloudSynced };
+  return { message: msg, cloudSynced: cloudSynced || serverOk };
+}
+
+export async function syncAdminPaymentMessagesFromServer(
+  authToken?: string | null
+): Promise<PaymentMessage[] | null> {
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token) return null;
+  try {
+    const res = await fetch('/api/admin/payment-messages', {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { messages?: PaymentMessage[] };
+    if (!Array.isArray(data.messages)) return null;
+    if (data.messages.length > 0) {
+      applyAuthoritativePaymentMessages(data.messages);
+    }
+    return data.messages;
+  } catch {
+    return null;
+  }
 }
 
 export async function togglePaymentMessageStatus(
   id: string,
-  nextStatus: PaymentMessageStatus
+  nextStatus: PaymentMessageStatus,
+  authToken?: string | null
 ): Promise<void> {
   const now = new Date().toISOString();
   writeStorage(
     readStorage().map((m) => (m.id === id ? { ...m, status: nextStatus, updatedAt: now } : m))
   );
+  const token = await getAdminAuthBearerToken(authToken);
+  if (token) {
+    void fetch(`/api/admin/payment-messages/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ status: nextStatus }),
+    }).catch(() => {});
+  }
   try {
     await updatePaymentMessageStatusInFirestore(id, nextStatus);
   } catch (err) {
@@ -119,8 +166,18 @@ export async function togglePaymentMessageStatus(
   }
 }
 
-export async function removePaymentMessage(id: string): Promise<void> {
+export async function removePaymentMessage(
+  id: string,
+  authToken?: string | null
+): Promise<void> {
   writeStorage(readStorage().filter((m) => m.id !== id));
+  const token = await getAdminAuthBearerToken(authToken);
+  if (token) {
+    void fetch(`/api/admin/payment-messages/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => {});
+  }
   try {
     await deletePaymentMessageFromFirestore(id);
   } catch (err) {

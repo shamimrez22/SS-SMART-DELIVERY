@@ -17,11 +17,9 @@ import {
   signInAdminWithGoogle,
   signOutAdminFromFirebase,
 } from '../../utils/firebase';
-import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
-import {
-  setOrdersCloudAuthoritative,
-  syncAdminOrdersFromServer,
-} from '../../utils/ordersManager';
+import { setOrdersCloudAuthoritative } from '../../utils/ordersManager';
+
+import type { AdminSection } from './VendorDashboardModal';
 
 // Separate the heavy Dashboard bundle so clicking the Logo opens the Login Popup in 0ms
 const loadVendorDashboardModal = () =>
@@ -30,6 +28,8 @@ const VendorDashboardModal = lazy(loadVendorDashboardModal);
 
 interface VendorHubProps {
   open: boolean;
+  hidden?: boolean;
+  requestedSection?: { section: AdminSection; nonce: number } | null;
   orders: Order[];
   products: Product[];
   categories: Category[];
@@ -69,6 +69,8 @@ function hydrateCloudDataInBackground(): void {
 
 export function VendorHub({
   open,
+  hidden = false,
+  requestedSection,
   orders,
   products,
   categories,
@@ -258,34 +260,9 @@ export function VendorHub({
 
     setSubmitting(true);
     try {
-      // 1. Fast path: if user entered an email address, verify directly via Firebase Auth
-      if (identifier.includes('@')) {
-        await signInViaFirebaseFallback(identifier, password);
-        return;
-      }
-      // 2. Server-backed username login
-      const res = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: identifier, password }),
-      });
-      const parsed = await readJsonSafe<{ token?: string; username?: string; error?: string }>(res);
-      if (isBackendUnavailable(parsed)) {
-        await signInViaFirebaseFallback(identifier, password);
-        return;
-      }
-      if (!parsed.ok || !parsed.data?.token) {
-        throw new Error('Gmail / Username অথবা পাসওয়ার্ড সঠিক নয়।');
-      }
-      const token = parsed.data.token;
-      const resolvedName = parsed.data.username || identifier;
-      offerDevicePasswordSave(identifier, password);
-      // Open Dashboard IMMEDIATELY and refresh orders/products in the background
-      setAuthToken(token);
-      setAdminUsername(resolvedName);
-      setEmailInput('');
-      setPasswordInput('');
-      void syncAdminOrdersFromServer(token, true).catch(() => {});
+      // Strictly verify against the authorized Admin Gmail account (shamimrez22@gmail.com)
+      // and its real password across all PCs and devices — never fall back to a weak local password.
+      await signInViaFirebaseFallback(identifier, password);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Gmail / Username অথবা পাসওয়ার্ড সঠিক নয়।'
@@ -297,38 +274,41 @@ export function VendorHub({
 
   if (authToken || firebaseAdminSession) {
     return (
-      <Suspense
-        fallback={
-          <div className="fixed inset-0 z-50 bg-[#E2E8F0] flex flex-col">
-            <div className="h-14 bg-[#007562] text-white px-4 flex items-center justify-between shadow-sm">
-              <span className="text-sm font-black tracking-wide">ADMIN PANEL</span>
-              <span className="text-xs font-bold opacity-90">OPENING DASHBOARD...</span>
+      <div className={hidden ? 'hidden' : undefined} aria-hidden={hidden || undefined}>
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-[#E2E8F0] flex flex-col">
+              <div className="h-14 bg-[#007562] text-white px-4 flex items-center justify-between shadow-sm">
+                <span className="text-sm font-black tracking-wide">ADMIN PANEL</span>
+                <span className="text-xs font-bold opacity-90">OPENING DASHBOARD...</span>
+              </div>
+              <div className="flex-1 p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-2 gap-3 content-start">
+                <div className="h-36 bg-white/80 border border-slate-300 rounded-sm" />
+                <div className="h-36 bg-white/80 border border-slate-300 rounded-sm" />
+              </div>
             </div>
-            <div className="flex-1 p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-2 gap-3 content-start">
-              <div className="h-36 bg-white/80 border border-slate-300 rounded-sm" />
-              <div className="h-36 bg-white/80 border border-slate-300 rounded-sm" />
-            </div>
-          </div>
-        }
-      >
-        <VendorDashboardModal
-          authToken={authToken || ''}
-          adminUsername={adminUsername}
-          onAdminUsernameChange={setAdminUsername}
-          orders={orders}
-          products={products}
-          categories={categories}
-          coupons={coupons}
-          landingPages={landingPages}
-          settings={settings}
-          offers={offers}
-          onClose={handleClose}
-          onLogout={handleLogout}
-          onOpenInvoice={onOpenInvoice}
-          onPreviewLandingPage={onPreviewLandingPage}
-          registerBackHandler={registerBackHandler}
-        />
-      </Suspense>
+          }
+        >
+          <VendorDashboardModal
+            authToken={authToken || ''}
+            adminUsername={adminUsername}
+            onAdminUsernameChange={setAdminUsername}
+            orders={orders}
+            products={products}
+            categories={categories}
+            coupons={coupons}
+            landingPages={landingPages}
+            settings={settings}
+            offers={offers}
+            onClose={handleClose}
+            onLogout={handleLogout}
+            onOpenInvoice={onOpenInvoice}
+            onPreviewLandingPage={onPreviewLandingPage}
+            registerBackHandler={registerBackHandler}
+            requestedSection={requestedSection}
+          />
+        </Suspense>
+      </div>
     );
   }
 

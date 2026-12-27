@@ -6,7 +6,7 @@ import {
   subscribeLiveCouponsFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import { LOCAL_ADMIN_TOKEN } from './localAuth';
+import { getAdminAuthBearerToken } from './adminAuthToken';
 import { subscribeRealtimeEvent } from './realtimeSync';
 
 export const COUPONS_STORAGE_KEY = 'bt-coupons-v2';
@@ -94,13 +94,14 @@ async function pushCouponsToServer(
   coupons: CouponDefinition[],
   authToken?: string | null
 ): Promise<boolean> {
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return false;
+  const token = await getAdminAuthBearerToken(authToken);
+  if (!token) return false;
   try {
     const res = await fetch('/api/admin/coupons', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ coupons }),
     });
@@ -143,14 +144,14 @@ export async function saveCouponsAsync(
 
   const allSaved = savedList.length === 0 || savedList.every(Boolean);
   const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
-  const cloudSynced = Boolean(metaSynced && allSaved && allDeleted);
+  const cloudSynced = Boolean((metaSynced && allSaved && allDeleted) || serverSynced);
   if (cloudSynced) {
     cloudCouponsAuthoritative = true;
     cloudCouponsSyncedFlag = true;
     persistAndEmit(coupons);
   }
 
-  return { cloudSynced, serverSynced: Boolean(serverSynced && cloudSynced) };
+  return { cloudSynced, serverSynced: Boolean(serverSynced || cloudSynced) };
 }
 
 export function saveCoupons(
