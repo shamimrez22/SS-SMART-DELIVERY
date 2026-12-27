@@ -1,55 +1,56 @@
-# SS SMART DELIVERY — Cloudflare D1/R2 Migration Foundation
+# SS SMART DELIVERY — Cloudflare Workers + D1/R2
 
-This branch adds the Cloudflare Pages Functions backend and D1 schema foundation. It is intentionally isolated from `main`: the production storefront still uses its existing Firebase integration until the D1/R2 resources are created, the Firebase data is exported/imported, and the client-side cutover is verified.
+## Cloudflare project type
 
-## Included in this branch
+The connected Cloudflare Git integration reports a **Workers Build** for the Worker named `ss-smart-delivery`. This repository therefore uses a root Wrangler configuration and a Worker entry point. It is not deployed as a Pages Functions project.
 
-- `functions/api/[[path]].ts`: Pages Functions API for product catalog, customer sessions, orders, admin product/order/settings/category/coupon/landing-page operations, tracking, payment-message storage, and R2 media reads/writes.
-- `migrations/0001_cloudflare.sql`: normalized D1 tables and indexes for large product catalog and customer/order data.
-- `public/_routes.json`: routes only `/api/*` through Pages Functions so normal static assets remain served as Pages assets.
-- `wrangler.example.toml`: binding template; do not deploy with the placeholder D1 database ID.
+## What this branch contains
 
-## Required Cloudflare resources
+- `wrangler.toml`: recognised Worker configuration; its `name` matches the Cloudflare Worker and its `main` points to `worker.ts`.
+- `worker.ts`: serves Vite static assets and forwards only `/api` requests to the D1/R2 API handler.
+- `functions/api/[[path]].ts`: API handlers for catalog, customers, orders, Admin, settings, categories, coupons, landing pages, banners, payment verification and tracking.
+- `migrations/0001_cloudflare.sql`: indexed D1 schema.
+- `src/utils/firebase.ts`: keeps Firebase Authentication for existing verified Google sign-in only; store data APIs are routed to Cloudflare D1/R2.
 
-Create these resources in the Cloudflare dashboard:
+## Build configuration
+
+Wrangler runs `npm run build` before deploy through the `[build]` section. The Cloudflare Workers Build project should use its default deploy command `npx wrangler deploy` and default preview command supported by its installed Wrangler version. Confirm these under Worker → Settings → Builds. Worker name must remain `ss-smart-delivery`.
+
+## Required account resources before the database API is enabled
+
+Create in the same Cloudflare account:
 
 1. D1 database: `ss-smart-delivery-db`.
 2. R2 bucket: `ss-smart-delivery-images`.
-3. In the Pages project connected to this repository, add bindings:
-   - D1 binding variable: `DB` → `ss-smart-delivery-db`
-   - R2 binding variable: `IMAGES` → `ss-smart-delivery-images`
-4. Add Pages production and preview variables/secrets:
-   - `ADMIN_USERNAME`
-   - `ADMIN_PASSWORD` (choose a strong password; do not use the old demo fallback)
-   - `ADMIN_FIREBASE_EMAIL` and `FIREBASE_WEB_API_KEY` only if retaining the existing Firebase Auth sign-in during the transition.
-5. Apply `migrations/0001_cloudflare.sql` to the D1 database, e.g. with Wrangler:
-   ```bash
-   npx wrangler d1 execute ss-smart-delivery-db --remote --file=migrations/0001_cloudflare.sql
-   ```
-   Or use the D1 console to run the migration SQL.
 
-After adding bindings/secrets, trigger a new Pages deployment. Pages Functions require the repository root `functions/` folder and the Pages build output remains `dist`.
+Copy the real D1 database ID into the `[[d1_databases]]` block shown in `wrangler.example.toml`, then add the D1 and R2 blocks to root `wrangler.toml`. Do not use a placeholder ID. The current root config intentionally omits these account-specific binding IDs, so the static Worker preview can build while the API responds with a clear 503 until the bindings are configured.
 
-## API and scalability notes
+Apply the schema after D1 has been created:
 
-- Products are stored as one D1 row per product with searchable/indexed SKU, category, name, price, stock, created/updated timestamps. Product images supplied as base64 data URLs are moved into R2; D1 stores the R2 API path.
-- The public products endpoint accepts `page`, `limit` (max 1,000), `q`, and `category` query parameters and returns `total` and `hasMore`.
-- The existing frontend currently hydrates product collections as arrays and has not yet been switched to cursor-based server-side browsing. Do not enable this backend as the only catalog source for a catalogue larger than the frontend can load until the storefront/product grid is updated for server-side pagination and search.
-- Admin auth supports D1-backed username/password sessions. Firebase Auth can temporarily be checked via Identity Toolkit when the Firebase bridge environment variables are set. This is a transition mechanism, not a claim that the current UI has been fully detached from Firebase.
-- D1/R2 have free-plan quotas; they are not unlimited. Check Cloudflare current pricing/limits before a large import.
+```bash
+npx wrangler d1 execute ss-smart-delivery-db --remote --file=migrations/0001_cloudflare.sql
+```
 
-## Existing data migration
+Set these as **runtime secrets/variables** in Worker → Settings → Variables and Secrets:
 
-Do not delete Firebase or the current production data. The repository's tracked `data/store-db.json` and `data/customer-users.json` are empty starter files, not a copy of the live Firebase database.
+- `ADMIN_FIREBASE_EMAIL`: the one verified Google account allowed to administer the store.
+- `FIREBASE_WEB_API_KEY`: Firebase Web API key used only to verify the existing Google ID token during the transition.
+- `ADMIN_USERNAME` and `ADMIN_PASSWORD`: optional initial D1 Admin login; use a strong password.
 
-Before cutover:
-1. Export the live Firestore collections (products, orders, landingPages, categories, coupons, heroSlides, storeMeta, settings, paymentMessages, customerProfiles) from the actual Firebase project.
-2. Export customer-auth identities separately. Password hashes from a different auth provider cannot be assumed to be portable; use account migration/reset or keep Firebase Auth until users have a supported replacement login.
-3. Import and reconcile counts in D1; move product/category/banner images to R2 and confirm every referenced media object returns HTTP 200.
-4. Update frontend managers and auth/session flows to use this API, including server-side pagination/search for the storefront.
-5. Test checkout, login/signup, admin permissions, product editing, order status, landing pages, payment verification, invoice printing, settings and tracking on a preview deployment.
-6. Only after all checks pass should the production frontend be cut over and Firestore reads/writes disabled.
+Do not store passwords or API secrets in GitHub.
 
-## Important
+## Data migration and safety
 
-This branch is a backend foundation, not a completed production migration. It does not deploy D1/R2 resources inside your Cloudflare account, and it cannot copy private Firebase data without a Firestore export and access to that export. It should not be merged into `main` as the final cutover until the steps above are complete.
+The Git repository's tracked JSON files are starter data, not the live Firestore database. This branch cannot import records that have not been exported from the live Firebase project. Before switching the production data source:
+
+1. Export live Firestore collections and the associated customer profiles from Firebase.
+2. Import products, orders, categories, coupons, landing pages, banners, settings, payment verification records and customer profiles into D1 in batches.
+3. Move product and banner image files to R2 and verify every media URL.
+4. Reconcile source/destination record counts and test product edits, checkout, order tracking, Customer login/profile/orders, Admin login, bulk order actions, payments, banners, settings and invoice printing.
+5. Only then enable D1/R2 bindings and merge/deploy the production cutover.
+
+Customer Google sign-in currently remains on Firebase Authentication. Firestore is no longer the intended data store in the adapter, but removing the Authentication provider itself requires a separate account migration/reset process and should not invalidate customer accounts.
+
+## Free-plan limits
+
+D1 and R2 are quota-limited free tiers, not unlimited services. Monitor usage before importing or serving a very large catalogue.

@@ -284,7 +284,7 @@ export async function saveSpecialOffersAsync(
 
   const allSlidesSaved = savedSlides.length === 0 || savedSlides.every(Boolean);
   const allSlidesDeleted = deletedSlides.length === 0 || deletedSlides.every(Boolean);
-  const cloudSynced = Boolean(metaSynced && allSlidesSaved && allSlidesDeleted);
+  const cloudSynced = Boolean(serverSynced || (metaSynced && allSlidesSaved && allSlidesDeleted));
   if (cloudSynced) {
     cloudOffersAuthoritative = true;
     cloudOffersSyncedFlag = true;

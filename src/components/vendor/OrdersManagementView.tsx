@@ -333,12 +333,13 @@ export function OrdersManagementView({
       set.has(o.id) ? { ...o, status: nextStatus, updatedAt: now } : o
     );
     saveOrders(updatedOrders);
-    updatedOrders
-      .filter((o) => set.has(o.id))
-      .forEach((o) => {
-        void updateOrderInFirestore(o).catch(() => {});
-      });
-    void bulkOrdersOnServer(ids, 'status', authToken, nextStatus);
+    if (authToken) {
+      void bulkOrdersOnServer(ids, 'status', authToken, nextStatus);
+    } else {
+      updatedOrders
+        .filter((o) => set.has(o.id))
+        .forEach((o) => { void updateOrderInFirestore(o).catch(() => {}); });
+    }
     setSelectedIds([]);
     onToast?.(`${ids.length} টি অর্ডার ${nextStatus.toUpperCase()} ঘরে পাঠানো হয়েছে!`);
   };
@@ -348,10 +349,11 @@ export function OrdersManagementView({
     const ids = [...selectedIds];
     const set = new Set(ids);
     saveOrders(orders.filter((o) => !set.has(o.id)));
-    ids.forEach((id) => {
-      void deleteOrderFromFirestore(id).catch(() => {});
-    });
-    void bulkOrdersOnServer(ids, 'delete', authToken);
+    if (authToken) {
+      void bulkOrdersOnServer(ids, 'delete', authToken);
+    } else {
+      ids.forEach((id) => { void deleteOrderFromFirestore(id).catch(() => {}); });
+    }
     setSelectedIds([]);
   };
 

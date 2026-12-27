@@ -203,7 +203,7 @@ export function hydrateProductsFromDB(): void {
 
   if (!hydratedFromServer && typeof window !== 'undefined') {
     hydratedFromServer = true;
-    void fetch('/api/store/products', { cache: 'no-store' })
+    void fetch('/api/store/products?limit=100', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { products?: Product[] } | null) => {
         if (cloudProductsAuthoritative) return;
@@ -295,14 +295,18 @@ export async function pushProductsToServer(
 ): Promise<void> {
   if (!authToken || authToken === LOCAL_ADMIN_TOKEN) return;
   try {
-    await fetch('/api/admin/products', {
+    for (let i = 0; i < products.length; i += 10) {
+      const batch = products.slice(i, i + 10);
+      const response = await fetch('/api/admin/products', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${authToken}`,
       },
-      body: JSON.stringify({ products }),
-    });
+      body: JSON.stringify({ products: batch }),
+      });
+      if (!response.ok) throw new Error('PRODUCT_BATCH_UPLOAD_FAILED');
+    }
   } catch {
     // Keep local save
   }
@@ -312,59 +316,44 @@ export async function upsertProductOnServer(
   product: Product,
   authToken?: string | null
 ): Promise<{ ok: boolean; cloudSynced: boolean }> {
-  const cloudWriteOk = await saveProductToFirestore(product).catch(() => false);
-  const metaWriteOk = cloudWriteOk
-    ? await saveStoreMetaToFirestore({ productsSynced: true }).catch(() => false)
-    : false;
-  const cloudSynced = cloudWriteOk && metaWriteOk;
-  if (cloudSynced) {
+  // Keep a single write path: Firebase Auth (if signed in) or the D1 admin session.
+  let synced = await saveProductToFirestore(product).catch(() => false);
+  if (!synced && authToken && authToken !== LOCAL_ADMIN_TOKEN) {
+    try {
+      const res = await fetch('/api/admin/products/upsert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ product }),
+      });
+      synced = res.ok;
+    } catch { synced = false; }
+  }
+  if (synced) {
     cloudProductsAuthoritative = true;
     cloudProductsSyncedFlag = true;
   }
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) {
-    return { ok: cloudSynced, cloudSynced };
-  }
-  try {
-    await fetch('/api/admin/products/upsert', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ product }),
-    });
-    return { ok: cloudSynced, cloudSynced };
-  } catch {
-    return { ok: cloudSynced, cloudSynced };
-  }
+  return { ok: synced, cloudSynced: synced };
 }
 
 export async function deleteProductOnServer(
   productId: string,
   authToken?: string | null
 ): Promise<{ ok: boolean; cloudSynced: boolean }> {
-  const cloudOk = await deleteProductFromFirestore(productId).catch(() => false);
-  const metaOk = cloudOk
-    ? await saveStoreMetaToFirestore({ productsSynced: true }).catch(() => false)
-    : false;
-  if (cloudOk && metaOk) {
+  let synced = await deleteProductFromFirestore(productId).catch(() => false);
+  if (!synced && authToken && authToken !== LOCAL_ADMIN_TOKEN) {
+    try {
+      const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      synced = res.ok;
+    } catch { synced = false; }
+  }
+  if (synced) {
     cloudProductsAuthoritative = true;
     cloudProductsSyncedFlag = true;
   }
-  if (!authToken || authToken === LOCAL_ADMIN_TOKEN) {
-    return { ok: cloudOk && metaOk, cloudSynced: cloudOk && metaOk };
-  }
-  try {
-    await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${authToken}`,
-      },
-    });
-    return { ok: cloudOk && metaOk, cloudSynced: cloudOk && metaOk };
-  } catch {
-    return { ok: cloudOk && metaOk, cloudSynced: cloudOk && metaOk };
-  }
+  return { ok: synced, cloudSynced: synced };
 }
 
 export function getProducts(): Product[] {

@@ -157,9 +157,7 @@ export function addOrderFromCheckout(
   const existing = getOrders();
   const next = [newOrder, ...existing.filter((o) => o.id !== newOrder.id)];
   saveOrders(next);
-  void createOrderInFirestore(newOrder).then((ok) => {
-    if (ok) recentLocalOrders.delete(newOrder.id);
-  });
+  void createOrderInFirestore(newOrder).catch(() => false);
   const serverToken =
     customerToken === '__firebase_customer__' || isLocalCustomerToken(customerToken)
       ? null
@@ -259,8 +257,10 @@ export function updateOrderStatus(
     return updatedOrder;
   });
   saveOrders(next);
-  if (updatedOrder) void updateOrderInFirestore(updatedOrder).catch(() => {});
-  void updateOrderOnServer(orderId, { status }, authToken);
+  if (updatedOrder) {
+    if (authToken && authToken !== LOCAL_ADMIN_TOKEN) void updateOrderOnServer(orderId, { status }, authToken);
+    else void updateOrderInFirestore(updatedOrder).catch(() => {});
+  }
   return next;
 }
 
@@ -277,8 +277,10 @@ export function updateOrder(
     return updatedOrder;
   });
   saveOrders(next);
-  if (updatedOrder) void updateOrderInFirestore(updatedOrder).catch(() => {});
-  void updateOrderOnServer(orderId, patch, authToken);
+  if (updatedOrder) {
+    if (authToken && authToken !== LOCAL_ADMIN_TOKEN) void updateOrderOnServer(orderId, patch, authToken);
+    else void updateOrderInFirestore(updatedOrder).catch(() => {});
+  }
   return next;
 }
 
@@ -286,8 +288,8 @@ export function deleteOrder(orderId: string, authToken?: string | null): Order[]
   recentLocalOrders.delete(orderId);
   const next = getOrders().filter((order) => order.id !== orderId);
   saveOrders(next);
-  void deleteOrderFromFirestore(orderId).catch(() => {});
-  void deleteOrderOnServer(orderId, authToken);
+  if (authToken && authToken !== LOCAL_ADMIN_TOKEN) void deleteOrderOnServer(orderId, authToken);
+  else void deleteOrderFromFirestore(orderId).catch(() => {});
   return next;
 }
 

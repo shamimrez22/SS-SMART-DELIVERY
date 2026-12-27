@@ -18,6 +18,7 @@ interface ShopPageProps {
   onAddToCart: (product: Product) => void;
   onOrderNow?: (product: Product) => void;
   onToggleWishlist: (productId: string) => void;
+  onFetchProducts?: (params: { page: number; limit: number; category: string; query: string; onlyInStock: boolean; minPrice: string; maxPrice: string; sort: SortKey }) => Promise<{ products: Product[]; total: number }>;
 }
 
 type SortKey = 'newest' | 'price-asc' | 'price-desc' | 'discount';
@@ -42,6 +43,7 @@ export function ShopPage({
   onAddToCart,
   onOrderNow,
   onToggleWishlist,
+  onFetchProducts,
 }: ShopPageProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory || 'all');
   const [searchQuery, setSearchQuery] = useState(initialQuery);
@@ -50,6 +52,9 @@ export function ShopPage({
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [serverProducts, setServerProducts] = useState<Product[]>([]);
+  const [serverTotal, setServerTotal] = useState(0);
+  const [serverLoading, setServerLoading] = useState(false);
 
   useEffect(() => {
     setSelectedCategory(initialCategory || 'all');
@@ -65,6 +70,33 @@ export function ShopPage({
   useEffect(() => {
     setCurrentPage(1);
   }, [selectedCategory, sortBy, onlyInStock, minPrice, maxPrice]);
+
+  useEffect(() => {
+    if (!onFetchProducts) return;
+    let active = true;
+    setServerLoading(true);
+    onFetchProducts({
+      page: currentPage,
+      limit: SHOP_PAGE_SIZE,
+      category: selectedCategory === 'all' ? '' : selectedCategory,
+      query: searchQuery.trim(),
+      onlyInStock,
+      minPrice,
+      maxPrice,
+      sort: sortBy,
+    }).then((result) => {
+      if (!active) return;
+      setServerProducts(result.products);
+      setServerTotal(result.total);
+    }).catch(() => {
+      if (!active) return;
+      setServerProducts([]);
+      setServerTotal(0);
+    }).finally(() => {
+      if (active) setServerLoading(false);
+    });
+    return () => { active = false; };
+  }, [onFetchProducts, currentPage, selectedCategory, searchQuery, onlyInStock, minPrice, maxPrice, sortBy]);
 
   const wishlistSet = useMemo(() => new Set(wishlistIds), [wishlistIds]);
 
@@ -127,12 +159,14 @@ export function ShopPage({
     return list;
   }, [products, selectedCategory, searchQuery, sortBy, onlyInStock, minPrice, maxPrice]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / SHOP_PAGE_SIZE));
+  const totalCount = onFetchProducts ? serverTotal : filteredProducts.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / SHOP_PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
   const visibleProducts = useMemo(() => {
+    if (onFetchProducts) return serverProducts;
     const start = (safePage - 1) * SHOP_PAGE_SIZE;
     return filteredProducts.slice(start, start + SHOP_PAGE_SIZE);
-  }, [filteredProducts, safePage]);
+  }, [onFetchProducts, serverProducts, filteredProducts, safePage]);
 
   const handlePageChange = (page: number) => {
     setCurrentPage(page);
@@ -164,7 +198,7 @@ export function ShopPage({
           )}
         </div>
         <div className="text-[11px] font-bold text-gray-600 tabular-nums">
-          {filteredProducts.length} PRODUCTS · 100 PER PAGE
+          {totalCount.toLocaleString()} PRODUCTS · 100 PER PAGE
         </div>
       </div>
 
@@ -252,7 +286,7 @@ export function ShopPage({
 
       {/* Product Grid (Max 100 DOM nodes rendered per page) */}
       {visibleProducts.length === 0 ? (
-        isLoading ? (
+        (isLoading || serverLoading) ? (
           <div className={`grid ${GRID_COL_CLASSES[gridCols] || GRID_COL_CLASSES[6]} gap-2.5 sm:gap-3`}>
             {Array.from({ length: gridCols === 4 ? 8 : gridCols === 5 ? 10 : 12 }).map((_, idx) => (
               <div
@@ -307,7 +341,7 @@ export function ShopPage({
           <div className="mt-3 glass-surface rounded-sm px-3">
             <PaginationBar
               currentPage={safePage}
-              totalItems={filteredProducts.length}
+              totalItems={totalCount}
               pageSize={SHOP_PAGE_SIZE}
               onPageChange={handlePageChange}
             />

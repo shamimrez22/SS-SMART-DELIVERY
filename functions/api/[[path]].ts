@@ -87,23 +87,28 @@ async function getSession(request: Request, env: Env) {
   }
   return { ...row, token };
 }
-async function isFirebaseAdmin(request: Request, env: Env): Promise<boolean> {
+type FirebaseIdentity = { uid: string; email: string; emailVerified: boolean; displayName: string; phoneNumber: string };
+async function firebaseIdentity(request: Request, env: Env): Promise<FirebaseIdentity | null> {
   const apiKey = env.FIREBASE_WEB_API_KEY;
-  const emailAllowed = (env.ADMIN_FIREBASE_EMAIL || '').toLowerCase();
-  if (!apiKey || !emailAllowed) return false;
   const auth = request.headers.get('authorization') || '';
-  if (!auth.startsWith('Bearer ')) return false;
+  if (!apiKey || !auth.startsWith('Bearer ')) return null;
   const idToken = auth.slice(7).trim();
-  if (!idToken || idToken.length > 5000) return false;
+  if (!idToken || idToken.length > 5000) return null;
   try {
     const response = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(apiKey), {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken }),
     });
-    if (!response.ok) return false;
-    const payload = await response.json() as { users?: Array<{ email?: string; emailVerified?: boolean }> };
+    if (!response.ok) return null;
+    const payload = await response.json() as { users?: Array<{ localId?:string; email?: string; emailVerified?: boolean; displayName?:string; phoneNumber?:string }> };
     const user = payload.users?.[0];
-    return Boolean(user?.emailVerified && user.email?.toLowerCase() === emailAllowed);
-  } catch { return false; }
+    if (!user?.localId || !user.email) return null;
+    return { uid:user.localId,email:user.email,emailVerified:Boolean(user.emailVerified),displayName:user.displayName||'',phoneNumber:user.phoneNumber||'' };
+  } catch { return null; }
+}
+async function isFirebaseAdmin(request: Request, env: Env): Promise<boolean> {
+  const identity = await firebaseIdentity(request,env);
+  return Boolean(identity?.emailVerified && env.ADMIN_FIREBASE_EMAIL &&
+    identity.email.toLowerCase() === env.ADMIN_FIREBASE_EMAIL.toLowerCase());
 }
 async function requireAdmin(request: Request, env: Env): Promise<boolean> {
   const session = await getSession(request, env);
@@ -112,8 +117,22 @@ async function requireAdmin(request: Request, env: Env): Promise<boolean> {
 }
 async function requireCustomer(request: Request, env: Env) {
   const session = await getSession(request, env);
-  if (session?.role !== 'customer') return null;
-  return await env.DB.prepare('SELECT * FROM customers WHERE id=?').bind(session.user_id).first<Record<string, any>>();
+  if (session?.role === 'customer') {
+    return await env.DB.prepare('SELECT * FROM customers WHERE id=?').bind(session.user_id).first<Record<string, any>>();
+  }
+  const identity = await firebaseIdentity(request,env);
+  if (!identity || !identity.emailVerified) return null;
+  // Reuse an existing email account where possible; otherwise link the Google/Firebase UID to a D1 profile.
+  let user = await env.DB.prepare('SELECT * FROM customers WHERE id=?').bind(identity.uid).first<Record<string, any>>();
+  if (user) return user;
+  user = await env.DB.prepare('SELECT * FROM customers WHERE email_key=?').bind(normalizeEmail(identity.email)).first<Record<string, any>>();
+  if (user) return user;
+  const now = nowIso();
+  const id = identity.uid;
+  const name = identity.displayName || identity.email.split('@')[0] || 'Customer';
+  await env.DB.prepare('INSERT OR IGNORE INTO customers(id,name,phone,phone_key,email,email_key,city,address,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id,name,identity.phoneNumber,normalizePhone(identity.phoneNumber),identity.email,normalizeEmail(identity.email),'','',await hashPassword(randomHex(24)),now,now).run();
+  return await env.DB.prepare('SELECT * FROM customers WHERE id=?').bind(id).first<Record<string, any>>();
 }
 async function ensureAdmin(env: Env) {
   const existing = await env.DB.prepare('SELECT id FROM admin_account WHERE id=1').first();
@@ -138,7 +157,7 @@ async function storeImage(env: Env, source: unknown): Promise<string> {
   const bytes = bytesFromB64(match[2]);
   if (bytes.byteLength > 4_000_000) throw new Error('IMAGE_TOO_LARGE');
   const extension = match[1].toLowerCase().split('/')[1].replace('jpeg', 'jpg');
-  const key = 'products/' + new Date().toISOString().slice(0, 10) + '/' + randomHex(12) + '.' + extension;
+  const key = 'media/' + new Date().toISOString().slice(0, 10) + '/' + randomHex(12) + '.' + extension;
   await env.IMAGES.put(key, bytes, { httpMetadata: { contentType: match[1], cacheControl: 'public, max-age=31536000, immutable' } });
   return '/api/media/' + key;
 }
@@ -186,16 +205,26 @@ async function saveProduct(env: Env, raw: Record<string, any>) {
 }
 async function getProducts(env: Env, url: URL) {
   const page = Math.max(1, Math.floor(Number(url.searchParams.get('page')) || 1));
-  const limit = Math.min(1000, Math.max(1, Math.floor(Number(url.searchParams.get('limit')) || 500)));
+  const limit = Math.min(1000, Math.max(1, Math.floor(Number(url.searchParams.get('limit')) || 100)));
   const offset = (page - 1) * limit;
   const category = url.searchParams.get('category') || '';
   const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
+  const minPrice = url.searchParams.get('minPrice');
+  const maxPrice = url.searchParams.get('maxPrice');
+  const inStock = url.searchParams.get('inStock') === '1';
+  const sort = url.searchParams.get('sort') || 'newest';
   const where: string[] = [];
   const values: unknown[] = [];
   if (category) { where.push('category=?'); values.push(category); }
-  if (q) { where.push('(name LIKE ? OR sku LIKE ?)'); values.push('%' + q + '%', '%' + q + '%'); }
+  if (q) { where.push('(lower(name) LIKE ? OR lower(sku) LIKE ? OR lower(category) LIKE ?)'); values.push('%' + q.toLowerCase() + '%', '%' + q.toLowerCase() + '%', '%' + q.toLowerCase() + '%'); }
+  if (inStock) where.push('stock > 0');
+  if (minPrice !== null && minPrice !== '' && Number.isFinite(Number(minPrice))) { where.push('price >= ?'); values.push(Number(minPrice)); }
+  if (maxPrice !== null && maxPrice !== '' && Number.isFinite(Number(maxPrice))) { where.push('price <= ?'); values.push(Number(maxPrice)); }
   const clause = where.length ? ' WHERE ' + where.join(' AND ') : '';
-  const rows = await env.DB.prepare('SELECT data_json FROM products' + clause + ' ORDER BY created_at DESC LIMIT ? OFFSET ?')
+  const orderBy = sort === 'price-asc' ? 'price ASC, created_at DESC' :
+    sort === 'price-desc' ? 'price DESC, created_at DESC' :
+    sort === 'discount' ? 'CAST(json_extract(data_json, "$.discountPercent") AS REAL) DESC, created_at DESC' : 'created_at DESC';
+  const rows = await env.DB.prepare('SELECT data_json FROM products' + clause + ' ORDER BY ' + orderBy + ' LIMIT ? OFFSET ?')
     .bind(...values, limit, offset).all<{ data_json: string }>();
   const count = await env.DB.prepare('SELECT COUNT(*) AS total FROM products' + clause)
     .bind(...values).first<{ total: number }>();
@@ -204,7 +233,10 @@ async function getProducts(env: Env, url: URL) {
 async function putRecords(env: Env, type: string, items: unknown[], idField = 'id') {
   const safe = items.filter((x): x is Record<string, any> => Boolean(x) && typeof x === 'object');
   for (let i = 0; i < safe.length; i++) {
-    const item = safe[i];
+    const item = { ...safe[i] };
+    if (typeof item.image === 'string') item.image = await storeImage(env,item.image);
+    if (typeof item.promoBanner === 'string') item.promoBanner = await storeImage(env,item.promoBanner);
+    if (typeof item.mainImage === 'string') item.mainImage = await storeImage(env,item.mainImage);
     const id = String(item[idField] || item.code || item.slug || (type + '-' + i)).slice(0, 128);
     await saveRecord(env, type, id, item, i);
   }
@@ -268,7 +300,7 @@ export async function onRequest(context: Ctx): Promise<Response> {
       if (!name) return fail('আপনার পূর্ণ নাম লিখুন।');
       if (phoneKey.length < 10 && !emailKey) return fail('সঠিক মোবাইল নম্বর বা ইমেইল দিন।');
       if (password.length < 6) return fail('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
-      const duplicate = await env.DB.prepare('SELECT id FROM customers WHERE (phone_key=? AND ?<>'') OR (email_key=? AND ?<>'') LIMIT 1').bind(phoneKey, phoneKey, emailKey, emailKey).first();
+      const duplicate = await env.DB.prepare("SELECT id FROM customers WHERE (phone_key=? AND ?<>'') OR (email_key=? AND ?<>'') LIMIT 1").bind(phoneKey, phoneKey, emailKey, emailKey).first();
       if (duplicate) return fail('এই মোবাইল নম্বর বা ইমেইল দিয়ে আগেই অ্যাকাউন্ট খোলা আছে।', 409);
       const id = 'usr-' + Date.now() + '-' + randomHex(4);
       const now = nowIso();
@@ -282,7 +314,7 @@ export async function onRequest(context: Ctx): Promise<Response> {
       const body = await readBody(request); if (!body) return fail('INVALID REQUEST');
       const identifier = String(body.identifier || '').trim(), password = String(body.password || '');
       const phoneKey = normalizePhone(identifier), emailKey = normalizeEmail(identifier);
-      const user = await env.DB.prepare('SELECT * FROM customers WHERE (phone_key=? AND ?<>'') OR (email_key=? AND ?<>'') LIMIT 1').bind(phoneKey,phoneKey,emailKey,emailKey).first<Record<string, any>>();
+      const user = await env.DB.prepare("SELECT * FROM customers WHERE (phone_key=? AND ?<>'') OR (email_key=? AND ?<>'') LIMIT 1").bind(phoneKey,phoneKey,emailKey,emailKey).first<Record<string, any>>();
       if (!user || !(await verifyPassword(password,user.password_hash))) return fail('মোবাইল/ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।',401);
       const token = await createSession(env,user.id,'customer');
       return json({ ok: true, token, user: publicCustomer(user) });
@@ -296,12 +328,26 @@ export async function onRequest(context: Ctx): Promise<Response> {
       const user = await requireCustomer(request,env);
       return user ? json({ ok:true,user:publicCustomer(user) }) : fail('PLEASE SIGN IN TO ACCESS YOUR ACCOUNT',401);
     }
+    if (path === 'auth/google-profile' && method === 'POST') {
+      const user = await requireCustomer(request,env); if (!user) return fail('PLEASE SIGN IN WITH A VERIFIED GOOGLE ACCOUNT',401);
+      const body = await readBody(request) || {};
+      const phone = String(body.phone ?? user.phone).slice(0,40), email = String(body.email ?? user.email).slice(0,160);
+      const phoneKey = normalizePhone(phone), emailKey = normalizeEmail(email);
+      const duplicate = await env.DB.prepare("SELECT id FROM customers WHERE id<>? AND ((phone_key=? AND ?<>'') OR (email_key=? AND ?<>'')) LIMIT 1")
+        .bind(user.id,phoneKey,phoneKey,emailKey,emailKey).first();
+      if (duplicate) return fail('এই মোবাইল নম্বর বা ইমেইল অন্য অ্যাকাউন্টে ব্যবহৃত হচ্ছে।',409);
+      const profile = {name:String(body.name || user.name).slice(0,120),phone,email,city:String(body.city ?? user.city).slice(0,80),address:String(body.address ?? user.address).slice(0,300)};
+      await env.DB.prepare('UPDATE customers SET name=?,phone=?,phone_key=?,email=?,email_key=?,city=?,address=?,updated_at=? WHERE id=?')
+        .bind(profile.name,phone,phoneKey,email,emailKey,profile.city,profile.address,nowIso(),user.id).run();
+      const updated = await env.DB.prepare('SELECT * FROM customers WHERE id=?').bind(user.id).first<Record<string,any>>();
+      return json({ok:true,user:publicCustomer(updated || user)});
+    }
     if (path === 'auth/profile' && method === 'PUT') {
       const user = await requireCustomer(request,env); if (!user) return fail('PLEASE SIGN IN',401);
       const body = await readBody(request); if (!body) return fail('INVALID REQUEST');
       const phone = String(body.phone ?? user.phone).slice(0,40), email = String(body.email ?? user.email).slice(0,160);
       const phoneKey = normalizePhone(phone), emailKey = normalizeEmail(email);
-      const duplicate = await env.DB.prepare('SELECT id FROM customers WHERE id<>? AND ((phone_key=? AND ?<>'') OR (email_key=? AND ?<>'')) LIMIT 1').bind(user.id,phoneKey,phoneKey,emailKey,emailKey).first();
+      const duplicate = await env.DB.prepare("SELECT id FROM customers WHERE id<>? AND ((phone_key=? AND ?<>'') OR (email_key=? AND ?<>'')) LIMIT 1").bind(user.id,phoneKey,phoneKey,emailKey,emailKey).first();
       if (duplicate) return fail('এই মোবাইল নম্বর বা ইমেইল অন্য অ্যাকাউন্টে ব্যবহৃত হচ্ছে।',409);
       const profile = { name:String(body.name ?? user.name).slice(0,120),phone,email,city:String(body.city ?? user.city).slice(0,80),address:String(body.address ?? user.address).slice(0,300) };
       await env.DB.prepare('UPDATE customers SET name=?,phone=?,phone_key=?,email=?,email_key=?,city=?,address=?,updated_at=? WHERE id=?')
@@ -312,7 +358,10 @@ export async function onRequest(context: Ctx): Promise<Response> {
     if (path === 'orders' && method === 'POST') {
       const body = await readBody(request); if (!body) return fail('INVALID REQUEST');
       const session = await getSession(request,env);
-      const order = safeOrder(body,session?.role === 'customer' ? session.user_id : null);
+      const firebaseAdmin = await isFirebaseAdmin(request,env);
+      const customer = session?.role === 'customer' ? null : (!firebaseAdmin ? await requireCustomer(request,env) : null);
+      const ownerId = session?.role === 'customer' ? session.user_id : customer?.id || null;
+      const order = safeOrder(body,ownerId);
       if (!order) return fail('PLEASE PROVIDE VALID NAME, PHONE, ADDRESS AND ITEMS');
       const prior = await env.DB.prepare('SELECT data_json FROM orders WHERE id=?').bind(order.id).first<{data_json:string}>();
       if (prior) return json({ ok:true,order:JSON.parse(prior.data_json) });
@@ -360,6 +409,24 @@ export async function onRequest(context: Ctx): Promise<Response> {
       if (auth.startsWith('Bearer ')) await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await sha256(auth.slice(7).trim())).run();
       return json({ok:true});
     }
+    if (path === 'admin/bootstrap-credentials' && method === 'POST') {
+      if (!(await isFirebaseAdmin(request,env))) return fail('VERIFIED ADMIN GOOGLE SIGN-IN REQUIRED',401);
+      const body=await readBody(request);if(!body)return fail('INVALID REQUEST');
+      const username=String(body.newUsername||body.username||'SHAMIM').trim();
+      const password=String(body.newPassword||body.password||'');
+      if(username.length<3||username.length>48)return fail('USERNAME MUST BE 3 TO 48 CHARACTERS');
+      const current=await env.DB.prepare('SELECT username,password_hash FROM admin_account WHERE id=1').first<{username:string;password_hash:string}>();
+      if(!current&&!password)return fail('SET A NEW PASSWORD OF AT LEAST 8 CHARACTERS FIRST');
+      if(password&&password.length<8)return fail('PASSWORD MUST BE AT LEAST 8 CHARACTERS');
+      if(current){
+        await env.DB.prepare('UPDATE admin_account SET username=?,password_hash=?,updated_at=? WHERE id=1')
+          .bind(username,password?await hashPassword(password):current.password_hash,nowIso()).run();
+      }else{
+        await env.DB.prepare('INSERT INTO admin_account(id,username,password_hash,updated_at) VALUES(1,?,?,?)')
+          .bind(username,await hashPassword(password),nowIso()).run();
+      }
+      return json({ok:true,username,message:'CLOUDFLARE ADMIN CREDENTIALS UPDATED'});
+    }
     if (path === 'admin/credentials' && method === 'POST') {
       if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
       const body = await readBody(request); if (!body) return fail('INVALID REQUEST');
@@ -375,6 +442,63 @@ export async function onRequest(context: Ctx): Promise<Response> {
 
     if (path === 'store/products' && method === 'GET') return json(await getProducts(env,url));
 
+    if (path === 'admin/import' && method === 'POST') {
+      if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
+      const body=await readBody(request);if(!body)return fail('INVALID IMPORT PAYLOAD');
+      const type=String(body.type||'');
+      const items=Array.isArray(body.items)?body.items:[];
+      if(items.length>100)return fail('IMPORT IN BATCHES OF 100 ITEMS OR LESS',413);
+      if(type==='products'){
+        for(const item of items)await saveProduct(env,item);
+      } else if(type==='orders'){
+        for(const raw of items){
+          const order={...raw,id:String(raw.id||randomHex(8))};
+          await env.DB.prepare('INSERT INTO orders(id,user_id,customer_phone,status,total,created_at,updated_at,data_json) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id,customer_phone=excluded.customer_phone,status=excluded.status,total=excluded.total,updated_at=excluded.updated_at,data_json=excluded.data_json')
+            .bind(order.id,order.userId||null,String(order.customerPhone||''),String(order.status||'Pending'),Number(order.total)||0,String(order.createdAt||nowIso()),nowIso(),JSON.stringify(order)).run();
+        }
+      } else if(type==='settings') {
+        if(body.settings)await saveRecord(env,'settings','global',body.settings);
+      } else if(type==='offers') {
+        if(body.offers)await saveRecord(env,'offers','global',body.offers);
+      } else if(type==='customerProfiles') {
+        for (let i=0;i<items.length;i++) {
+          const item={...items[i]};
+          const id=String(item.id||item.uid||item.userId||item.firebaseUid||'').slice(0,128);
+          if(!id) continue;
+          const name=String(item.name||item.displayName||'Customer').slice(0,120);
+          const phone=String(item.phone||item.phoneNumber||'').slice(0,40);
+          const email=String(item.email||'').slice(0,160);
+          const phoneKey=normalizePhone(phone), emailKey=normalizeEmail(email);
+          const existing=await env.DB.prepare("SELECT id,password_hash FROM customers WHERE id=? OR (email_key=? AND ?<>'') OR (phone_key=? AND ?<>'') LIMIT 1")
+            .bind(id,emailKey,emailKey,phoneKey,phoneKey).first<{id:string;password_hash:string}>();
+          const now=nowIso(), createdAt=String(item.createdAt||now);
+          const address=String(item.address||'').slice(0,300), city=String(item.city||'').slice(0,80);
+          const passwordHash=existing?.password_hash||await hashPassword(randomHex(24));
+          if(existing && existing.id!==id){
+            await env.DB.prepare('UPDATE orders SET user_id=? WHERE user_id=?').bind(id,existing.id).run();
+            await env.DB.prepare('UPDATE customers SET id=?,name=?,phone=?,phone_key=?,email=?,email_key=?,city=?,address=?,updated_at=? WHERE id=?')
+              .bind(id,name,phone,phoneKey,email,emailKey,city,address,now,existing.id).run();
+          } else {
+            await env.DB.prepare('INSERT INTO customers(id,name,phone,phone_key,email,email_key,city,address,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,phone=excluded.phone,phone_key=excluded.phone_key,email=excluded.email,email_key=excluded.email_key,city=excluded.city,address=excluded.address,updated_at=excluded.updated_at')
+              .bind(id,name,phone,phoneKey,email,emailKey,city,address,passwordHash,createdAt,now).run();
+          }
+          await saveRecord(env,'customerProfiles',id,{...item,id},i);
+        }
+      } else if(['categories','coupons','landingPages','paymentMessages'].includes(type)) {
+        for(let i=0;i<items.length;i++){
+          const item={...items[i]};
+          const key=String(item.id||item.code||item.slug||type+'-'+i);
+          if(item.image)item.image=await storeImage(env,item.image);
+          if(item.mainImage)item.mainImage=await storeImage(env,item.mainImage);
+          await saveRecord(env,type,key,item,i);
+        }
+      } else return fail('UNSUPPORTED IMPORT TYPE');
+      return json({ok:true,type,count:items.length});
+    }
+    if (path === 'admin/products' && method === 'GET') {
+      if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
+      return json(await getProducts(env,url));
+    }
     if (path === 'admin/products' && method === 'POST') {
       if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
       const body = await readBody(request); if (!body || !Array.isArray(body.products)) return fail('INVALID PRODUCTS PAYLOAD');
@@ -397,8 +521,11 @@ export async function onRequest(context: Ctx): Promise<Response> {
     if (path === 'admin/settings' && method === 'POST') {
       if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
       const body = await readBody(request); if (!body?.settings) return fail('INVALID SETTINGS PAYLOAD');
-      await saveRecord(env,'settings','global',body.settings);
-      return json({ok:true,settings:body.settings});
+      const settings = { ...body.settings };
+      if (settings.logoUrl) settings.logoUrl = await storeImage(env,settings.logoUrl);
+      if (settings.faviconUrl) settings.faviconUrl = await storeImage(env,settings.faviconUrl);
+      await saveRecord(env,'settings','global',settings);
+      return json({ok:true,settings});
     }
     if (path === 'admin/categories' && method === 'POST') {
       if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
@@ -414,11 +541,84 @@ export async function onRequest(context: Ctx): Promise<Response> {
       const count = await putRecords(env,'coupons',body.coupons,'code');
       return json({ok:true,count});
     }
+    if (path === 'admin/categories/upsert' && method === 'POST') {
+      if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
+      const body = await readBody(request); if (!body?.category) return fail('INVALID CATEGORY');
+      const category = { ...body.category };
+      if (category.image) category.image = await storeImage(env,category.image);
+      if (category.promoBanner) category.promoBanner = await storeImage(env,category.promoBanner);
+      const id = String(category.id || category.slug || randomHex(8));
+      await saveRecord(env,'categories',id,category,Number(body.sortOrder)||0);
+      return json({ok:true,category});
+    }
+    if (path.startsWith('admin/categories/') && method === 'DELETE') {
+      if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
+      const id=decodeURIComponent(path.slice('admin/categories/'.length));
+      await env.DB.prepare('DELETE FROM store_records WHERE type=? AND id=?').bind('categories',id).run();
+      return json({ok:true});
+    }
+    if (path === 'admin/coupons/upsert' && method === 'POST') {
+      if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
+      const body=await readBody(request);if(!body?.coupon)return fail('INVALID COUPON');
+      const coupon=body.coupon;const id=String(coupon.code||coupon.id||'').toUpperCase().slice(0,128);
+      if(!id)return fail('COUPON CODE REQUIRED');
+      await saveRecord(env,'coupons',id,coupon);return json({ok:true});
+    }
+    if (path.startsWith('admin/coupons/') && method === 'DELETE') {
+      if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
+      const id=decodeURIComponent(path.slice('admin/coupons/'.length)).toUpperCase();
+      await env.DB.prepare('DELETE FROM store_records WHERE type=? AND id=?').bind('coupons',id).run();
+      return json({ok:true});
+    }
+    if (path === 'admin/landing-pages/upsert' && method === 'POST') {
+      if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
+      const body=await readBody(request);if(!body?.landingPage)return fail('INVALID LANDING PAGE');
+      const page={...body.landingPage};
+      if(page.mainImage)page.mainImage=await storeImage(env,page.mainImage);
+      await saveRecord(env,'landingPages',String(page.id||page.slug),page);
+      return json({ok:true,landingPage:page});
+    }
+    if (path.startsWith('admin/landing-pages/') && method === 'DELETE') {
+      if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
+      const id=decodeURIComponent(path.slice('admin/landing-pages/'.length));
+      await env.DB.prepare('DELETE FROM store_records WHERE type=? AND id=?').bind('landingPages',id).run();
+      return json({ok:true});
+    }
+    if (path === 'admin/hero-slides/upsert' && method === 'POST') {
+      if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
+      const body=await readBody(request);if(!body?.slide)return fail('INVALID SLIDE');
+      const current=await env.DB.prepare('SELECT data_json FROM store_records WHERE type=? AND id=?').bind('offers','global').first<{data_json:string}>();
+      const offers=current?JSON.parse(current.data_json):{heroSlides:[]};
+      const slide={...body.slide};if(slide.image)slide.image=await storeImage(env,slide.image);
+      const slides=Array.isArray(offers.heroSlides)?offers.heroSlides:[];
+      const index=slides.findIndex((x:any)=>x.id===slide.id);
+      if(index>=0)slides[index]=slide;else slides.push(slide);
+      offers.heroSlides=slides;await saveRecord(env,'offers','global',offers,0);
+      return json({ok:true});
+    }
+    if (path.startsWith('admin/hero-slides/') && method === 'DELETE') {
+      if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
+      const id=decodeURIComponent(path.slice('admin/hero-slides/'.length));
+      const current=await env.DB.prepare('SELECT data_json FROM store_records WHERE type=? AND id=?').bind('offers','global').first<{data_json:string}>();
+      const offers=current?JSON.parse(current.data_json):{heroSlides:[]};
+      offers.heroSlides=(offers.heroSlides||[]).filter((x:any)=>x.id!==id);
+      await saveRecord(env,'offers','global',offers,0);return json({ok:true});
+    }
     if (path === 'admin/offers' && method === 'POST') {
       if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
       const body = await readBody(request); if (!body?.offers) return fail('INVALID OFFERS PAYLOAD');
-      await saveRecord(env,'offers','global',body.offers);
-      return json({ok:true,offers:body.offers});
+      const offers = { ...body.offers };
+      if (Array.isArray(offers.heroSlides)) {
+        const slides = [];
+        for (const rawSlide of offers.heroSlides.slice(0,40)) {
+          const slide = { ...rawSlide };
+          if (slide.image) slide.image = await storeImage(env,slide.image);
+          slides.push(slide);
+        }
+        offers.heroSlides = slides;
+      }
+      await saveRecord(env,'offers','global',offers);
+      return json({ok:true,offers});
     }
     if (path === 'admin/landing-pages' && method === 'POST') {
       if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
@@ -493,6 +693,20 @@ export async function onRequest(context: Ctx): Promise<Response> {
       if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);
       await env.DB.prepare('DELETE FROM tracking_events').run();
       return json({ok:true});
+    }
+    if (path === 'payment-messages' && method === 'POST') {
+      const body = await readBody(request) || {};
+      const message = body.message || body;
+      const senderNumber = String(message.senderNumber || '').trim().slice(0,40);
+      const transactionId = String(message.transactionId || '').trim().slice(0,80);
+      if (!senderNumber || !transactionId) return fail('SENDER NUMBER AND TRANSACTION ID ARE REQUIRED');
+      const id = String(message.id || ('pm-' + Date.now() + '-' + randomHex(4))).slice(0,128);
+      const safe = {id,method:message.method === 'nagad' ? 'nagad' : 'bkash',senderNumber,transactionId,
+        amount:Math.max(0,Number(message.amount)||0),customerName:String(message.customerName||'').slice(0,140),
+        orderId:String(message.orderId||'').slice(0,80),note:String(message.note||'').slice(0,500),
+        status:'Unread',createdAt:nowIso(),updatedAt:nowIso()};
+      await saveRecord(env,'paymentMessages',id,safe);
+      return json({ok:true,id,message:safe},201);
     }
     if (path.startsWith('admin/payment-messages') && method !== 'GET') {
       if (!(await requireAdmin(request,env))) return fail('ADMIN AUTHORIZATION REQUIRED',401);

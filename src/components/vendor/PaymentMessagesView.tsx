@@ -17,6 +17,7 @@ import {
 
 interface PaymentMessagesViewProps {
   messages: PaymentMessage[];
+  authToken?: string;
   firebaseAdminConnected?: boolean;
   onRefresh?: () => Promise<void>;
   onToast?: (msg: string) => void;
@@ -40,6 +41,7 @@ function formatMessageTime(iso: string): string {
 
 export function PaymentMessagesView({
   messages,
+  authToken,
   onRefresh,
   onToast,
 }: PaymentMessagesViewProps) {
@@ -277,7 +279,7 @@ export function PaymentMessagesView({
                           type="button"
                           onClick={() => {
                             const next = isUnread ? 'Verified' : 'Unread';
-                            void togglePaymentMessageStatus(msg.id, next);
+                            void togglePaymentMessageStatus(msg.id, next, authToken);
                             onToast?.(
                               next === 'Verified'
                                 ? 'পেমেন্ট ভেরিফায়েড হিসেবে মার্ক হয়েছে!'
@@ -295,7 +297,7 @@ export function PaymentMessagesView({
                         <button
                           type="button"
                           onClick={() => {
-                            void removePaymentMessage(msg.id);
+                            void removePaymentMessage(msg.id, authToken);
                             onToast?.('পেমেন্ট মেসেজ ডিলিট হয়েছে।');
                           }}
                           title="DELETE MESSAGE"

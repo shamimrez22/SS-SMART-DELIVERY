@@ -106,23 +106,24 @@ export async function submitPaymentMessage(input: {
 
 export async function togglePaymentMessageStatus(
   id: string,
-  nextStatus: PaymentMessageStatus
+  nextStatus: PaymentMessageStatus,
+  authToken?: string | null
 ): Promise<void> {
   const now = new Date().toISOString();
   writeStorage(
     readStorage().map((m) => (m.id === id ? { ...m, status: nextStatus, updatedAt: now } : m))
   );
   try {
-    await updatePaymentMessageStatusInFirestore(id, nextStatus);
+    await updatePaymentMessageStatusInFirestore(id, nextStatus, authToken);
   } catch (err) {
     console.warn('Payment message status update failed:', err);
   }
 }
 
-export async function removePaymentMessage(id: string): Promise<void> {
+export async function removePaymentMessage(id: string, authToken?: string | null): Promise<void> {
   writeStorage(readStorage().filter((m) => m.id !== id));
   try {
-    await deletePaymentMessageFromFirestore(id);
+    await deletePaymentMessageFromFirestore(id, authToken);
   } catch (err) {
     console.warn('Payment message delete failed:', err);
   }
