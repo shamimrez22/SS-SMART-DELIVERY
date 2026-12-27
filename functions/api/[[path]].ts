@@ -5,11 +5,10 @@ type D1Statement = {
   run: () => Promise<unknown>;
 };
 type D1Database = { prepare: (sql: string) => D1Statement; batch: (statements: D1Statement[]) => Promise<unknown[]> };
-type R2Object = { body: ReadableStream; httpMetadata?: { contentType?: string; cacheControl?: string }; etag?: string; writeHttpMetadata?: (headers: Headers) => void };
-type R2Bucket = { get: (key: string) => Promise<R2Object | null>; put: (key: string, value: ArrayBuffer | Uint8Array, options?: unknown) => Promise<unknown> };
 type Env = {
   DB: D1Database;
-  IMAGES: R2Bucket;
+  IMAGEKIT_PRIVATE_KEY?: string;
+  IMAGEKIT_FOLDER?: string;
   ADMIN_USERNAME?: string;
   ADMIN_PASSWORD?: string;
   ADMIN_FIREBASE_EMAIL?: string;
@@ -18,7 +17,7 @@ type Env = {
 type Ctx = { request: Request; env: Env; params: { path?: string | string[] } };
 
 const SESSION_TTL = 12 * 60 * 60 * 1000;
-const MAX_BODY = 5_500_000;
+const MAX_BODY = 15_000_000;
 const json = (data: unknown, status = 200, headers?: HeadersInit) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...Object.fromEntries(new Headers(headers).entries()) } });
 const fail = (message: string, status = 400) => json({ error: message }, status);
@@ -150,23 +149,49 @@ async function listRecords(env: Env, type: string) {
     .bind(type).all<{ data_json: string }>();
   return rows.results.map((r) => JSON.parse(r.data_json));
 }
-async function storeImage(env: Env, source: unknown): Promise<string> {
+async function storeImage(env: Env, source: unknown, subfolder = 'products'): Promise<string> {
   if (typeof source !== 'string' || !source.startsWith('data:image/')) return typeof source === 'string' ? source : '';
   const match = source.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/i);
-  if (!match) return '';
+  if (!match) throw new Error('UNSUPPORTED_IMAGE_FORMAT');
   const bytes = bytesFromB64(match[2]);
   if (bytes.byteLength > 4_000_000) throw new Error('IMAGE_TOO_LARGE');
+  const privateKey = env.IMAGEKIT_PRIVATE_KEY;
+  if (!privateKey) throw new Error('IMAGEKIT_NOT_CONFIGURED');
   const extension = match[1].toLowerCase().split('/')[1].replace('jpeg', 'jpg');
-  const key = 'media/' + new Date().toISOString().slice(0, 10) + '/' + randomHex(12) + '.' + extension;
-  await env.IMAGES.put(key, bytes, { httpMetadata: { contentType: match[1], cacheControl: 'public, max-age=31536000, immutable' } });
-  return '/api/media/' + key;
+  const fileName = 'ss-' + Date.now() + '-' + randomHex(10) + '.' + extension;
+  const folderRoot = (env.IMAGEKIT_FOLDER || '/ss-smart-delivery').replace(/\/+$/, '');
+  const folder = folderRoot + '/' + subfolder.replace(/^\/+|\/+$/g, '');
+  const form = new FormData();
+  form.set('file', new Blob([bytes], { type: match[1] }), fileName);
+  form.set('fileName', fileName);
+  form.set('folder', folder);
+  form.set('useUniqueFileName', 'true');
+  const response = await fetch('https://upload.imagekit.io/api/v1/files/upload', {
+    method: 'POST',
+    headers: { authorization: 'Basic ' + btoa(privateKey + ':') },
+    body: form,
+  });
+  const result = await response.json().catch(() => ({})) as { url?: string; message?: string; help?: string };
+  if (!response.ok || !result.url || !/^https:\/\//i.test(result.url)) {
+    throw new Error('IMAGEKIT_UPLOAD_FAILED: ' + String(result.message || 'IMAGE UPLOAD FAILED').slice(0, 180));
+  }
+  return result.url;
 }
 async function externalizeProductImages(env: Env, input: Record<string, any>) {
   const product = { ...input };
-  if (product.image) product.image = await storeImage(env, product.image);
+  const uploaded = new Map<string, string>();
+  const convert = async (value: unknown) => {
+    if (typeof value !== 'string' || !value.startsWith('data:image/')) return await storeImage(env, value);
+    const cached = uploaded.get(value);
+    if (cached) return cached;
+    const url = await storeImage(env, value, 'products');
+    uploaded.set(value, url);
+    return url;
+  };
+  if (product.image) product.image = await convert(product.image);
   if (Array.isArray(product.gallery)) {
     const images = [];
-    for (const image of product.gallery.slice(0, 12)) images.push(await storeImage(env, image));
+    for (const image of product.gallery.slice(0, 12)) images.push(await convert(image));
     product.gallery = images;
   }
   return product;
@@ -255,17 +280,7 @@ export async function onRequest(context: Ctx): Promise<Response> {
 
     if (path === 'health' && method === 'GET') {
       const count = await env.DB.prepare('SELECT COUNT(*) AS total FROM products').first<{ total: number }>();
-      return json({ ok: true, service: 'ss-smart-delivery-cloudflare', productsCount: count?.total || 0, timestamp: nowIso() });
-    }
-
-    if (path.startsWith('media/') && method === 'GET') {
-      const key = decodeURIComponent(path.slice(6));
-      if (!key || key.includes('..')) return fail('INVALID MEDIA KEY', 400);
-      const object = await env.IMAGES.get(key);
-      if (!object) return fail('IMAGE NOT FOUND', 404);
-      const headers = new Headers({ 'cache-control': object.httpMetadata?.cacheControl || 'public, max-age=31536000, immutable', etag: object.etag || '' });
-      if (object.writeHttpMetadata) object.writeHttpMetadata(headers);
-      return new Response(object.body, { headers });
+      return json({ ok: true, service: 'ss-smart-delivery-cloudflare', imageStorage: 'imagekit', imageStorageConfigured: Boolean(env.IMAGEKIT_PRIVATE_KEY), productsCount: count?.total || 0, timestamp: nowIso() });
     }
 
     if (path === 'store/products' && method === 'GET') return json(await getProducts(env, url));
@@ -737,7 +752,7 @@ export async function onRequest(context: Ctx): Promise<Response> {
     return fail('API ROUTE NOT FOUND',404);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'INTERNAL ERROR';
-    const status = message === 'PAYLOAD_TOO_LARGE' || message === 'IMAGE_TOO_LARGE' ? 413 : 500;
+    const status = message === 'PAYLOAD_TOO_LARGE' || message === 'IMAGE_TOO_LARGE' ? 413 : message === 'IMAGEKIT_NOT_CONFIGURED' ? 503 : 500;
     return fail(status === 500 ? 'INTERNAL SERVER ERROR' : message, status);
   }
 }

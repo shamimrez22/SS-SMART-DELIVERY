@@ -3,7 +3,6 @@ import { onRequest } from './functions/api/[[path]].ts';
 interface WorkerEnv {
   ASSETS: { fetch: (request: Request) => Promise<Response> };
   DB?: unknown;
-  IMAGES?: unknown;
   [key: string]: unknown;
 }
 
@@ -19,11 +18,8 @@ export default {
     const isApi = url.pathname === '/api' || url.pathname.startsWith('/api/');
 
     if (isApi) {
-      // Prevent confusing 500s while the account's D1/R2 resources are not yet bound.
+      // D1 is the database; product media is stored by ImageKit, not R2.
       if (!env.DB) return jsonError('CLOUDFLARE_D1_BINDING_NOT_CONFIGURED', 503);
-      if (url.pathname.startsWith('/api/media/') && !env.IMAGES) {
-        return jsonError('CLOUDFLARE_R2_BINDING_NOT_CONFIGURED', 503);
-      }
 
       const path = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
       return onRequest({
