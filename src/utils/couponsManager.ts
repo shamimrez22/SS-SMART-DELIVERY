@@ -143,7 +143,7 @@ export async function saveCouponsAsync(
 
   const allSaved = savedList.length === 0 || savedList.every(Boolean);
   const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
-  const cloudSynced = Boolean(metaSynced && allSaved && allDeleted);
+  const cloudSynced = Boolean(serverSynced || (metaSynced && allSaved && allDeleted));
   if (cloudSynced) {
     cloudCouponsAuthoritative = true;
     cloudCouponsSyncedFlag = true;

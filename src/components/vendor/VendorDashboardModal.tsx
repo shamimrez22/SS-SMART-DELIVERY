@@ -90,6 +90,7 @@ import {
 import {
   ADMIN_FIREBASE_EMAIL,
   checkSiteSettingsDocExists,
+  fetchAdminProductsFromFirestore,
   fetchPaymentMessagesFromFirestore,
   formatFirestoreErrorForToast,
   getCurrentFirebaseUser,
@@ -264,6 +265,9 @@ export function VendorDashboardModal({
   );
   const [prodSearch, setProdSearch] = useState('');
   const [prodPage, setProdPage] = useState(1);
+  const [remoteAdminProducts, setRemoteAdminProducts] = useState<Product[]>([]);
+  const [remoteAdminProductsTotal, setRemoteAdminProductsTotal] = useState(0);
+  const [remoteAdminProductsActive, setRemoteAdminProductsActive] = useState(false);
   const [lpSearch, setLpSearch] = useState('');
   const [lpPage, setLpPage] = useState(1);
   const [copiedLpId, setCopiedLpId] = useState<string | null>(null);
@@ -464,7 +468,7 @@ export function VendorDashboardModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authToken, autoRefreshEnabled]);
 
-  // --- Firebase Cloud Sync & Facebook Post AI Modal ---
+  // --- Cloudflare D1/R2 Sync & Facebook Post AI Modal ---
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(() =>
     getCurrentFirebaseUser()
   );
@@ -572,10 +576,10 @@ export function VendorDashboardModal({
         offers,
       });
       showToast(
-        `LIVE Cloud synced everywhere! (${res.products} products, ${res.landingPages} landing pages, ${res.categories} categories, ${res.coupons} coupons, ${res.slides} banners)`
+        `CLOUDFLARE D1/R2 SYNCED EVERYWHERE! (${res.products} products, ${res.landingPages} landing pages, ${res.categories} categories, ${res.coupons} coupons, ${res.slides} banners)`
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Firebase sync failed.');
+      showToast(err instanceof Error ? err.message : 'Cloudflare D1 sync failed.');
     } finally {
       setSyncingFirebase(false);
     }
@@ -584,7 +588,7 @@ export function VendorDashboardModal({
   const handleToggleFirebaseCloud = async () => {
     if (firebaseUser) {
       await signOutAdminFromFirebase();
-      showToast('Firebase cloud disconnected.');
+      showToast('Admin Google account disconnected.');
       return;
     }
     try {
@@ -596,7 +600,7 @@ export function VendorDashboardModal({
         showToast(`Signed in as ${u.email}. Use admin Gmail for cloud writes.`);
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Firebase Google sign-in cancelled.');
+      showToast(err instanceof Error ? err.message : 'Admin Google sign-in cancelled.');
     }
   };
 
@@ -775,26 +779,57 @@ export function VendorDashboardModal({
 
   const ADMIN_LIST_PAGE_SIZE = 25;
 
-  const filteredAdminProducts = useMemo(() => {
-    const q = prodSearch.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
-      (p) =>
+  useEffect(() => {
+    if (section !== 'products') return;
+    let active = true;
+    const filterLocal = () => {
+      const q = prodSearch.trim().toLowerCase();
+      const rows = !q ? products : products.filter((p) =>
         p.name.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q)
+      );
+      return rows;
+    };
+    const hasRemoteAuth = Boolean(
+      (authToken && authToken !== LOCAL_ADMIN_TOKEN) || firebaseAdminConnected
     );
-  }, [products, prodSearch]);
+    if (!hasRemoteAuth) {
+      const rows = filterLocal();
+      setRemoteAdminProductsActive(false);
+      setRemoteAdminProductsTotal(rows.length);
+      setRemoteAdminProducts(rows.slice((prodPage - 1) * ADMIN_LIST_PAGE_SIZE, prodPage * ADMIN_LIST_PAGE_SIZE));
+      return () => { active = false; };
+    }
 
+    setRemoteAdminProductsActive(true);
+    const token = authToken && authToken !== LOCAL_ADMIN_TOKEN ? authToken : undefined;
+    void fetchAdminProductsFromFirestore(
+      { page: prodPage, limit: ADMIN_LIST_PAGE_SIZE, query: prodSearch },
+      token
+    ).then((result) => {
+      if (!active) return;
+      setRemoteAdminProducts(result.products);
+      setRemoteAdminProductsTotal(result.total);
+    }).catch(() => {
+      if (!active) return;
+      const rows = filterLocal();
+      setRemoteAdminProductsActive(false);
+      setRemoteAdminProductsTotal(rows.length);
+      setRemoteAdminProducts(rows.slice((prodPage - 1) * ADMIN_LIST_PAGE_SIZE, prodPage * ADMIN_LIST_PAGE_SIZE));
+    });
+    return () => { active = false; };
+  }, [section, prodPage, prodSearch, authToken, firebaseAdminConnected, products]);
+
+  const filteredAdminProducts = remoteAdminProducts;
+  const adminProductsTotalCount = remoteAdminProductsActive
+    ? remoteAdminProductsTotal
+    : remoteAdminProductsTotal;
   const safeProdPage = Math.min(
     prodPage,
-    Math.max(1, Math.ceil(filteredAdminProducts.length / ADMIN_LIST_PAGE_SIZE))
+    Math.max(1, Math.ceil(adminProductsTotalCount / ADMIN_LIST_PAGE_SIZE))
   );
-  const visibleAdminProducts = useMemo(() => {
-    const start = (safeProdPage - 1) * ADMIN_LIST_PAGE_SIZE;
-    return filteredAdminProducts.slice(start, start + ADMIN_LIST_PAGE_SIZE);
-  }, [filteredAdminProducts, safeProdPage]);
-
+  const visibleAdminProducts = filteredAdminProducts;
   const filteredLandingPages = useMemo(() => {
     const q = lpSearch.trim().toLowerCase();
     if (!q) return landingPages;
@@ -1124,46 +1159,48 @@ export function VendorDashboardModal({
         : undefined;
 
     if (editingProdId) {
-      let updatedProduct: Product | null = null;
-      const nextList = products.map((p) => {
-        if (p.id !== editingProdId) return p;
-        updatedProduct = {
-          ...p,
-          sku: prodDraft.sku.trim() || p.sku,
-          postId: prodDraft.postId.trim() || undefined,
-          name: prodDraft.name.trim(),
-          nameEn: prodDraft.nameEn.trim() || prodDraft.name.trim(),
-          category: prodDraft.category,
-          subcategory: prodDraft.subcategory.trim() || undefined,
-          unit: prodDraft.unit.trim() || undefined,
-          price: computedPrice,
-          discountPercent: computedDiscount,
-          dhakaDeliveryCharge: dhakaDelNum,
-          outsideDeliveryCharge: outsideDelNum,
-          stock: stockNum,
-          material: prodDraft.material.trim() || undefined,
-          origin: prodDraft.origin.trim() || undefined,
-          variants: variants.length > 0 ? variants : undefined,
-          description: prodDraft.description.trim() || p.description,
-          descriptionEn: prodDraft.descriptionEn.trim() || undefined,
-          careInstructions: prodDraft.careInstructions.trim() || undefined,
-          image: finalImage,
-          gallery: [finalImage],
-          directToLanding: Boolean(prodDraft.directToLanding),
-        };
-        return updatedProduct;
+      const originalProduct =
+        products.find((p) => p.id === editingProdId) ||
+        remoteAdminProducts.find((p) => p.id === editingProdId);
+      if (!originalProduct) return null;
+      const updatedProduct: Product = {
+        ...originalProduct,
+        sku: prodDraft.sku.trim() || originalProduct.sku,
+        postId: prodDraft.postId.trim() || undefined,
+        name: prodDraft.name.trim(),
+        nameEn: prodDraft.nameEn.trim() || prodDraft.name.trim(),
+        category: prodDraft.category,
+        subcategory: prodDraft.subcategory.trim() || undefined,
+        unit: prodDraft.unit.trim() || undefined,
+        price: computedPrice,
+        discountPercent: computedDiscount,
+        dhakaDeliveryCharge: dhakaDelNum,
+        outsideDeliveryCharge: outsideDelNum,
+        stock: stockNum,
+        material: prodDraft.material.trim() || undefined,
+        origin: prodDraft.origin.trim() || undefined,
+        variants: variants.length > 0 ? variants : undefined,
+        description: prodDraft.description.trim() || originalProduct.description,
+        descriptionEn: prodDraft.descriptionEn.trim() || undefined,
+        careInstructions: prodDraft.careInstructions.trim() || undefined,
+        image: finalImage,
+        gallery: [finalImage],
+        directToLanding: Boolean(prodDraft.directToLanding),
+      };
+      const nextList = products.some((p) => p.id === editingProdId)
+        ? products.map((p) => (p.id === editingProdId ? updatedProduct : p))
+        : [updatedProduct, ...products];
+      setRemoteAdminProducts((prev) =>
+        prev.map((p) => (p.id === editingProdId ? updatedProduct : p))
+      );
+      void upsertProductOnServer(updatedProduct, authToken).then((res) => {
+        showToast(
+          res.cloudSynced
+            ? 'Product updated LIVE on ALL devices & browsers!'
+            : 'Cloud sync failed. Product was not published to other devices.'
+        );
       });
-      if (updatedProduct) {
-        void upsertProductOnServer(updatedProduct, authToken).then((res) => {
-          showToast(
-            res.cloudSynced
-              ? 'Product updated LIVE on ALL devices & browsers!'
-              : 'Cloud sync failed. Product was not published to other devices.'
-          );
-        });
-        return { saved: updatedProduct, nextList };
-      }
-      return null;
+      return { saved: updatedProduct, nextList };
     }
 
     const baseSku = prodDraft.sku.trim() || `SS-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -1251,17 +1288,21 @@ export function VendorDashboardModal({
   };
 
   const handleAdjustStock = (id: string, delta: number) => {
-    const existingProduct = products.find((p) => p.id === id);
-    const updatedProduct: Product | null = existingProduct
-      ? { ...existingProduct, stock: Math.max(0, existingProduct.stock + delta) }
-      : null;
-    if (updatedProduct) {
-      void upsertProductOnServer(updatedProduct, authToken).then((res) => {
-        if (!res.cloudSynced) {
-          showToast('Cloud sync failed. Stock was not published to other devices.');
-        }
-      });
-    }
+    const existingProduct =
+      products.find((p) => p.id === id) || remoteAdminProducts.find((p) => p.id === id);
+    if (!existingProduct) return;
+    const updatedProduct: Product = {
+      ...existingProduct,
+      stock: Math.max(0, existingProduct.stock + delta),
+    };
+    setRemoteAdminProducts((prev) =>
+      prev.map((p) => (p.id === id ? updatedProduct : p))
+    );
+    void upsertProductOnServer(updatedProduct, authToken).then((res) => {
+      if (!res.cloudSynced) {
+        showToast('Cloud sync failed. Stock was not published to other devices.');
+      }
+    });
   };
 
   // --- Categories CRUD (Name + Photo Manager) ---
@@ -1983,10 +2024,10 @@ export function VendorDashboardModal({
                 disabled={syncingFirebase}
                 title={
                   firebaseAdminConnected
-                    ? `Firebase Admin authenticated (${firebaseUser?.email}). Each global change must still be confirmed by Firestore.`
+                    ? `Verified Admin Google account authenticated (${firebaseUser?.email}). Store data is saved through Cloudflare D1/R2.`
                     : hasServerSession
                       ? 'Server session active. Cross-device publishing still requires a confirmed shared-cloud save.'
-                      : 'Connect the verified Firebase Admin account for shared-cloud publishing'
+                      : 'Sign in with the approved Admin Google account to publish to Cloudflare D1/R2'
                 }
                 className={`inline-flex items-center gap-1 h-8 px-2 border rounded-xs text-[10px] font-extrabold cursor-pointer shrink-0 ${
                   liveSyncReady
@@ -2031,7 +2072,7 @@ export function VendorDashboardModal({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#B45309] hover:bg-[#92400E] text-white rounded-xs text-[11px] font-black cursor-pointer shrink-0 disabled:opacity-60"
             >
               <Cloud className={`w-3.5 h-3.5 ${syncingFirebase ? 'animate-pulse' : ''}`} />
-              <span>{syncingFirebase ? 'SYNCING ALL...' : 'CONNECT & SYNC LIVE CLOUD'}</span>
+              <span>{syncingFirebase ? 'SYNCING CLOUDFLARE...' : 'CONNECT & SYNC CLOUDFLARE D1/R2'}</span>
             </button>
           </div>
         )}
@@ -2855,7 +2896,7 @@ export function VendorDashboardModal({
 
                 {/* All Products Paginated Table Meta-Box (Zero-Hang for Huge Catalogs) */}
                 <WpMetaBox
-                  title={`ALL PRODUCTS (${filteredAdminProducts.length})`}
+                  title={`ALL PRODUCTS (${adminProductsTotalCount.toLocaleString()})`}
                   noPadding
                   headerRight={
                     <div className="relative">
@@ -2974,6 +3015,10 @@ export function VendorDashboardModal({
                             type="button"
                             onClick={async () => {
                               const res = await deleteProductOnServer(p.id, authToken);
+                              if (res.cloudSynced) {
+                                setRemoteAdminProducts((prev) => prev.filter((item) => item.id !== p.id));
+                                setRemoteAdminProductsTotal((prev) => Math.max(0, prev - 1));
+                              }
                               showToast(
                                 res.cloudSynced
                                   ? 'Product removed LIVE from all devices!'
@@ -2991,7 +3036,7 @@ export function VendorDashboardModal({
                   <div className="px-3 border-t border-[#CBD5E1] bg-[#F8FAFC]">
                     <PaginationBar
                       currentPage={safeProdPage}
-                      totalItems={filteredAdminProducts.length}
+                      totalItems={adminProductsTotalCount}
                       pageSize={ADMIN_LIST_PAGE_SIZE}
                       onPageChange={setProdPage}
                     />

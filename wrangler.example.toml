@@ -1,0 +1,28 @@
+# SS SMART DELIVERY Worker configuration template.
+# Copy the D1 binding into the root wrangler.toml only after the database exists.
+# Images use ImageKit Free, so no R2 bucket or R2 billing setup is needed.
+
+name = "ss-smart-delivery"
+main = "worker.ts"
+compatibility_date = "2026-12-27"
+compatibility_flags = ["nodejs_compat"]
+
+# Required by `npx wrangler preview`; add preview-only D1 bindings when staging resources exist.
+previews = { }
+
+[build]
+command = "npm run build"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api", "/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ss-smart-delivery-db"
+database_id = "REPLACE_WITH_REAL_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Set IMAGEKIT_PRIVATE_KEY as a Worker secret. Never commit it here.

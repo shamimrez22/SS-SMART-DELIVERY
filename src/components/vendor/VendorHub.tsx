@@ -258,12 +258,8 @@ export function VendorHub({
 
     setSubmitting(true);
     try {
-      // 1. Fast path: if user entered an email address, verify directly via Firebase Auth
-      if (identifier.includes('@')) {
-        await signInViaFirebaseFallback(identifier, password);
-        return;
-      }
-      // 2. Server-backed username login
+      // Prefer the Cloudflare D1 Admin account. Existing Firebase Admin email/password
+      // remains a temporary fallback until the first D1 Admin credentials are configured.
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -271,10 +267,17 @@ export function VendorHub({
       });
       const parsed = await readJsonSafe<{ token?: string; username?: string; error?: string }>(res);
       if (isBackendUnavailable(parsed)) {
-        await signInViaFirebaseFallback(identifier, password);
-        return;
+        if (identifier.includes('@')) {
+          await signInViaFirebaseFallback(identifier, password);
+          return;
+        }
+        throw new Error('Cloudflare Admin API এখন পাওয়া যাচ্ছে না।');
       }
       if (!parsed.ok || !parsed.data?.token) {
+        if (identifier.includes('@')) {
+          await signInViaFirebaseFallback(identifier, password);
+          return;
+        }
         throw new Error('Gmail / Username অথবা পাসওয়ার্ড সঠিক নয়।');
       }
       const token = parsed.data.token;

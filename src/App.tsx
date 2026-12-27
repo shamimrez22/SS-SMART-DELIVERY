@@ -159,6 +159,26 @@ export default function App() {
   const [shopCategory, setShopCategory] = useState<string>('all');
   const [headerSearch, setHeaderSearch] = useState('');
   const [submittedSearch, setSubmittedSearch] = useState('');
+  const fetchShopProducts = useCallback(async (params: {
+    page: number; limit: number; category: string; query: string; onlyInStock: boolean;
+    minPrice: string; maxPrice: string; sort: 'newest' | 'price-asc' | 'price-desc' | 'discount';
+  }) => {
+    const query = new URLSearchParams({
+      page: String(params.page),
+      limit: String(params.limit),
+      ...(params.category ? { category: params.category } : {}),
+      ...(params.query ? { q: params.query } : {}),
+      ...(params.onlyInStock ? { inStock: '1' } : {}),
+      ...(params.minPrice ? { minPrice: params.minPrice } : {}),
+      ...(params.maxPrice ? { maxPrice: params.maxPrice } : {}),
+      sort: params.sort,
+    });
+    const response = await fetch('/api/store/products?' + query.toString(), { cache: 'no-store' });
+    if (!response.ok) throw new Error('PRODUCT_CATALOG_UNAVAILABLE');
+    const data = await response.json() as { products?: Product[]; total?: number };
+    return { products: Array.isArray(data.products) ? data.products : [], total: Number(data.total) || 0 };
+  }, []);
+
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -1658,6 +1678,7 @@ export default function App() {
             onAddToCart={(p) => handleAddToCart(p, 1)}
             onOrderNow={(p) => handleDirectOrder(p, 1)}
             onToggleWishlist={handleToggleWishlist}
+            onFetchProducts={fetchShopProducts}
           />
         )}
 
