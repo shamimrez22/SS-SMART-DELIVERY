@@ -1,4 +1,5 @@
 import type { LandingPageConfig, Product } from '../types';
+import { LIVE_SNAPSHOT } from '../defaults/liveSnapshot';
 import {
   deleteLandingPageFromFirestore,
   saveLandingPageToFirestore,
@@ -10,6 +11,7 @@ import { getDiscountedPrice } from './formatters';
 import {
   attachStoreWakeupSync,
   bumpLocalKnownVersionsNow,
+  checkBootMetaChanged,
   consumeBootLandingPages,
   onStoreVersionWakeChange,
 } from './firestoreBoot';
@@ -120,9 +122,12 @@ export function hydrateLandingPagesFromDB(): void {
 
   if (!hydratedFromBoot && typeof window !== 'undefined') {
     hydratedFromBoot = true;
-    void consumeBootLandingPages().then((bootPages) => {
-      if (bootPages === null || cloudLpAuthoritative) return;
-      persistAndEmit(bootPages);
+    void checkBootMetaChanged().then(({ metaChanged }) => {
+      if (!metaChanged || cloudLpAuthoritative) return;
+      return consumeBootLandingPages().then((bootPages) => {
+        if (bootPages === null || cloudLpAuthoritative) return;
+        persistAndEmit(bootPages);
+      });
     });
   }
 
@@ -170,15 +175,15 @@ export function getLandingPages(): LandingPageConfig[] {
   if (memoryPages) return memoryPages;
   try {
     const raw = localStorage.getItem(LANDING_PAGES_STORAGE_KEY);
-    if (!raw) {
-      memoryPages = [];
+    if (raw === null) {
+      memoryPages = LIVE_SNAPSHOT.landingPages;
       return memoryPages;
     }
     const parsed = JSON.parse(raw);
     memoryPages = Array.isArray(parsed) ? (parsed as LandingPageConfig[]) : [];
     return memoryPages;
   } catch {
-    memoryPages = [];
+    memoryPages = LIVE_SNAPSHOT.landingPages;
     return memoryPages;
   }
 }

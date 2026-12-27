@@ -1,4 +1,5 @@
 import { DEFAULT_SITE_SETTINGS } from '../defaults/mockData';
+import { LIVE_SNAPSHOT } from '../defaults/liveSnapshot';
 import type { SiteSettings } from '../types';
 import {
   saveSiteSettingsToFirestore,
@@ -7,6 +8,7 @@ import {
 import {
   attachStoreWakeupSync,
   bumpLocalKnownVersionsNow,
+  checkBootMetaChanged,
   consumeBootSiteSettings,
   fetchFreshSiteSettingsFromRest,
   onStoreVersionWakeChange,
@@ -114,11 +116,14 @@ export function getSiteSettings(): SiteSettings {
   if (memorySettings) return memorySettings;
   try {
     const raw = localStorage.getItem(SITE_SETTINGS_STORAGE_KEY);
-    if (!raw) return BLANK_INITIAL_SITE_SETTINGS;
+    if (!raw) {
+      memorySettings = normalizeSettings(LIVE_SNAPSHOT.settings || BLANK_INITIAL_SITE_SETTINGS);
+      return memorySettings;
+    }
     memorySettings = normalizeSettings(JSON.parse(raw) as Partial<SiteSettings>);
     return memorySettings;
   } catch {
-    return BLANK_INITIAL_SITE_SETTINGS;
+    return normalizeSettings(LIVE_SNAPSHOT.settings || BLANK_INITIAL_SITE_SETTINGS);
   }
 }
 
@@ -126,9 +131,12 @@ export function hydrateSiteSettingsFromServer(): void {
   if (typeof window === 'undefined') return;
   if (!hydratedFromBoot) {
     hydratedFromBoot = true;
-    void consumeBootSiteSettings().then((bootSettings) => {
-      if (!bootSettings || cloudSettingsAuthoritative) return;
-      applyIncomingSettings(bootSettings);
+    void checkBootMetaChanged().then(({ settingsChanged }) => {
+      if (!settingsChanged || cloudSettingsAuthoritative) return;
+      return consumeBootSiteSettings().then((bootSettings) => {
+        if (!bootSettings || cloudSettingsAuthoritative) return;
+        applyIncomingSettings(bootSettings);
+      });
     });
   }
 

@@ -1,4 +1,5 @@
 import type { Product, ProductReview } from '../types';
+import { LIVE_SNAPSHOT } from '../defaults/liveSnapshot';
 import {
   deleteProductFromFirestore,
   saveProductToFirestore,
@@ -9,6 +10,7 @@ import {
 import {
   attachStoreWakeupSync,
   bumpLocalKnownVersionsNow,
+  checkBootMetaChanged,
   consumeBootProducts,
   onStoreVersionWakeChange,
 } from './firestoreBoot';
@@ -73,7 +75,7 @@ function markProductsResolved(): void {
 }
 
 export function hasLiveProductsResolved(): boolean {
-  return liveProductsResolved || hasPersistedProductCache();
+  return liveProductsResolved || LIVE_SNAPSHOT.products.length > 0 || hasPersistedProductCache();
 }
 
 export function applyAuthoritativeProducts(next: Product[]): void {
@@ -137,7 +139,7 @@ function readInitialSync(): Product[] {
   if (memoryCache) return memoryCache;
   try {
     const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
-    if (raw) {
+    if (raw !== null) {
       const parsed = JSON.parse(raw);
       memoryCache = Array.isArray(parsed) ? (parsed as Product[]) : [];
       return memoryCache;
@@ -148,15 +150,16 @@ function readInitialSync(): Product[] {
       memoryCache = Array.isArray(parsedFast) ? (parsedFast as Product[]) : [];
       return memoryCache;
     }
-    memoryCache = [];
+    memoryCache = LIVE_SNAPSHOT.products;
     return memoryCache;
   } catch {
-    memoryCache = [];
+    memoryCache = LIVE_SNAPSHOT.products;
     return memoryCache;
   }
 }
 
 export function hasPersistedProductCache(): boolean {
+  if (LIVE_SNAPSHOT.products.length > 0) return true;
   if (typeof window === 'undefined') return false;
   try {
     const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
@@ -219,15 +222,17 @@ export function hydrateProductsFromDB(): void {
     });
   }
 
-  // Instant millisecond-0 Firestore REST prefetch (already started in index.html head!)
+  // Only hit REST products query if live storeMeta is newer than our baked 0ms snapshot
   if (!hydratedFromBoot && typeof window !== 'undefined') {
     hydratedFromBoot = true;
-    void consumeBootProducts().then((bootProducts) => {
-      if (bootProducts === null || cloudProductsAuthoritative) return;
-      // Preserve any already-cached gallery/description until full onSnapshot arrives
-      const merged = mergeWithExistingDetails(bootProducts);
-      persistAndEmit(merged);
-      markProductsResolved();
+    void checkBootMetaChanged().then(({ metaChanged }) => {
+      if (!metaChanged || cloudProductsAuthoritative) return;
+      return consumeBootProducts().then((bootProducts) => {
+        if (bootProducts === null || cloudProductsAuthoritative) return;
+        const merged = mergeWithExistingDetails(bootProducts);
+        persistAndEmit(merged);
+        markProductsResolved();
+      });
     });
   }
 

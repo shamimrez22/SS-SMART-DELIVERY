@@ -6,6 +6,7 @@ import type {
   Product,
   SiteSettings,
 } from '../types';
+import { LIVE_SNAPSHOT } from '../defaults/liveSnapshot';
 import { FIREBASE_DATABASE_ID, FIREBASE_PROJECT_ID } from './firebase';
 
 type RestValue = {
@@ -48,8 +49,8 @@ const WAKEUP_THROTTLE_MS = 30_000;
 
 let lastWakeCheckMs = 0;
 let wakeCheckInFlight: Promise<boolean> | null = null;
-let knownStoreMetaVersion = '';
-let knownSiteSettingsVersion = '';
+let knownStoreMetaVersion = LIVE_SNAPSHOT.metaUpdateTime || '';
+let knownSiteSettingsVersion = LIVE_SNAPSHOT.settingsUpdateTime || '';
 const wakeRefreshListeners = new Set<() => void>();
 
 function decodeRestValue(val: RestValue | undefined): unknown {
@@ -89,14 +90,25 @@ function docIdFromRestName(name?: string): string {
 function readStoredVersions(): { meta: string; settings: string } {
   try {
     const raw = localStorage.getItem(META_VERSION_STORAGE_KEY);
-    if (!raw) return { meta: '', settings: '' };
+    if (!raw) {
+      return {
+        meta: LIVE_SNAPSHOT.metaUpdateTime || '',
+        settings: LIVE_SNAPSHOT.settingsUpdateTime || '',
+      };
+    }
     const parsed = JSON.parse(raw) as { meta?: string; settings?: string };
     return {
-      meta: typeof parsed.meta === 'string' ? parsed.meta : '',
-      settings: typeof parsed.settings === 'string' ? parsed.settings : '',
+      meta: typeof parsed.meta === 'string' && parsed.meta ? parsed.meta : LIVE_SNAPSHOT.metaUpdateTime || '',
+      settings:
+        typeof parsed.settings === 'string' && parsed.settings
+          ? parsed.settings
+          : LIVE_SNAPSHOT.settingsUpdateTime || '',
     };
   } catch {
-    return { meta: '', settings: '' };
+    return {
+      meta: LIVE_SNAPSHOT.metaUpdateTime || '',
+      settings: LIVE_SNAPSHOT.settingsUpdateTime || '',
+    };
   }
 }
 
@@ -117,6 +129,29 @@ if (typeof window !== 'undefined') {
   const stored = readStoredVersions();
   knownStoreMetaVersion = stored.meta;
   knownSiteSettingsVersion = stored.settings;
+}
+
+let bootMetaPromise: Promise<{ metaChanged: boolean; settingsChanged: boolean }> | null = null;
+export function checkBootMetaChanged(): Promise<{ metaChanged: boolean; settingsChanged: boolean }> {
+  if (bootMetaPromise) return bootMetaPromise;
+  bootMetaPromise = (async () => {
+    const boot = getBootStore();
+    const metaP = boot?.storeMeta;
+    const setP = boot?.siteSettings;
+    const [metaDoc, settingsDoc] = await Promise.all([
+      metaP ?? fetchRestDoc('storeMeta/global'),
+      setP ?? fetchRestDoc('siteSettings/global'),
+    ]);
+    const nextMeta = metaDoc?.updateTime || '';
+    const nextSettings = settingsDoc?.updateTime || '';
+    const metaChanged = Boolean(nextMeta && nextMeta !== knownStoreMetaVersion);
+    const settingsChanged = Boolean(nextSettings && nextSettings !== knownSiteSettingsVersion);
+    if (nextMeta || nextSettings) {
+      saveStoredVersions(nextMeta, nextSettings);
+    }
+    return { metaChanged, settingsChanged };
+  })();
+  return bootMetaPromise;
 }
 
 function getBootStore() {

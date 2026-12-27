@@ -26,6 +26,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
     <link rel="preconnect" href="https://firebase.googleapis.com" crossorigin />
+    <link
+      rel="preload"
+      as="image"
+      href="./store-assets/slide-slide-1798290771068.webp"
+      fetchpriority="high"
+    />
     <script>
       (function () {
         if (typeof fetch !== 'function') return;
@@ -40,71 +46,10 @@
               return null;
             });
         }
-        function runQ(col, max, fields) {
-          var sq = {
-            from: [{ collectionId: col }],
-            where: {
-              fieldFilter: {
-                field: { fieldPath: 'id' },
-                op: 'NOT_EQUAL',
-                value: { stringValue: '' },
-              },
-            },
-            limit: max,
-          };
-          if (fields && fields.length) {
-            sq.select = {
-              fields: fields.map(function (f) {
-                return { fieldPath: f };
-              }),
-            };
-          }
-          return fetch(base + ':runQuery', {
-            method: 'POST',
-            cache: 'no-store',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ structuredQuery: sq }),
-          })
-            .then(function (r) {
-              return r.ok ? r.json() : null;
-            })
-            .catch(function () {
-              return null;
-            });
-        }
         window.__ssBootStore = {
           startedAt: Date.now(),
           siteSettings: getDoc('siteSettings/global'),
           storeMeta: getDoc('storeMeta/global'),
-          heroSlides: runQ('heroSlides', 20),
-          categories: runQ('categories', 40),
-          products: runQ('products', 60, [
-            'id',
-            'sku',
-            'postId',
-            'name',
-            'nameEn',
-            'category',
-            'subcategory',
-            'price',
-            'discountPercent',
-            'dhakaDeliveryCharge',
-            'outsideDeliveryCharge',
-            'stock',
-            'unit',
-            'material',
-            'origin',
-            'image',
-            'variants',
-            'tags',
-            'featured',
-            'directToLanding',
-            'rating',
-            'vendorId',
-            'createdAt',
-          ]),
-          coupons: runQ('coupons', 40),
-          landingPages: runQ('landingPages', 40),
         };
       })();
     </script>
@@ -187,7 +132,7 @@
         }, 8000);
       })();
     </script>
-    <script type="module" crossorigin src="./assets/index-s3WAU3nM.js"></script>
+    <script type="module" crossorigin src="./assets/index-COfjw0WS.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-Dl_DZoUm.js">
     <link rel="modulepreload" crossorigin href="./assets/vendor-icons-EQQer_aa.js">
     <link rel="modulepreload" crossorigin href="./assets/vendor-react-BQLaRJ1V.js">

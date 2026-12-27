@@ -1,4 +1,5 @@
 import type { HeroSlide, SpecialOfferSettings } from '../types';
+import { LIVE_SNAPSHOT } from '../defaults/liveSnapshot';
 import {
   deleteHeroSlideFromFirestore,
   saveHeroSlideToFirestore,
@@ -9,6 +10,7 @@ import {
 import {
   attachStoreWakeupSync,
   bumpLocalKnownVersionsNow,
+  checkBootMetaChanged,
   consumeBootHeroSlides,
   consumeBootStoreMeta,
   onStoreVersionWakeChange,
@@ -36,20 +38,7 @@ function markOffersResolved(): void {
 }
 
 export function hasLiveOffersResolved(): boolean {
-  if (liveOffersResolved) return true;
-  if (typeof window === 'undefined') return false;
-  try {
-    const raw = localStorage.getItem(OFFERS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SpecialOfferSettings>;
-      if (Array.isArray(parsed.heroSlides) && parsed.heroSlides.length > 0) {
-        return true;
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return false;
+  return true;
 }
 
 const EMPTY_INITIAL_OFFERS: SpecialOfferSettings = {
@@ -105,18 +94,21 @@ function applyOfferMetaFields(meta: Record<string, unknown>): void {
 function hydrateOffers(): void {
   if (typeof window === 'undefined') return;
 
-  // Instant millisecond-0 Firestore REST prefetch (already started in index.html head!)
+  // Only hit REST heroSlides query if live storeMeta is newer than our baked 0ms snapshot
   if (!hydratedFromBoot) {
     hydratedFromBoot = true;
-    void consumeBootStoreMeta().then((meta) => {
-      if (!meta || cloudOffersAuthoritative) return;
-      if (meta.offersSynced === true) cloudOffersSyncedFlag = true;
-      applyOfferMetaFields(meta);
-    });
-    void consumeBootHeroSlides().then((bootSlides) => {
-      if (bootSlides === null || cloudOffersAuthoritative) return;
-      persistAndEmit({ ...getSpecialOffers(), heroSlides: bootSlides });
-      markOffersResolved();
+    void checkBootMetaChanged().then(({ metaChanged }) => {
+      if (!metaChanged || cloudOffersAuthoritative) return;
+      void consumeBootStoreMeta().then((meta) => {
+        if (!meta || cloudOffersAuthoritative) return;
+        if (meta.offersSynced === true) cloudOffersSyncedFlag = true;
+        applyOfferMetaFields(meta);
+      });
+      void consumeBootHeroSlides().then((bootSlides) => {
+        if (bootSlides === null || cloudOffersAuthoritative) return;
+        persistAndEmit({ ...getSpecialOffers(), heroSlides: bootSlides });
+        markOffersResolved();
+      });
     });
   }
 
@@ -164,7 +156,10 @@ export function getSpecialOffers(): SpecialOfferSettings {
   if (memoryOffers) return memoryOffers;
   try {
     const raw = localStorage.getItem(OFFERS_STORAGE_KEY);
-    if (!raw) return EMPTY_INITIAL_OFFERS;
+    if (raw === null) {
+      memoryOffers = LIVE_SNAPSHOT.offers;
+      return memoryOffers;
+    }
     const parsed = JSON.parse(raw) as Partial<SpecialOfferSettings>;
     memoryOffers = {
       ...EMPTY_INITIAL_OFFERS,
@@ -173,7 +168,7 @@ export function getSpecialOffers(): SpecialOfferSettings {
     };
     return memoryOffers;
   } catch {
-    return EMPTY_INITIAL_OFFERS;
+    return LIVE_SNAPSHOT.offers;
   }
 }
 

@@ -1,4 +1,5 @@
 import { DEFAULT_CATEGORIES } from '../defaults/mockData';
+import { LIVE_SNAPSHOT } from '../defaults/liveSnapshot';
 import type { Category } from '../types';
 import {
   deleteCategoryFromFirestore,
@@ -10,6 +11,7 @@ import {
 import {
   attachStoreWakeupSync,
   bumpLocalKnownVersionsNow,
+  checkBootMetaChanged,
   consumeBootCategories,
   onStoreVersionWakeChange,
 } from './firestoreBoot';
@@ -35,16 +37,7 @@ function markCategoriesResolved(): void {
 }
 
 export function hasLiveCategoriesResolved(): boolean {
-  if (liveCategoriesResolved) return true;
-  if (typeof window === 'undefined') return false;
-  try {
-    const raw = localStorage.getItem(CATEGORIES_STORAGE_KEY);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0;
-  } catch {
-    return false;
-  }
+  return true;
 }
 
 function persistAndEmit(next: Category[]): void {
@@ -61,10 +54,13 @@ function hydrateCategories(): void {
   if (typeof window === 'undefined') return;
   if (!hydratedFromBoot) {
     hydratedFromBoot = true;
-    void consumeBootCategories().then((bootCategories) => {
-      if (bootCategories === null || cloudCategoriesAuthoritative) return;
-      persistAndEmit(bootCategories);
-      markCategoriesResolved();
+    void checkBootMetaChanged().then(({ metaChanged }) => {
+      if (!metaChanged || cloudCategoriesAuthoritative) return;
+      return consumeBootCategories().then((bootCategories) => {
+        if (bootCategories === null || cloudCategoriesAuthoritative) return;
+        persistAndEmit(bootCategories);
+        markCategoriesResolved();
+      });
     });
   }
 
@@ -106,7 +102,10 @@ export function getCategories(): Category[] {
   if (memoryCategories) return memoryCategories;
   try {
     const raw = localStorage.getItem(CATEGORIES_STORAGE_KEY);
-    if (!raw) return [];
+    if (raw === null) {
+      memoryCategories = LIVE_SNAPSHOT.categories;
+      return memoryCategories;
+    }
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     if (parsed.length === 0) {
@@ -116,7 +115,7 @@ export function getCategories(): Category[] {
     memoryCategories = parsed as Category[];
     return memoryCategories;
   } catch {
-    return [];
+    return LIVE_SNAPSHOT.categories;
   }
 }
 

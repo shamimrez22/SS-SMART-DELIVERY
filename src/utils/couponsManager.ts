@@ -1,4 +1,5 @@
 import type { CouponDefinition } from '../types';
+import { LIVE_SNAPSHOT } from '../defaults/liveSnapshot';
 import {
   deleteCouponFromFirestore,
   saveCouponToFirestore,
@@ -9,6 +10,7 @@ import {
 import {
   attachStoreWakeupSync,
   bumpLocalKnownVersionsNow,
+  checkBootMetaChanged,
   consumeBootCoupons,
   onStoreVersionWakeChange,
 } from './firestoreBoot';
@@ -37,9 +39,12 @@ function hydrateCoupons(): void {
   if (typeof window === 'undefined') return;
   if (!hydratedFromBoot) {
     hydratedFromBoot = true;
-    void consumeBootCoupons().then((bootCoupons) => {
-      if (bootCoupons === null || cloudCouponsAuthoritative) return;
-      persistAndEmit(bootCoupons);
+    void checkBootMetaChanged().then(({ metaChanged }) => {
+      if (!metaChanged || cloudCouponsAuthoritative) return;
+      return consumeBootCoupons().then((bootCoupons) => {
+        if (bootCoupons === null || cloudCouponsAuthoritative) return;
+        persistAndEmit(bootCoupons);
+      });
     });
   }
 
@@ -76,13 +81,16 @@ export function getCoupons(): CouponDefinition[] {
   if (memoryCoupons) return memoryCoupons;
   try {
     const raw = localStorage.getItem(COUPONS_STORAGE_KEY);
-    if (!raw) return [];
+    if (raw === null) {
+      memoryCoupons = LIVE_SNAPSHOT.coupons;
+      return memoryCoupons;
+    }
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     memoryCoupons = parsed as CouponDefinition[];
     return memoryCoupons;
   } catch {
-    return [];
+    return LIVE_SNAPSHOT.coupons;
   }
 }
 

@@ -1,0 +1,277 @@
+{
+  "metaUpdateTime": "2026-12-26T18:01:48.365662Z",
+  "settingsUpdateTime": "2026-12-26T19:27:18.860492Z",
+  "settings": {
+    "nagadNumber": "",
+    "termsUrl": "",
+    "announcementBottomEnabled": false,
+    "showCategoryStrip": true,
+    "seoTitle": "SS SMART DELIVERY — Best Online Shopping Store in Bangladesh",
+    "seoDescription": "Shop premium fashion for all ages, smart gadgets, electronics & home decor at SS SMART DELIVERY. Enjoy export quality, 100% cotton fabrics, color guarantee & Cash on Delivery across Bangladesh!",
+    "phone": "01639378646",
+    "email": "hello@sssmartdelivery.com",
+    "siteNameEn": "SS SMART DELIVERY",
+    "dhakaDeliveryCharge": 80,
+    "refundPolicyUrl": "",
+    "announcementMiddleEnabled": false,
+    "shippingPolicyUrl": "",
+    "tagline": "FAST & TRUSTED NATIONWIDE CASH ON DELIVERY",
+    "metaPixelEnabled": false,
+    "announcementTopText": "ঢাকা সিটির ভিতরে ডেলিভারি চার্জ মাত্র ৫০ টাকা! ৮০০ টাকার উপরে অর্ডারে পাচ্ছেন সম্পূর্ণ ফ্রি",
+    "primaryColor": "",
+    "announcementTopEnabled": false,
+    "youtubeUrl": "",
+    "showLiveSupport": false,
+    "faviconUrl": "",
+    "courierName": "",
+    "websiteUrl": "",
+    "address": "HOUSE 14, ROAD 7, DHANMONDI, DHAKA-1205, BANGLADESH",
+    "showNoticeBar": false,
+    "bkashNumber": "01750305812",
+    "noticeBarText": "SS SMART DELIVERY · NATIONWIDE CASH ON DELIVERY · FREE DELIVERY ON ORDERS OVER ৳4,000 · FIRST ORDER COUPON: TAAT10 (10% OFF)",
+    "facebookUrl": "https://facebook.com",
+    "siteName": "SS SMART DELIVERY",
+    "logoUrl": "",
+    "announcementBadge": "ANNOUNCEMENT",
+    "description": "SS SMART DELIVERY OFFERS QUALITY PRODUCTS WITH VERIFIED INSPECTION, FAST NATIONWIDE SHIPPING, AND 100% CASH ON DELIVERY ACROSS ALL 64 DISTRICTS OF BANGLADESH.",
+    "ownerName": "SHAMIM REZA",
+    "announcementBottomText": "যে কোনো প্রয়োজনে আমাদের হেল্পলাইন বা হোয়াটসঅ্যাপে যোগাযোগ করুন — ২৪/৭ সাপোর্ট!",
+    "instagramUrl": "https://instagram.com",
+    "gridCols": 6,
+    "freeDeliveryThreshold": 4000,
+    "tiktokUrl": "",
+    "messengerUrl": "",
+    "privacyUrl": "",
+    "outsideDeliveryCharge": 120,
+    "announcementMiddleText": "১০০% অরিজিনাল পণ্য — সারা বাংলাদেশে ক্যাশ অন ডেলিভারিতে নিশ্চিন্তে অর্ডার করুন!",
+    "metaPixelId": "",
+    "whatsapp": "01639378646",
+    "seoKeywords": "online shopping bd, ss smart delivery, ss smart delivery bangladesh, buy clothes online bd, export quality fashion bd, kids and adult fashion, smart gadgets bd, electronics bangladesh, home decor bd, cash on delivery bangladesh"
+  },
+  "offers": {
+    "popupEnabled": false,
+    "popupTitle": "SPECIAL 10% OFF YOUR FIRST ORDER",
+    "popupSubtitle": "WELCOME TO BANGLAR TAAT. USE THE COUPON CODE BELOW AT CHECKOUT ON ANY ORDER OVER ৳500 TO SAVE 10% INSTANTLY.",
+    "popupCouponCode": "TAAT10",
+    "popupDiscountText": "VALID SITEWIDE · LIMITED TIME OFFER",
+    "promoBannerTitle": "DIRECT FROM ARTISANS TO YOUR HOME",
+    "promoBannerText": "AUTHENTIC HERITAGE CRAFTS WITH ZERO MIDDLEMEN. EVERY ORDER SHIPS WITH SAFE PACKAGING AND NATIONWIDE CASH ON DELIVERY.",
+    "heroSlides": [
+      {
+        "id": "slide-1798290771068",
+        "kicker": "",
+        "title": "SPECIAL OFFER BANNER",
+        "subtitle": "",
+        "ctaLabel": "ORDER NOW",
+        "image": "/store-assets/slide-slide-1798290771068.webp",
+        "fullBanner": true,
+        "gradient": "from-emerald-700 via-green-800 to-teal-900"
+      },
+      {
+        "id": "slide-1798290765620",
+        "kicker": "",
+        "title": "SPECIAL OFFER BANNER",
+        "subtitle": "",
+        "ctaLabel": "ORDER NOW",
+        "image": "/store-assets/slide-slide-1798290765620.webp",
+        "fullBanner": true,
+        "gradient": "from-emerald-700 via-green-800 to-teal-900"
+      },
+      {
+        "id": "slide-1798290758244",
+        "kicker": "",
+        "title": "SPECIAL OFFER BANNER",
+        "subtitle": "",
+        "ctaLabel": "ORDER NOW",
+        "image": "/store-assets/slide-slide-1798290758244.webp",
+        "fullBanner": true,
+        "gradient": "from-emerald-700 via-green-800 to-teal-900"
+      },
+      {
+        "id": "slide-1798290751156",
+        "kicker": "",
+        "title": "SPECIAL OFFER BANNER",
+        "subtitle": "",
+        "ctaLabel": "ORDER NOW",
+        "image": "/store-assets/slide-slide-1798290751156.webp",
+        "fullBanner": true,
+        "gradient": "from-emerald-700 via-green-800 to-teal-900"
+      },
+      {
+        "id": "slide-1798290743604",
+        "kicker": "",
+        "title": "SPECIAL OFFER BANNER",
+        "subtitle": "",
+        "ctaLabel": "ORDER NOW",
+        "image": "/store-assets/slide-slide-1798290743604.webp",
+        "fullBanner": true,
+        "gradient": "from-emerald-700 via-green-800 to-teal-900"
+      },
+      {
+        "id": "slide-1798290730845",
+        "kicker": "",
+        "title": "SPECIAL OFFER BANNER",
+        "subtitle": "",
+        "ctaLabel": "ORDER NOW",
+        "image": "/store-assets/slide-slide-1798290730845.webp",
+        "fullBanner": true,
+        "gradient": "from-emerald-700 via-green-800 to-teal-900"
+      }
+    ]
+  },
+  "categories": [
+    {
+      "id": "cat-1798290866550",
+      "slug": "MEN'S WINTER",
+      "name": "MEN'S WINTER",
+      "nameEn": "MEN'S WINTER",
+      "subtitle": "",
+      "image": "/store-assets/cat-cat-1798290866550.webp",
+      "subcategories": [
+        "SOLID HOODIE",
+        "CONTRAST HOODIE",
+        "DENIM SHIRT"
+      ]
+    },
+    {
+      "id": "cat-1798292442807",
+      "slug": "LADIES WINTER",
+      "name": "LADIES WINTER",
+      "nameEn": "LADIES WINTER",
+      "subtitle": "",
+      "image": "/store-assets/cat-cat-1798292442807.webp",
+      "subcategories": [
+        "LADIES HOODIE",
+        "VARSITY JACKET"
+      ]
+    },
+    {
+      "id": "cat-1798292588913",
+      "slug": "KIDS WINTER",
+      "name": "KIDS WINTER",
+      "nameEn": "KIDS WINTER",
+      "subtitle": "",
+      "image": "/store-assets/cat-cat-1798292588913.webp",
+      "subcategories": [
+        "KIDS SET-2",
+        "PADDING JACKET"
+      ]
+    },
+    {
+      "id": "cat-1798292789811",
+      "slug": "MEN'S COLLECTION",
+      "name": "MEN'S COLLECTION",
+      "nameEn": "MEN'S COLLECTION",
+      "subtitle": "",
+      "image": "/store-assets/cat-cat-1798292789811.webp",
+      "subcategories": [
+        "POLO SHIRT",
+        "BASIC T-SHIRT"
+      ]
+    },
+    {
+      "id": "cat-1798292849076",
+      "slug": "WOMEN'S COLLECTION",
+      "name": "WOMEN'S COLLECTION",
+      "nameEn": "WOMEN'S COLLECTION",
+      "subtitle": "",
+      "image": "/store-assets/cat-cat-1798292849076.webp",
+      "subcategories": [
+        "BRIDAL THREE-PIECE",
+        "LEHENGA & PARTY WEAR",
+        "T-SHIRT & SKIRT"
+      ]
+    },
+    {
+      "id": "cat-1798293341760",
+      "slug": "HOME & DECOR",
+      "name": "HOME & DECOR",
+      "nameEn": "HOME & DECOR",
+      "subtitle": "",
+      "image": "/store-assets/cat-cat-1798293341760.webp",
+      "subcategories": [
+        "REGULAR BED SHEET",
+        "WATERPROOF BED SHEET",
+        "SAREE FABRIC"
+      ]
+    },
+    {
+      "id": "cat-1798293418921",
+      "slug": "CARPET & QUILT",
+      "name": "CARPET & QUILT",
+      "nameEn": "CARPET & QUILT",
+      "subtitle": "",
+      "image": "/store-assets/cat-cat-1798293418921.webp",
+      "subcategories": []
+    },
+    {
+      "id": "cat-1798293515978",
+      "slug": "BAG COLLECTION",
+      "name": "BAG COLLECTION",
+      "nameEn": "BAG COLLECTION",
+      "subtitle": "",
+      "image": "/store-assets/cat-cat-1798293515978.webp",
+      "subcategories": [
+        "PURSE BAG",
+        "LADIES BAG"
+      ]
+    }
+  ],
+  "products": [
+    {
+      "id": "ss-1798308103147-971",
+      "sku": "35160",
+      "name": "Stylish Design Winter Hoodie",
+      "nameEn": "Stylish Design Winter Hoodie",
+      "category": "MEN'S WINTER",
+      "price": 1080,
+      "discountPercent": 26,
+      "stock": 5,
+      "unit": "1 PCS",
+      "description": "Stylish Design Winter Hoodie",
+      "image": "/store-assets/prod-ss-1798308103147-971.webp",
+      "gallery": [
+        "/store-assets/prod-ss-1798308103147-971-g0.webp"
+      ],
+      "variants": [
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ],
+      "featured": true,
+      "directToLanding": false,
+      "rating": 5,
+      "reviews": [],
+      "vendorId": "v-rupgonj",
+      "createdAt": "2026-12-26T18:01:43.147Z"
+    }
+  ],
+  "coupons": [],
+  "landingPages": [
+    {
+      "id": "lp-1798048813698-402",
+      "slug": "xxxxxxxxxxxxxxxxxxxxxx",
+      "headline": "xxxxxxxxxxxxxxxxxxxxxx",
+      "subheadline": "xxxxxxxxxxxxxxxxxxxxxx",
+      "productId": "ss-1798048729676-903",
+      "mainImage": "/store-assets/lp-lp-1798048813698-402.webp",
+      "relatedCategory": "JAMDANI & SAREES",
+      "offerPrice": 200,
+      "regularPrice": 500,
+      "badgeText": "60% SPECIAL DISCOUNT",
+      "highlights": [
+        "100% PREMIUM QUALITY GUARANTEED",
+        "FAST NATIONWIDE HOME DELIVERY",
+        "UNIT / SIZE: 1 PCS",
+        "SKU: SS-9288",
+        "DELIVERY: DHAKA ৳80 · OUTSIDE ৳120",
+        "CASH ON DELIVERY — INSPECT BEFORE PAYING",
+        "7-DAY EASY RETURN & EXCHANGE POLICY"
+      ],
+      "ctaText": "অর্ডার করুন — CASH ON DELIVERY",
+      "active": true,
+      "createdAt": "2026-12-23T18:00:13.698Z"
+    }
+  ]
+}
