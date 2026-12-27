@@ -6,14 +6,19 @@ import {
   subscribeLiveHeroSlidesFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import { getAdminAuthBearerToken } from './adminAuthToken';
-import { subscribeRealtimeEvent } from './realtimeSync';
+import {
+  attachStoreWakeupSync,
+  bumpLocalKnownVersionsNow,
+  consumeBootHeroSlides,
+  consumeBootStoreMeta,
+  onStoreVersionWakeChange,
+} from './firestoreBoot';
 
 export const OFFERS_STORAGE_KEY = 'bt-special-offers-v2';
 export const OFFERS_UPDATED_EVENT = 'bt-offers-updated';
 
 let realtimeAttached = false;
-let hydratedFromServer = false;
+let hydratedFromBoot = false;
 let cloudOffersAuthoritative = false;
 let cloudOffersSyncedFlag = false;
 let liveOffersResolved = false;
@@ -58,16 +63,6 @@ const EMPTY_INITIAL_OFFERS: SpecialOfferSettings = {
   heroSlides: [],
 };
 
-function normalizeOffers(incoming: Partial<SpecialOfferSettings>): SpecialOfferSettings {
-  return {
-    ...EMPTY_INITIAL_OFFERS,
-    ...incoming,
-    heroSlides: Array.isArray(incoming.heroSlides)
-      ? incoming.heroSlides
-      : getSpecialOffers().heroSlides,
-  };
-}
-
 function persistAndEmit(next: SpecialOfferSettings): void {
   memoryOffers = next;
   try {
@@ -78,70 +73,67 @@ function persistAndEmit(next: SpecialOfferSettings): void {
   window.dispatchEvent(new CustomEvent(OFFERS_UPDATED_EVENT, { detail: next }));
 }
 
+function applyOfferMetaFields(meta: Record<string, unknown>): void {
+  const current = getSpecialOffers();
+  const hasOfferFields =
+    typeof meta.popupEnabled === 'boolean' ||
+    typeof meta.popupTitle === 'string' ||
+    typeof meta.popupSubtitle === 'string' ||
+    typeof meta.popupCouponCode === 'string' ||
+    typeof meta.popupDiscountText === 'string' ||
+    typeof meta.promoBannerTitle === 'string' ||
+    typeof meta.promoBannerText === 'string';
+  if (!hasOfferFields) return;
+  persistAndEmit({
+    ...current,
+    popupEnabled: typeof meta.popupEnabled === 'boolean' ? meta.popupEnabled : current.popupEnabled,
+    popupTitle: typeof meta.popupTitle === 'string' ? meta.popupTitle : current.popupTitle,
+    popupSubtitle: typeof meta.popupSubtitle === 'string' ? meta.popupSubtitle : current.popupSubtitle,
+    popupCouponCode:
+      typeof meta.popupCouponCode === 'string' ? meta.popupCouponCode : current.popupCouponCode,
+    popupDiscountText:
+      typeof meta.popupDiscountText === 'string'
+        ? meta.popupDiscountText
+        : current.popupDiscountText,
+    promoBannerTitle:
+      typeof meta.promoBannerTitle === 'string' ? meta.promoBannerTitle : current.promoBannerTitle,
+    promoBannerText:
+      typeof meta.promoBannerText === 'string' ? meta.promoBannerText : current.promoBannerText,
+  });
+}
+
 function hydrateOffers(): void {
   if (typeof window === 'undefined') return;
-  if (!hydratedFromServer) {
-    hydratedFromServer = true;
-    void fetch('/api/store/offers', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { offers?: Partial<SpecialOfferSettings> | null } | null) => {
-        if (cloudOffersAuthoritative) return;
-        if (data?.offers && typeof data.offers === 'object') {
-          persistAndEmit(normalizeOffers(data.offers));
-        }
-      })
-      .catch(() => {});
+
+  // Instant millisecond-0 Firestore REST prefetch (already started in index.html head!)
+  if (!hydratedFromBoot) {
+    hydratedFromBoot = true;
+    void consumeBootStoreMeta().then((meta) => {
+      if (!meta || cloudOffersAuthoritative) return;
+      if (meta.offersSynced === true) cloudOffersSyncedFlag = true;
+      applyOfferMetaFields(meta);
+    });
+    void consumeBootHeroSlides().then((bootSlides) => {
+      if (bootSlides === null || cloudOffersAuthoritative) return;
+      persistAndEmit({ ...getSpecialOffers(), heroSlides: bootSlides });
+      markOffersResolved();
+    });
   }
 
   if (realtimeAttached) return;
   realtimeAttached = true;
-
-  subscribeRealtimeEvent('offers', (payload) => {
-    const data = payload as { offers?: Partial<SpecialOfferSettings> } | null;
-    if (data?.offers && typeof data.offers === 'object') {
-      persistAndEmit(normalizeOffers(data.offers));
-    }
-  });
+  attachStoreWakeupSync();
 
   subscribeLiveStoreMetaFromFirestore((meta) => {
     if (meta.offersSynced === true) {
       cloudOffersSyncedFlag = true;
       cloudOffersAuthoritative = true;
     }
-    const hasOfferFields =
-      typeof meta.popupEnabled === 'boolean' ||
-      typeof meta.popupTitle === 'string' ||
-      typeof meta.popupSubtitle === 'string' ||
-      typeof meta.popupCouponCode === 'string' ||
-      typeof meta.popupDiscountText === 'string' ||
-      typeof meta.promoBannerTitle === 'string' ||
-      typeof meta.promoBannerText === 'string';
-    if (hasOfferFields) {
-      cloudOffersAuthoritative = true;
-      const current = getSpecialOffers();
-      persistAndEmit({
-        ...current,
-        popupEnabled:
-          typeof meta.popupEnabled === 'boolean' ? meta.popupEnabled : current.popupEnabled,
-        popupTitle: typeof meta.popupTitle === 'string' ? meta.popupTitle : current.popupTitle,
-        popupSubtitle:
-          typeof meta.popupSubtitle === 'string' ? meta.popupSubtitle : current.popupSubtitle,
-        popupCouponCode:
-          typeof meta.popupCouponCode === 'string' ? meta.popupCouponCode : current.popupCouponCode,
-        popupDiscountText:
-          typeof meta.popupDiscountText === 'string'
-            ? meta.popupDiscountText
-            : current.popupDiscountText,
-        promoBannerTitle:
-          typeof meta.promoBannerTitle === 'string'
-            ? meta.promoBannerTitle
-            : current.promoBannerTitle,
-        promoBannerText:
-          typeof meta.promoBannerText === 'string' ? meta.promoBannerText : current.promoBannerText,
-      });
-    }
-    if (cloudOffersSyncedFlag && lastCloudSlides && lastCloudSlides.length > 0) {
+    const metaRecord = meta as Record<string, unknown>;
+    applyOfferMetaFields(metaRecord);
+    if (cloudOffersSyncedFlag && lastCloudSlides !== null) {
       persistAndEmit({ ...getSpecialOffers(), heroSlides: lastCloudSlides });
+      markOffersResolved();
     }
   });
 
@@ -154,43 +146,18 @@ function hydrateOffers(): void {
     }
   });
 
-  const syncLatest = () => {
-    if (cloudOffersAuthoritative) return;
-    void fetch('/api/store/offers', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { offers?: Partial<SpecialOfferSettings> | null } | null) => {
-        if (cloudOffersAuthoritative) return;
-        if (data?.offers && typeof data.offers === 'object') {
-          persistAndEmit(normalizeOffers(data.offers));
-        }
-      })
-      .catch(() => {});
-  };
-  window.addEventListener('focus', syncLatest);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') syncLatest();
-  });
-}
-
-async function pushOffersToServer(
-  next: SpecialOfferSettings,
-  authToken?: string | null
-): Promise<boolean> {
-  const token = await getAdminAuthBearerToken(authToken);
-  if (!token) return false;
-  try {
-    const res = await fetch('/api/admin/offers', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ offers: next }),
+  // Wake-up safety net: refresh straight from Firestore REST only when storeMeta updateTime changed
+  onStoreVersionWakeChange(() => {
+    void consumeBootHeroSlides().then((freshSlides) => {
+      if (freshSlides !== null) {
+        persistAndEmit({ ...getSpecialOffers(), heroSlides: freshSlides });
+        markOffersResolved();
+      }
     });
-    return res.ok;
-  } catch {
-    return false;
-  }
+    void consumeBootStoreMeta().then((meta) => {
+      if (meta) applyOfferMetaFields(meta);
+    });
+  });
 }
 
 export function getSpecialOffers(): SpecialOfferSettings {
@@ -227,14 +194,12 @@ function sameSlide(a: HeroSlide | undefined, b: HeroSlide): boolean {
 
 export async function saveSpecialOffersAsync(
   next: SpecialOfferSettings,
-  authToken?: string | null
+  _authToken?: string | null
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean; error?: string }> {
   const prev = getSpecialOffers();
   const prevById = new Map(prev.heroSlides.map((s, idx) => [s.id, { slide: s, idx }]));
   const nextIds = new Set(next.heroSlides.map((s) => s.id));
   persistAndEmit(next);
-
-  const serverPromise = pushOffersToServer(next, authToken);
 
   let cloudError: string | undefined;
   const slidesToWrite = next.heroSlides
@@ -244,54 +209,50 @@ export async function saveSpecialOffersAsync(
       return !prior || prior.idx !== idx || !sameSlide(prior.slide, slide);
     });
 
-  const slideSaveResults = Promise.all(
-    slidesToWrite.map(({ slide, idx }) =>
-      saveHeroSlideToFirestore(slide, idx).catch((err) => {
-        if (!cloudError) cloudError = err instanceof Error ? err.message : String(err);
-        return false;
-      })
-    )
-  );
-  const slideDeleteResults = Promise.all(
-    prev.heroSlides
-      .filter((old) => !nextIds.has(old.id))
-      .map((old) =>
-        deleteHeroSlideFromFirestore(old.id).catch((err) => {
+  const [savedSlides, deletedSlides, metaSynced] = await Promise.all([
+    Promise.all(
+      slidesToWrite.map(({ slide, idx }) =>
+        saveHeroSlideToFirestore(slide, idx).catch((err) => {
           if (!cloudError) cloudError = err instanceof Error ? err.message : String(err);
           return false;
         })
       )
-  );
-  const metaPromise = saveStoreMetaToFirestore({
-    offersSynced: true,
-    popupEnabled: Boolean(next.popupEnabled),
-    popupTitle: next.popupTitle,
-    popupSubtitle: next.popupSubtitle,
-    popupCouponCode: next.popupCouponCode,
-    popupDiscountText: next.popupDiscountText,
-    promoBannerTitle: next.promoBannerTitle,
-    promoBannerText: next.promoBannerText,
-  }).catch((err) => {
-    if (!cloudError) cloudError = err instanceof Error ? err.message : String(err);
-    return false;
-  });
-
-  const [serverSynced, savedSlides, deletedSlides, metaSynced] = await Promise.all([
-    serverPromise,
-    slideSaveResults,
-    slideDeleteResults,
-    metaPromise,
+    ),
+    Promise.all(
+      prev.heroSlides
+        .filter((old) => !nextIds.has(old.id))
+        .map((old) =>
+          deleteHeroSlideFromFirestore(old.id).catch((err) => {
+            if (!cloudError) cloudError = err instanceof Error ? err.message : String(err);
+            return false;
+          })
+        )
+    ),
+    saveStoreMetaToFirestore({
+      offersSynced: true,
+      popupEnabled: Boolean(next.popupEnabled),
+      popupTitle: next.popupTitle,
+      popupSubtitle: next.popupSubtitle,
+      popupCouponCode: next.popupCouponCode,
+      popupDiscountText: next.popupDiscountText,
+      promoBannerTitle: next.promoBannerTitle,
+      promoBannerText: next.promoBannerText,
+    }).catch((err) => {
+      if (!cloudError) cloudError = err instanceof Error ? err.message : String(err);
+      return false;
+    }),
   ]);
 
   const allSlidesSaved = savedSlides.length === 0 || savedSlides.every(Boolean);
   const allSlidesDeleted = deletedSlides.length === 0 || deletedSlides.every(Boolean);
-  const cloudSynced = Boolean((metaSynced && allSlidesSaved && allSlidesDeleted) || serverSynced);
+  const cloudSynced = Boolean(metaSynced && allSlidesSaved && allSlidesDeleted);
   if (cloudSynced) {
     cloudOffersAuthoritative = true;
     cloudOffersSyncedFlag = true;
+    bumpLocalKnownVersionsNow();
   }
 
-  return { cloudSynced, serverSynced, error: cloudSynced ? undefined : cloudError };
+  return { cloudSynced, serverSynced: cloudSynced, error: cloudSynced ? undefined : cloudError };
 }
 
 export function saveSpecialOffers(

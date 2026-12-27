@@ -4,13 +4,18 @@ import {
   saveSiteSettingsToFirestore,
   subscribeLiveSiteSettingsFromFirestore,
 } from './firebase';
-import { getAdminAuthBearerToken } from './adminAuthToken';
-import { subscribeRealtimeEvent } from './realtimeSync';
+import {
+  attachStoreWakeupSync,
+  bumpLocalKnownVersionsNow,
+  consumeBootSiteSettings,
+  fetchFreshSiteSettingsFromRest,
+  onStoreVersionWakeChange,
+} from './firestoreBoot';
 
 export const SITE_SETTINGS_STORAGE_KEY = 'ss-site-settings-v3';
 export const SITE_SETTINGS_EVENT = 'site-settings-changed';
 
-let hydratedFromServer = false;
+let hydratedFromBoot = false;
 let realtimeAttached = false;
 let cloudSettingsAuthoritative = false;
 let memorySettings: SiteSettings | null = null;
@@ -119,77 +124,42 @@ export function getSiteSettings(): SiteSettings {
 
 export function hydrateSiteSettingsFromServer(): void {
   if (typeof window === 'undefined') return;
-  if (!hydratedFromServer) {
-    hydratedFromServer = true;
-    void fetch('/api/store/settings', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { settings?: Partial<SiteSettings> | null } | null) => {
-        if (cloudSettingsAuthoritative) return;
-        if (data?.settings && typeof data.settings === 'object') {
-          applyIncomingSettings(data.settings);
-        }
-      })
-      .catch(() => {
-        // Offline fallback
-      });
+  if (!hydratedFromBoot) {
+    hydratedFromBoot = true;
+    void consumeBootSiteSettings().then((bootSettings) => {
+      if (!bootSettings || cloudSettingsAuthoritative) return;
+      applyIncomingSettings(bootSettings);
+    });
   }
 
   if (!realtimeAttached) {
     realtimeAttached = true;
-    subscribeRealtimeEvent('settings', (payload) => {
-      const data = payload as { settings?: Partial<SiteSettings> } | null;
-      if (data?.settings && typeof data.settings === 'object') {
-        applyIncomingSettings(data.settings);
-      }
-    });
-    // Real-time push from Firestore cloud
+    attachStoreWakeupSync();
+
+    // Real-time push from Firestore cloud across ALL browsers
     subscribeLiveSiteSettingsFromFirestore((remoteSettings) => {
       cloudSettingsAuthoritative = true;
       applyIncomingSettings(remoteSettings);
     });
-    const syncLatestSettings = () => {
-      if (cloudSettingsAuthoritative) return;
-      void fetch('/api/store/settings', { cache: 'no-store' })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { settings?: Partial<SiteSettings> | null } | null) => {
-          if (cloudSettingsAuthoritative) return;
-          if (data?.settings && typeof data.settings === 'object') {
-            applyIncomingSettings(data.settings);
-          }
-        })
-        .catch(() => {});
-    };
-    window.addEventListener('focus', syncLatestSettings);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') syncLatestSettings();
+
+    onStoreVersionWakeChange(() => {
+      void fetchFreshSiteSettingsFromRest().then((fresh) => {
+        if (fresh) applyIncomingSettings(fresh);
+      });
     });
   }
 }
 
 export async function pushSiteSettingsToServer(
-  next: SiteSettings,
-  authToken?: string | null
+  _next: SiteSettings,
+  _authToken?: string | null
 ): Promise<boolean> {
-  const token = await getAdminAuthBearerToken(authToken);
-  if (!token) return false;
-  try {
-    const res = await fetch('/api/admin/settings', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ settings: next }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
+  return true;
 }
 
 export async function saveSiteSettingsAsync(
   next: SiteSettings,
-  authToken?: string | null
+  _authToken?: string | null
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean; error?: string }> {
   const normalized = normalizeSettings(next);
   memorySettings = normalized;
@@ -201,20 +171,18 @@ export async function saveSiteSettingsAsync(
   window.dispatchEvent(new CustomEvent(SITE_SETTINGS_EVENT, { detail: normalized }));
 
   let cloudError: string | undefined;
-  const [serverSynced, cloudSynced] = await Promise.all([
-    pushSiteSettingsToServer(normalized, authToken),
-    saveSiteSettingsToFirestore(normalized).catch((err) => {
-      cloudError = err instanceof Error ? err.message : String(err);
-      console.error('saveSiteSettingsToFirestore failed:', cloudError);
-      return false;
-    }),
-  ]);
+  const cloudSynced = await saveSiteSettingsToFirestore(normalized).catch((err) => {
+    cloudError = err instanceof Error ? err.message : String(err);
+    console.error('saveSiteSettingsToFirestore failed:', cloudError);
+    return false;
+  });
 
-  if (cloudSynced || serverSynced) {
+  if (cloudSynced) {
     cloudSettingsAuthoritative = true;
+    bumpLocalKnownVersionsNow();
   }
 
-  return { cloudSynced: Boolean(cloudSynced || serverSynced), serverSynced, error: serverSynced ? undefined : cloudError };
+  return { cloudSynced: Boolean(cloudSynced), serverSynced: Boolean(cloudSynced), error: cloudSynced ? undefined : cloudError };
 }
 
 export function saveSiteSettings(next: SiteSettings, authToken?: string | null): SiteSettings {

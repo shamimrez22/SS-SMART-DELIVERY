@@ -152,17 +152,12 @@ export async function testFirestoreConnection(): Promise<void> {
   if (connectionTested) return;
   connectionTested = true;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await getDocFromServer(doc(db, 'siteSettings', 'global'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
     }
   }
-}
-
-// Kick off connectivity check once at boot
-if (typeof window !== 'undefined') {
-  void testFirestoreConnection();
 }
 
 export function sanitizeFirestoreId(raw: string): string {
@@ -768,36 +763,54 @@ export async function saveStoreMetaToFirestore(patch: StoreMetaData): Promise<bo
   }
 }
 
+const storeMetaSubscribers = new Set<(meta: StoreMetaData) => void>();
+let sharedStoreMetaUnsub: Unsubscribe | null = null;
+let cachedStoreMeta: StoreMetaData | null = null;
+
 export function subscribeLiveStoreMetaFromFirestore(
   onUpdate: (meta: StoreMetaData) => void
 ): Unsubscribe {
-  return onSnapshot(
-    doc(db, 'storeMeta', 'global'),
-    (snap) => {
-      if (!snap.exists()) return;
-      const raw = snap.data() as Record<string, unknown>;
-      onUpdate({
-        productsSynced: typeof raw.productsSynced === 'boolean' ? raw.productsSynced : undefined,
-        landingPagesSynced:
-          typeof raw.landingPagesSynced === 'boolean' ? raw.landingPagesSynced : undefined,
-        categoriesSynced:
-          typeof raw.categoriesSynced === 'boolean' ? raw.categoriesSynced : undefined,
-        couponsSynced: typeof raw.couponsSynced === 'boolean' ? raw.couponsSynced : undefined,
-        offersSynced: typeof raw.offersSynced === 'boolean' ? raw.offersSynced : undefined,
-        popupEnabled: typeof raw.popupEnabled === 'boolean' ? raw.popupEnabled : undefined,
-        popupTitle: typeof raw.popupTitle === 'string' ? raw.popupTitle : undefined,
-        popupSubtitle: typeof raw.popupSubtitle === 'string' ? raw.popupSubtitle : undefined,
-        popupCouponCode: typeof raw.popupCouponCode === 'string' ? raw.popupCouponCode : undefined,
-        popupDiscountText:
-          typeof raw.popupDiscountText === 'string' ? raw.popupDiscountText : undefined,
-        promoBannerTitle: typeof raw.promoBannerTitle === 'string' ? raw.promoBannerTitle : undefined,
-        promoBannerText: typeof raw.promoBannerText === 'string' ? raw.promoBannerText : undefined,
-      });
-    },
-    (error) => {
-      console.warn('Firestore storeMeta live listener skipped:', error.message);
-    }
-  );
+  storeMetaSubscribers.add(onUpdate);
+  if (cachedStoreMeta) {
+    onUpdate(cachedStoreMeta);
+  }
+  if (!sharedStoreMetaUnsub) {
+    sharedStoreMetaUnsub = onSnapshot(
+      doc(db, 'storeMeta', 'global'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const raw = snap.data() as Record<string, unknown>;
+        const parsed: StoreMetaData = {
+          productsSynced: typeof raw.productsSynced === 'boolean' ? raw.productsSynced : undefined,
+          landingPagesSynced:
+            typeof raw.landingPagesSynced === 'boolean' ? raw.landingPagesSynced : undefined,
+          categoriesSynced:
+            typeof raw.categoriesSynced === 'boolean' ? raw.categoriesSynced : undefined,
+          couponsSynced: typeof raw.couponsSynced === 'boolean' ? raw.couponsSynced : undefined,
+          offersSynced: typeof raw.offersSynced === 'boolean' ? raw.offersSynced : undefined,
+          popupEnabled: typeof raw.popupEnabled === 'boolean' ? raw.popupEnabled : undefined,
+          popupTitle: typeof raw.popupTitle === 'string' ? raw.popupTitle : undefined,
+          popupSubtitle: typeof raw.popupSubtitle === 'string' ? raw.popupSubtitle : undefined,
+          popupCouponCode:
+            typeof raw.popupCouponCode === 'string' ? raw.popupCouponCode : undefined,
+          popupDiscountText:
+            typeof raw.popupDiscountText === 'string' ? raw.popupDiscountText : undefined,
+          promoBannerTitle:
+            typeof raw.promoBannerTitle === 'string' ? raw.promoBannerTitle : undefined,
+          promoBannerText:
+            typeof raw.promoBannerText === 'string' ? raw.promoBannerText : undefined,
+        };
+        cachedStoreMeta = parsed;
+        storeMetaSubscribers.forEach((fn) => fn(parsed));
+      },
+      (error) => {
+        console.warn('Firestore storeMeta live listener skipped:', error.message);
+      }
+    );
+  }
+  return () => {
+    storeMetaSubscribers.delete(onUpdate);
+  };
 }
 
 export async function saveCategoryToFirestore(

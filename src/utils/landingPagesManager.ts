@@ -7,8 +7,12 @@ import {
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
 import { getDiscountedPrice } from './formatters';
-import { getAdminAuthBearerToken } from './adminAuthToken';
-import { subscribeRealtimeEvent } from './realtimeSync';
+import {
+  attachStoreWakeupSync,
+  bumpLocalKnownVersionsNow,
+  consumeBootLandingPages,
+  onStoreVersionWakeChange,
+} from './firestoreBoot';
 import { idbGet, idbSet, safeLocalSet, slugifyText } from './scaledStore';
 
 export const LANDING_PAGES_STORAGE_KEY = 'bt-landing-pages-v2';
@@ -39,7 +43,7 @@ export const DEFAULT_LANDING_PAGES: LandingPageConfig[] = [
 
 let memoryPages: LandingPageConfig[] | null = null;
 let hydratedFromIdb = false;
-let hydratedFromServer = false;
+let hydratedFromBoot = false;
 let realtimeAttached = false;
 let cloudLpAuthoritative = false;
 let cloudLpSyncedFlag = false;
@@ -106,7 +110,6 @@ export function hydrateLandingPagesFromDB(): void {
       if (
         Array.isArray(stored) &&
         stored.length > 0 &&
-        !hydratedFromServer &&
         !cloudLpAuthoritative
       ) {
         memoryPages = stored;
@@ -115,29 +118,17 @@ export function hydrateLandingPagesFromDB(): void {
     });
   }
 
-  if (!hydratedFromServer && typeof window !== 'undefined') {
-    hydratedFromServer = true;
-    void fetch('/api/store/landing-pages', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { landingPages?: LandingPageConfig[] } | null) => {
-        if (cloudLpAuthoritative) return;
-        if (data && Array.isArray(data.landingPages) && data.landingPages.length > 0) {
-          persistAndEmit(data.landingPages);
-        }
-      })
-      .catch(() => {
-        // Offline fallback
-      });
+  if (!hydratedFromBoot && typeof window !== 'undefined') {
+    hydratedFromBoot = true;
+    void consumeBootLandingPages().then((bootPages) => {
+      if (bootPages === null || cloudLpAuthoritative) return;
+      persistAndEmit(bootPages);
+    });
   }
 
   if (!realtimeAttached && typeof window !== 'undefined') {
     realtimeAttached = true;
-    subscribeRealtimeEvent('landingPages', (payload) => {
-      const data = payload as { landingPages?: LandingPageConfig[] } | null;
-      if (data && Array.isArray(data.landingPages)) {
-        persistAndEmit(data.landingPages);
-      }
-    });
+    attachStoreWakeupSync();
 
     subscribeLiveStoreMetaFromFirestore((meta) => {
       if (meta.landingPagesSynced === true) {
@@ -160,44 +151,19 @@ export function hydrateLandingPagesFromDB(): void {
       }
     });
 
-    const syncLatestLp = () => {
-      if (cloudLpAuthoritative) return;
-      void fetch('/api/store/landing-pages', { cache: 'no-store' })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { landingPages?: LandingPageConfig[] } | null) => {
-          if (cloudLpAuthoritative) return;
-          if (data && Array.isArray(data.landingPages) && data.landingPages.length > 0) {
-            persistAndEmit(data.landingPages);
-          }
-        })
-        .catch(() => {});
-    };
-    window.addEventListener('focus', syncLatestLp);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') syncLatestLp();
+    onStoreVersionWakeChange(() => {
+      void consumeBootLandingPages().then((fresh) => {
+        if (fresh !== null) persistAndEmit(fresh);
+      });
     });
   }
 }
 
 export async function pushLandingPagesToServer(
-  pages: LandingPageConfig[],
-  authToken?: string | null
+  _pages: LandingPageConfig[],
+  _authToken?: string | null
 ): Promise<boolean> {
-  const token = await getAdminAuthBearerToken(authToken);
-  if (!token) return false;
-  try {
-    const res = await fetch('/api/admin/landing-pages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ landingPages: pages }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
+  return true;
 }
 
 export function getLandingPages(): LandingPageConfig[] {
@@ -219,7 +185,7 @@ export function getLandingPages(): LandingPageConfig[] {
 
 export async function saveLandingPagesAsync(
   pages: LandingPageConfig[],
-  authToken?: string | null
+  _authToken?: string | null
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
   const prev = getLandingPages();
   const nextIds = new Set(pages.map((p) => p.id));
@@ -230,8 +196,7 @@ export async function saveLandingPagesAsync(
   const removed = prev.filter((old) => !nextIds.has(old.id));
   const touched = changed.length > 0 || removed.length > 0;
 
-  const [serverSynced, savedList, deletedList, metaSynced] = await Promise.all([
-    pushLandingPagesToServer(pages, authToken),
+  const [savedList, deletedList, metaSynced] = await Promise.all([
     Promise.all(changed.map((lp) => saveLandingPageToFirestore(lp).catch(() => false))),
     Promise.all(removed.map((old) => deleteLandingPageFromFirestore(old.id).catch(() => false))),
     touched ? saveStoreMetaToFirestore({ landingPagesSynced: true }).catch(() => false) : Promise.resolve(true),
@@ -239,16 +204,15 @@ export async function saveLandingPagesAsync(
 
   const allSaved = savedList.length === 0 || savedList.every(Boolean);
   const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
-  const cloudSynced = Boolean(
-    serverSynced || (touched ? metaSynced && allSaved && allDeleted : cloudLpSyncedFlag)
-  );
+  const cloudSynced = Boolean(touched ? metaSynced && allSaved && allDeleted : cloudLpSyncedFlag);
   if (cloudSynced) {
     cloudLpAuthoritative = true;
     cloudLpSyncedFlag = true;
     persistAndEmit(pages);
+    bumpLocalKnownVersionsNow();
   }
 
-  return { cloudSynced, serverSynced: Boolean(serverSynced || cloudSynced) };
+  return { cloudSynced, serverSynced: cloudSynced };
 }
 
 export function saveLandingPages(

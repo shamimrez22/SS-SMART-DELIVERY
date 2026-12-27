@@ -7,15 +7,19 @@ import {
   subscribeLiveCategoriesFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import { getAdminAuthBearerToken } from './adminAuthToken';
-import { subscribeRealtimeEvent } from './realtimeSync';
+import {
+  attachStoreWakeupSync,
+  bumpLocalKnownVersionsNow,
+  consumeBootCategories,
+  onStoreVersionWakeChange,
+} from './firestoreBoot';
 
 export const CATEGORIES_STORAGE_KEY = 'bt-categories-v2';
 export const CATEGORIES_UPDATED_EVENT = 'bt-categories-updated';
 export const CATEGORIES_READY_EVENT = 'bt-categories-ready';
 
 let realtimeAttached = false;
-let hydratedFromServer = false;
+let hydratedFromBoot = false;
 let cloudCategoriesAuthoritative = false;
 let cloudCategoriesSyncedFlag = false;
 let liveCategoriesResolved = false;
@@ -55,28 +59,18 @@ function persistAndEmit(next: Category[]): void {
 
 function hydrateCategories(): void {
   if (typeof window === 'undefined') return;
-  if (!hydratedFromServer) {
-    hydratedFromServer = true;
-    void fetch('/api/store/categories', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { categories?: Category[] } | null) => {
-        if (cloudCategoriesAuthoritative) return;
-        if (data && Array.isArray(data.categories) && data.categories.length > 0) {
-          persistAndEmit(data.categories);
-        }
-      })
-      .catch(() => {});
+  if (!hydratedFromBoot) {
+    hydratedFromBoot = true;
+    void consumeBootCategories().then((bootCategories) => {
+      if (bootCategories === null || cloudCategoriesAuthoritative) return;
+      persistAndEmit(bootCategories);
+      markCategoriesResolved();
+    });
   }
 
   if (realtimeAttached) return;
   realtimeAttached = true;
-
-  subscribeRealtimeEvent('categories', (payload) => {
-    const data = payload as { categories?: Category[] } | null;
-    if (data && Array.isArray(data.categories)) {
-      persistAndEmit(data.categories);
-    }
-  });
+  attachStoreWakeupSync();
 
   subscribeLiveStoreMetaFromFirestore((meta) => {
     if (meta.categoriesSynced === true) {
@@ -98,43 +92,14 @@ function hydrateCategories(): void {
     }
   });
 
-  const syncLatest = () => {
-    if (cloudCategoriesAuthoritative) return;
-    void fetch('/api/store/categories', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { categories?: Category[] } | null) => {
-        if (cloudCategoriesAuthoritative) return;
-        if (data && Array.isArray(data.categories) && data.categories.length > 0) {
-          persistAndEmit(data.categories);
-        }
-      })
-      .catch(() => {});
-  };
-  window.addEventListener('focus', syncLatest);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') syncLatest();
-  });
-}
-
-async function pushCategoriesToServer(
-  categories: Category[],
-  authToken?: string | null
-): Promise<boolean> {
-  const token = await getAdminAuthBearerToken(authToken);
-  if (!token) return false;
-  try {
-    const res = await fetch('/api/admin/categories', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ categories }),
+  onStoreVersionWakeChange(() => {
+    void consumeBootCategories().then((fresh) => {
+      if (fresh !== null) {
+        persistAndEmit(fresh);
+        markCategoriesResolved();
+      }
     });
-    return res.ok;
-  } catch {
-    return false;
-  }
+  });
 }
 
 export function getCategories(): Category[] {
@@ -157,7 +122,7 @@ export function getCategories(): Category[] {
 
 export async function saveCategoriesAsync(
   categories: Category[],
-  authToken?: string | null
+  _authToken?: string | null
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
   const knownById = new Map<string, Category>();
   for (const old of [...getCategories(), ...(lastCloudCategories || [])]) {
@@ -165,8 +130,7 @@ export async function saveCategoriesAsync(
     if (key) knownById.set(key, old);
   }
   const nextIds = new Set(categories.map((c) => c.id || c.slug));
-  const [serverSynced, savedList, deletedList, metaSynced] = await Promise.all([
-    pushCategoriesToServer(categories, authToken),
+  const [savedList, deletedList, metaSynced] = await Promise.all([
     Promise.all(
       categories.map((cat, idx) => saveCategoryToFirestore(cat, idx).catch(() => false))
     ),
@@ -180,15 +144,16 @@ export async function saveCategoriesAsync(
 
   const allSaved = savedList.length === 0 || savedList.every(Boolean);
   const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
-  const cloudSynced = Boolean((metaSynced && allSaved && allDeleted) || serverSynced);
+  const cloudSynced = Boolean(metaSynced && allSaved && allDeleted);
   if (cloudSynced) {
     cloudCategoriesAuthoritative = true;
     cloudCategoriesSyncedFlag = true;
     lastCloudCategories = categories;
     persistAndEmit(categories);
+    bumpLocalKnownVersionsNow();
   }
 
-  return { cloudSynced, serverSynced: Boolean(serverSynced || cloudSynced) };
+  return { cloudSynced, serverSynced: cloudSynced };
 }
 
 export function saveCategories(categories: Category[], authToken?: string | null): Category[] {

@@ -26,6 +26,88 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
     <link rel="preconnect" href="https://firebase.googleapis.com" crossorigin />
+    <script>
+      (function () {
+        if (typeof fetch !== 'function') return;
+        var base =
+          'https://firestore.googleapis.com/v1/projects/astute-way-nfs6l/databases/ai-studio-banglartaat-05e82f30-7cff-4621-9919-b15e13f1aae3/documents';
+        function getDoc(path) {
+          return fetch(base + '/' + path, { cache: 'no-store' })
+            .then(function (r) {
+              return r.ok ? r.json() : null;
+            })
+            .catch(function () {
+              return null;
+            });
+        }
+        function runQ(col, max, fields) {
+          var sq = {
+            from: [{ collectionId: col }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'id' },
+                op: 'NOT_EQUAL',
+                value: { stringValue: '' },
+              },
+            },
+            limit: max,
+          };
+          if (fields && fields.length) {
+            sq.select = {
+              fields: fields.map(function (f) {
+                return { fieldPath: f };
+              }),
+            };
+          }
+          return fetch(base + ':runQuery', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ structuredQuery: sq }),
+          })
+            .then(function (r) {
+              return r.ok ? r.json() : null;
+            })
+            .catch(function () {
+              return null;
+            });
+        }
+        window.__ssBootStore = {
+          startedAt: Date.now(),
+          siteSettings: getDoc('siteSettings/global'),
+          storeMeta: getDoc('storeMeta/global'),
+          heroSlides: runQ('heroSlides', 20),
+          categories: runQ('categories', 40),
+          products: runQ('products', 60, [
+            'id',
+            'sku',
+            'postId',
+            'name',
+            'nameEn',
+            'category',
+            'subcategory',
+            'price',
+            'discountPercent',
+            'dhakaDeliveryCharge',
+            'outsideDeliveryCharge',
+            'stock',
+            'unit',
+            'material',
+            'origin',
+            'image',
+            'variants',
+            'tags',
+            'featured',
+            'directToLanding',
+            'rating',
+            'vendorId',
+            'createdAt',
+          ]),
+          coupons: runQ('coupons', 40),
+          landingPages: runQ('landingPages', 40),
+        };
+      })();
+    </script>
     <link
       rel="preload"
       as="style"
@@ -105,13 +187,13 @@
         }, 8000);
       })();
     </script>
-    <script type="module" crossorigin src="./assets/index-C65W7zua.js"></script>
+    <script type="module" crossorigin src="./assets/index-s3WAU3nM.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-Dl_DZoUm.js">
     <link rel="modulepreload" crossorigin href="./assets/vendor-icons-EQQer_aa.js">
     <link rel="modulepreload" crossorigin href="./assets/vendor-react-BQLaRJ1V.js">
     <link rel="modulepreload" crossorigin href="./assets/vendor-firebase-LhDSqjLo.js">
     <link rel="modulepreload" crossorigin href="./assets/vendor-firestore-DYfWeLsz.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-CCCgor54.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-BZbUZ5pg.css">
   </head>
   <body translate="no" style="background-color:#EEF2F7;margin:0;" class="notranslate bg-[#F5F6F8] text-[#1F2937] antialiased selection:bg-[#F26522] selection:text-white">
     <div id="root"></div>

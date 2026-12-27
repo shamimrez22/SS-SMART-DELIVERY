@@ -6,14 +6,18 @@ import {
   subscribeLiveCouponsFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import { getAdminAuthBearerToken } from './adminAuthToken';
-import { subscribeRealtimeEvent } from './realtimeSync';
+import {
+  attachStoreWakeupSync,
+  bumpLocalKnownVersionsNow,
+  consumeBootCoupons,
+  onStoreVersionWakeChange,
+} from './firestoreBoot';
 
 export const COUPONS_STORAGE_KEY = 'bt-coupons-v2';
 export const COUPONS_UPDATED_EVENT = 'bt-coupons-updated';
 
 let realtimeAttached = false;
-let hydratedFromServer = false;
+let hydratedFromBoot = false;
 let cloudCouponsAuthoritative = false;
 let cloudCouponsSyncedFlag = false;
 let lastCloudCoupons: CouponDefinition[] | null = null;
@@ -31,28 +35,17 @@ function persistAndEmit(next: CouponDefinition[]): void {
 
 function hydrateCoupons(): void {
   if (typeof window === 'undefined') return;
-  if (!hydratedFromServer) {
-    hydratedFromServer = true;
-    void fetch('/api/store/coupons', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { coupons?: CouponDefinition[] } | null) => {
-        if (cloudCouponsAuthoritative) return;
-        if (data && Array.isArray(data.coupons) && data.coupons.length > 0) {
-          persistAndEmit(data.coupons);
-        }
-      })
-      .catch(() => {});
+  if (!hydratedFromBoot) {
+    hydratedFromBoot = true;
+    void consumeBootCoupons().then((bootCoupons) => {
+      if (bootCoupons === null || cloudCouponsAuthoritative) return;
+      persistAndEmit(bootCoupons);
+    });
   }
 
   if (realtimeAttached) return;
   realtimeAttached = true;
-
-  subscribeRealtimeEvent('coupons', (payload) => {
-    const data = payload as { coupons?: CouponDefinition[] } | null;
-    if (data && Array.isArray(data.coupons)) {
-      persistAndEmit(data.coupons);
-    }
-  });
+  attachStoreWakeupSync();
 
   subscribeLiveStoreMetaFromFirestore((meta) => {
     if (meta.couponsSynced === true) {
@@ -72,43 +65,11 @@ function hydrateCoupons(): void {
     }
   });
 
-  const syncLatest = () => {
-    if (cloudCouponsAuthoritative) return;
-    void fetch('/api/store/coupons', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { coupons?: CouponDefinition[] } | null) => {
-        if (cloudCouponsAuthoritative) return;
-        if (data && Array.isArray(data.coupons) && data.coupons.length > 0) {
-          persistAndEmit(data.coupons);
-        }
-      })
-      .catch(() => {});
-  };
-  window.addEventListener('focus', syncLatest);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') syncLatest();
-  });
-}
-
-async function pushCouponsToServer(
-  coupons: CouponDefinition[],
-  authToken?: string | null
-): Promise<boolean> {
-  const token = await getAdminAuthBearerToken(authToken);
-  if (!token) return false;
-  try {
-    const res = await fetch('/api/admin/coupons', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ coupons }),
+  onStoreVersionWakeChange(() => {
+    void consumeBootCoupons().then((fresh) => {
+      if (fresh !== null) persistAndEmit(fresh);
     });
-    return res.ok;
-  } catch {
-    return false;
-  }
+  });
 }
 
 export function getCoupons(): CouponDefinition[] {
@@ -127,12 +88,11 @@ export function getCoupons(): CouponDefinition[] {
 
 export async function saveCouponsAsync(
   coupons: CouponDefinition[],
-  authToken?: string | null
+  _authToken?: string | null
 ): Promise<{ cloudSynced: boolean; serverSynced: boolean }> {
   const prev = getCoupons();
   const nextCodes = new Set(coupons.map((c) => c.code.toUpperCase()));
-  const [serverSynced, savedList, deletedList, metaSynced] = await Promise.all([
-    pushCouponsToServer(coupons, authToken),
+  const [savedList, deletedList, metaSynced] = await Promise.all([
     Promise.all(coupons.map((cp) => saveCouponToFirestore(cp).catch(() => false))),
     Promise.all(
       prev
@@ -144,14 +104,15 @@ export async function saveCouponsAsync(
 
   const allSaved = savedList.length === 0 || savedList.every(Boolean);
   const allDeleted = deletedList.length === 0 || deletedList.every(Boolean);
-  const cloudSynced = Boolean((metaSynced && allSaved && allDeleted) || serverSynced);
+  const cloudSynced = Boolean(metaSynced && allSaved && allDeleted);
   if (cloudSynced) {
     cloudCouponsAuthoritative = true;
     cloudCouponsSyncedFlag = true;
     persistAndEmit(coupons);
+    bumpLocalKnownVersionsNow();
   }
 
-  return { cloudSynced, serverSynced: Boolean(serverSynced || cloudSynced) };
+  return { cloudSynced, serverSynced: cloudSynced };
 }
 
 export function saveCoupons(
