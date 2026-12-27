@@ -587,90 +587,9 @@ export function VendorDashboardModal({
     };
   }, [authToken, firebaseAdminConnected]);
 
-  // One-time automatic background push of existing catalog/settings/orders into Supabase if empty
-  const autoSupaSyncAttemptedRef = useRef(false);
-  useEffect(() => {
-    if (autoSupaSyncAttemptedRef.current) return;
-    const hasLocalData =
-      products.length > 0 ||
-      categories.length > 0 ||
-      landingPages.length > 0 ||
-      orders.length > 0 ||
-      coupons.length > 0;
-    if (!hasLocalData) return;
-
-    let cancelled = false;
-    const runAutoPush = async () => {
-      try {
-        const token = authToken || (await getCurrentFirebaseUser()?.getIdToken());
-        if (!token || cancelled) return;
-
-        const healthRes = await fetch('/api/health');
-        if (!healthRes.ok || cancelled) return;
-        const health = (await healthRes.json()) as { supabaseAdminConfigured?: boolean };
-        if (!health.supabaseAdminConfigured) return;
-
-        const prodRes = await fetch('/api/store/products');
-        if (!prodRes.ok || cancelled) return;
-        const prodJson = (await prodRes.json()) as { products?: unknown[] };
-        const supaHasProducts = Array.isArray(prodJson.products) && prodJson.products.length > 0;
-        if (supaHasProducts) {
-          autoSupaSyncAttemptedRef.current = true;
-          return;
-        }
-
-        autoSupaSyncAttemptedRef.current = true;
-        const syncRes = await fetch('/api/admin/supabase-sync', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            products,
-            landingPages,
-            settings,
-            categories,
-            coupons,
-            offers,
-            orders,
-          }),
-        });
-        if (syncRes.ok && !cancelled) {
-          showToast('আপনার সব পুরোনো ডেটা স্বয়ংক্রিয়ভাবে Supabase-এ সেভ হয়েছে।');
-        }
-      } catch {
-        // Non-fatal; admin can still use manual sync or next edit will auto-save
-      }
-    };
-    void runAutoPush();
-    return () => {
-      cancelled = true;
-    };
-  }, [authToken, firebaseAdminConnected, products, categories, landingPages, orders, coupons, settings, offers]);
-
   const pushAllDataNow = async () => {
     setSyncingFirebase(true);
     try {
-      const token = authToken || (await getCurrentFirebaseUser()?.getIdToken());
-      if (token) {
-        await fetch('/api/admin/supabase-sync', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            products,
-            landingPages,
-            settings,
-            categories,
-            coupons,
-            offers,
-            orders,
-          }),
-        }).catch(() => {});
-      }
       const res = await syncAllStoreDataToFirestore({
         products,
         landingPages,
@@ -2213,20 +2132,20 @@ export function VendorDashboardModal({
               />
             )}
 
-            {/* Supabase / Firebase Live Database Status & Daily Keep-Alive */}
+            {/* Firebase Live Database Monitor, Quota & GitHub Backup */}
             {section === 'database' && (
               <DatabaseStatusView
-                authToken={authToken}
                 syncing={syncingFirebase}
                 firebaseAdminConnected={firebaseAdminConnected}
-                counts={{
-                  products: products.length,
-                  orders: orders.length,
-                  landingPages: landingPages.length,
-                  categories: categories.length,
-                  coupons: coupons.length,
-                  paymentMessages: paymentMessages.length,
-                }}
+                adminEmail={firebaseUser?.email || adminUsername || undefined}
+                products={products}
+                orders={orders}
+                landingPages={landingPages}
+                categories={categories}
+                coupons={coupons}
+                paymentMessages={paymentMessages}
+                settings={settings}
+                offers={offers}
                 onSyncAll={pushAllDataNow}
                 onToast={showToast}
               />
