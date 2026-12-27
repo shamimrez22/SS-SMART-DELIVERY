@@ -72,6 +72,7 @@ export function CategoryStrip({
                   <SafeImage
                     src={imageSrc}
                     alt={cat.name}
+                    eager
                     className="w-full h-full object-contain md:group-hover:scale-105 md:transition-transform md:duration-300"
                   />
                 ) : (

@@ -297,7 +297,20 @@ export function VendorHub({
 
   if (authToken || firebaseAdminSession) {
     return (
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          <div className="fixed inset-0 z-50 bg-[#E2E8F0] flex flex-col">
+            <div className="h-14 bg-[#007562] text-white px-4 flex items-center justify-between shadow-sm">
+              <span className="text-sm font-black tracking-wide">ADMIN PANEL</span>
+              <span className="text-xs font-bold opacity-90">OPENING DASHBOARD...</span>
+            </div>
+            <div className="flex-1 p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-2 gap-3 content-start">
+              <div className="h-36 bg-white/80 border border-slate-300 rounded-sm" />
+              <div className="h-36 bg-white/80 border border-slate-300 rounded-sm" />
+            </div>
+          </div>
+        }
+      >
         <VendorDashboardModal
           authToken={authToken || ''}
           adminUsername={adminUsername}

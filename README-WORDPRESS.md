@@ -1,37 +1,19 @@
-# SS SMART DELIVERY — Publish & WordPress Setup Guide
+# SS SMART DELIVERY — Zero-Step WordPress & Domain Hosting Guide
 
-## 1. Admin Login (Hidden Inside Brand Logo)
-- **How to open Admin Panel:**
-  - **Desktop:** Double-click the **SS SMART DELIVERY** logo in the header or footer (or press `Ctrl + Shift + A`).
-  - **Mobile:** Press and hold the **SS SMART DELIVERY** logo for ~0.7 seconds.
-- **Default Credentials:**
-  - **Username:** `SHAMIM`
-  - **Password:** `321`
-- **Change Username & Password anytime:** Inside **Admin Panel → Setting & Verify → Admin Login Credentials**.
-- **Change All Links anytime:** Inside **Admin Panel → Setting & Verify → All Links & Social Channels**.
+## 1. WordPress Direct Install (GitHub ZIP diyei!)
+1. GitHub থেকে **Code → Download ZIP** করুন (অথবা repo-র `ss-smart-delivery-wordpress.zip` ডাউনলোড করুন)।
+2. **WordPress Admin → Plugins → Add New → Upload Plugin**-এ গিয়ে ZIP ফাইলটি সরাসরি আপলোড করুন।
+3. **Install Now → Activate** ক্লিক করুন — কোনো build বা code করা লাগবে না!
+4. অ্যাক্টিভেট হলেই **`Shop Store`** নামে একটি পেজ অটো তৈরি হয়ে যাবে।
+5. **WordPress Admin → Storefront** থেকে চাইলে **1-click**-এ মূল হোমপেজেও (`yourdomain.com`) স্টোর দেখাতে পারবেন, অথবা যেকোনো পেজে `[ss_smart_delivery]` shortcode বসাতে পারবেন।
 
-## 2. Publish Live (Node / Full-Stack Hosting)
-1. Install dependencies: `npm install`
-2. Build production bundle: `npm run build`
-3. Start server: `npm start`
-4. Optional environment variables (`.env`):
-   - `PORT=3000`
-   - `GEMINI_API_KEY=...` (only if using AI product copy/support features)
-   - `ADMIN_USERNAME=SHAMIM` (initial seed only if `data/admin-auth.json` does not exist)
-   - `ADMIN_PASSWORD=...` (initial seed only if `data/admin-auth.json` does not exist)
+## 2. Any Domain / cPanel / Hostinger Hosting Direct Upload
+1. GitHub থেকে **Download ZIP** করুন।
+2. আপনার hosting-এর **`public_html/`** (বা যেকোনো domain/subdomain ফোল্ডারে) ZIP ফাইলটি আপলোড করে **Extract** করুন।
+3. ব্যস, হয়ে গেল! **`index.php` + `.htaccess` + `app/`** সরাসরি আপনার ওয়েবসাইট চালু করে দেবে — `npm install` বা `npm run build` কিছু করতে হবে না।
+4. Vercel / Netlify / Cloudflare Pages-এ repo কানেক্ট করলেও আগের মতোই অটো ডিপ্লয় হবে।
 
-## 3. Install in WordPress (From GitHub ZIP)
-1. Download or clone the repository from GitHub.
-2. Run:
-   ```bash
-   npm install
-   npm run build:wp
-   ```
-   This creates **`ss-smart-delivery-wordpress.zip`** in the project root (or staged folder inside `wp-build/ss-smart-delivery`).
-3. Open **WordPress Admin → Plugins → Add New → Upload Plugin**.
-4. Upload **`ss-smart-delivery-wordpress.zip`**, click **Install Now**, and **Activate**.
-5. Create a Page in WordPress and paste:
-   ```text
-   [ss_smart_delivery]
-   ```
-   *(Optional)* Go to **WordPress Admin → SS Smart Delivery** and paste your live hosted backend URL so orders, landing pages, products, and admin authentication sync seamlessly across every device and phone.
+## 3. Admin Panel Login
+- **Desktop:** হেডার/ফুটারের লোগোতে ক্লিক করুন (অথবা `Ctrl + Shift + A`)।
+- **Mobile:** লোগোতে ট্যাপ করুন।
+- **Note:** Repo-তেই `app/` এবং `ss-smart-delivery-wordpress.zip` আগে থেকেই ready build করা আছে (নতুন পরিবর্তনের পর rebuild করতে চাইলে `npm run build:wp` চালিয়ে push করুন)।

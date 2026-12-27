@@ -667,11 +667,10 @@ export function LandingPageView({
                       className="w-full h-full flex items-center justify-center cursor-zoom-in focus:outline-none"
                     >
                       <SafeImage
-                        key={activeImage}
                         src={activeImage}
                         alt={activeSlide?.alt || displayProduct?.name || config.headline}
                         eager
-                        className="w-full h-full object-contain transition-opacity duration-300"
+                        className="w-full h-full object-contain"
                       />
                     </button>
 
@@ -762,6 +761,7 @@ export function LandingPageView({
                             <SafeImage
                               src={slide.src}
                               alt={slide.alt || `OPTION ${idx + 1}`}
+                              eager
                               className="w-full h-full object-contain"
                             />
                           </button>
@@ -894,6 +894,7 @@ export function LandingPageView({
                             <SafeImage
                               src={displayProduct.image}
                               alt={displayProduct.name}
+                              eager
                               className="w-full h-full object-contain"
                             />
                           </div>
@@ -1267,6 +1268,7 @@ export function LandingPageView({
                         <SafeImage
                           src={rp.image}
                           alt={rp.name}
+                          eager
                           className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                         />
                         {disc > 0 && (

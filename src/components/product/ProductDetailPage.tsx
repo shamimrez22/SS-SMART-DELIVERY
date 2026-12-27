@@ -205,6 +205,7 @@ export function ProductDetailPage({
                     <SafeImage
                       src={img}
                       alt={`${product.name} ${idx + 1}`}
+                      eager
                       className="w-full h-full object-contain"
                     />
                   </button>
@@ -228,6 +229,7 @@ export function ProductDetailPage({
                 <SafeImage
                   src={galleryImages[activeThumbIdx] || product.image}
                   alt={product.name}
+                  eager
                   className="w-full h-full object-contain"
                 />
               </div>

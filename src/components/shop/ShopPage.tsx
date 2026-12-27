@@ -52,6 +52,11 @@ export function ShopPage({
   const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
+    setSelectedCategory(initialCategory || 'all');
+    setCurrentPage(1);
+  }, [initialCategory]);
+
+  useEffect(() => {
     setSearchQuery(initialQuery);
     setCurrentPage(1);
   }, [initialQuery]);
