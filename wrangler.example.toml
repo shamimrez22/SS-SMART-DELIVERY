@@ -1,0 +1,21 @@
+# Copy the D1/R2 binding sections into wrangler.toml after creating resources.
+# Keep the Pages build output directory as "dist".
+name = "ss-smart-delivery"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-12-27"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ss-smart-delivery-db"
+database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "ss-smart-delivery-images"
+
+# Set these as Cloudflare Pages secrets/variables, never commit passwords:
+# ADMIN_USERNAME
+# ADMIN_PASSWORD
+# ADMIN_FIREBASE_EMAIL (temporary admin-auth bridge, only while Firebase Auth is retained)
+# FIREBASE_WEB_API_KEY (temporary admin-auth bridge, only while Firebase Auth is retained)
