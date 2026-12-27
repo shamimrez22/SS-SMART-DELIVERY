@@ -10,7 +10,7 @@ import type {
   SiteSettings,
   UserProfile,
 } from '../../types';
-import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
+import { DEFAULT_SITE_SETTINGS } from '../../defaults/mockData';
 import { trackFbContact, trackFbPurchase } from '../../utils/facebookPixel';
 import { formatBDT, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';

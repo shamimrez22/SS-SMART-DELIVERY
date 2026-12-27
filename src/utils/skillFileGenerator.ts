@@ -324,7 +324,7 @@ wordpress-plugin/
     readme.txt
 src/
   main.tsx, App.tsx, index.css, types.ts
-  data/mockData.ts
+  defaults/mockData.ts
   components/
     common/       (BrandLogo, SafeImage, WhatsAppButton, AnnouncementNoticeBar, BkashPaymentModal, PaginationBar)
     layout/       (GlobalTopNoticeBar, Navbar, MobileBottomNav, Footer, AutoNoticeModal)

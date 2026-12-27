@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Check, CheckCircle2, Copy, Send, X } from 'lucide-react';
-import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
+import { DEFAULT_SITE_SETTINGS } from '../../defaults/mockData';
 import type { SiteSettings } from '../../types';
 import { submitPaymentMessage } from '../../utils/paymentMessagesManager';
 

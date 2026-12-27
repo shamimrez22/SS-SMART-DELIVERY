@@ -1,4 +1,4 @@
-import { DEFAULT_CATEGORIES } from '../data/mockData';
+import { DEFAULT_CATEGORIES } from '../defaults/mockData';
 import type { Category } from '../types';
 import {
   deleteCategoryFromFirestore,

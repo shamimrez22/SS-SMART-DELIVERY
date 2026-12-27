@@ -13,7 +13,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
+import { DEFAULT_SITE_SETTINGS } from '../../defaults/mockData';
 import type {
   DeliveryArea,
   LandingPageConfig,

@@ -15,7 +15,7 @@ import {
   Undo2,
   Youtube,
 } from 'lucide-react';
-import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
+import { DEFAULT_SITE_SETTINGS } from '../../defaults/mockData';
 import type { ActivePage, SiteSettings } from '../../types';
 import { trackFbContact } from '../../utils/facebookPixel';
 import {

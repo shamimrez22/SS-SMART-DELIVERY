@@ -10,7 +10,7 @@ import {
   ShoppingBag,
   Truck,
 } from 'lucide-react';
-import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
+import { DEFAULT_SITE_SETTINGS } from '../../defaults/mockData';
 import type { SiteSettings } from '../../types';
 import { sanitizePhoneForLink, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { buildWhatsAppWelcomeMessage, WhatsAppIcon } from '../common/WhatsAppButton';

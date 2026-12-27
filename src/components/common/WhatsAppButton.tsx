@@ -1,5 +1,5 @@
 import { Globe } from 'lucide-react';
-import { DEFAULT_SITE_SETTINGS } from '../../data/mockData';
+import { DEFAULT_SITE_SETTINGS } from '../../defaults/mockData';
 import type { SiteSettings } from '../../types';
 import { trackFbContact } from '../../utils/facebookPixel';
 import { sanitizePhoneForWhatsApp } from '../../utils/formatters';

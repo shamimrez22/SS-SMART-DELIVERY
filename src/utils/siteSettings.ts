@@ -1,4 +1,4 @@
-import { DEFAULT_SITE_SETTINGS } from '../data/mockData';
+import { DEFAULT_SITE_SETTINGS } from '../defaults/mockData';
 import type { SiteSettings } from '../types';
 import {
   saveSiteSettingsToFirestore,

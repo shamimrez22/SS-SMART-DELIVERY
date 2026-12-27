@@ -38,7 +38,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { DEFAULT_SITE_SETTINGS, STORE_IMAGES } from '../../data/mockData';
+import { DEFAULT_SITE_SETTINGS, STORE_IMAGES } from '../../defaults/mockData';
 import type {
   Category,
   CouponDefinition,

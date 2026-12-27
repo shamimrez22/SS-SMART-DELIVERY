@@ -34,7 +34,7 @@ const loadInvoiceReportModal = () =>
   import('./components/invoice/InvoiceReportModal').then((m) => ({ default: m.InvoiceReportModal }));
 const InvoiceReportModal = lazy(loadInvoiceReportModal);
 const FIREBASE_CUSTOMER_TOKEN = '__firebase_customer__';
-import { DEFAULT_USER_PROFILE } from './data/mockData';
+import { DEFAULT_USER_PROFILE } from './defaults/mockData';
 import type {
   ActivePage,
   CartItem,
