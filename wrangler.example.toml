@@ -6,6 +6,9 @@ main = "worker.ts"
 compatibility_date = "2026-12-27"
 compatibility_flags = ["nodejs_compat"]
 
+# Required by `npx wrangler preview`; add preview-only D1/R2 bindings when staging resources exist.
+previews = { }
+
 [build]
 command = "npm run build"
 

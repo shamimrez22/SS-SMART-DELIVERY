@@ -3,6 +3,9 @@ main = "worker.ts"
 compatibility_date = "2026-12-27"
 compatibility_flags = ["nodejs_compat"]
 
+# Required by `npx wrangler preview`; empty is valid until preview-safe resources exist.
+previews = { }
+
 # Workers Builds runs the deploy command; Wrangler runs this build command first.
 [build]
 command = "npm run build"

@@ -14,6 +14,8 @@ The connected Cloudflare Git integration reports a **Workers Build** for the Wor
 
 ## Build configuration
 
+- Wrangler Preview requires a top-level `previews = {}` configuration block. The root `wrangler.toml` includes an empty block so `npx wrangler preview` can start before preview-specific D1/R2 resources have been created. Add staging bindings under `[previews]` after those staging resources exist; do not point previews at production data.
+
 Wrangler runs `npm run build` before deploy through the `[build]` section. The Cloudflare Workers Build project should use its default deploy command `npx wrangler deploy` and default preview command supported by its installed Wrangler version. Confirm these under Worker → Settings → Builds. Worker name must remain `ss-smart-delivery`.
 
 ## Required account resources before the database API is enabled
