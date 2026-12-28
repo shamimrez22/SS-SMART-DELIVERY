@@ -25,6 +25,9 @@ let memoryCache: Product[] | null = null;
 let hydratedFromIdb = false;
 let realtimeAttached = false;
 let productsStreamAttached = false;
+let stage1ProductsUnsub: (() => void) | null = null;
+let stage2Scheduled = false;
+let fullStreamConfirmed = false;
 let cloudProductsAuthoritative = false;
 let cloudProductsSyncedFlag = false;
 let liveProductsResolved = false;
@@ -111,17 +114,18 @@ function writeFastTopCache(next: Product[]): void {
   }
 }
 
-function persistAndEmit(next: Product[]): void {
-  memoryCache = next;
-  void preloadImageUrls(next.slice(0, 18).map((p) => p.image), 18);
+let pendingPersistTimer: number | null = null;
+
+function flushPersistToStorage(next: Product[]): void {
+  void preloadImageUrls(next.slice(0, 8).map((p) => p.image), 8);
   void idbSet(PRODUCTS_STORAGE_KEY, next);
   try {
     if (next.length === 0) {
       safeLocalSet(PRODUCTS_STORAGE_KEY, '[]');
       localStorage.removeItem(PRODUCTS_FAST_CACHE_KEY);
     } else {
-      const serialized = next.length <= 120 ? JSON.stringify(next) : '';
-      if (serialized && serialized.length < 1_500_000) {
+      const serialized = next.length <= 60 ? JSON.stringify(next) : '';
+      if (serialized && serialized.length < 1_200_000) {
         safeLocalSet(PRODUCTS_STORAGE_KEY, serialized);
         localStorage.removeItem(PRODUCTS_FAST_CACHE_KEY);
       } else {
@@ -132,7 +136,20 @@ function persistAndEmit(next: Product[]): void {
   } catch {
     // Rely on IndexedDB + cloud sync
   }
+}
+
+function persistAndEmit(next: Product[]): void {
+  memoryCache = next;
+  // Paint React UI IMMEDIATELY before any JSON.stringify / localStorage / IndexedDB disk work
   window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: next }));
+  if (typeof window === 'undefined') return;
+  if (pendingPersistTimer !== null) {
+    window.clearTimeout(pendingPersistTimer);
+  }
+  pendingPersistTimer = window.setTimeout(() => {
+    pendingPersistTimer = null;
+    flushPersistToStorage(memoryCache ?? next);
+  }, 0);
 }
 
 function readInitialSync(): Product[] {
@@ -210,11 +227,8 @@ export function hydrateProductsFromDB(): void {
   if (!realtimeAttached && typeof window !== 'undefined') {
     realtimeAttached = true;
 
-    const attachProductsStream = () => {
-      if (productsStreamAttached) return;
-      productsStreamAttached = true;
-
-      // Live real-time Firestore stream attached ONLY when cloud is newer than GitHub LIVE_SNAPSHOT
+    const attachFullProductsStream = () => {
+      // Stage 2: Load remaining products smoothly in background (up to 500) without blocking Home Page
       subscribeLiveProductsFromFirestore(
         (remoteProducts, hasDocs, serverConfirmed) => {
           const sorted = [...remoteProducts].sort(
@@ -222,6 +236,11 @@ export function hydrateProductsFromDB(): void {
           );
           lastCloudProducts = sorted;
           if (hasDocs || cloudProductsSyncedFlag || serverConfirmed) {
+            fullStreamConfirmed = true;
+            if (stage1ProductsUnsub) {
+              stage1ProductsUnsub();
+              stage1ProductsUnsub = null;
+            }
             cloudProductsAuthoritative = true;
             persistAndEmit(sorted);
             markProductsResolved();
@@ -250,8 +269,41 @@ export function hydrateProductsFromDB(): void {
             .finally(() => {
               markProductsResolved();
             });
-        }
+        },
+        500
       );
+    };
+
+    const attachProductsStream = () => {
+      if (productsStreamAttached) return;
+      productsStreamAttached = true;
+
+      // Stage 1: Fetch ONLY top 24 Home Page products first so they appear right alongside the Hero Slider
+      stage1ProductsUnsub = subscribeLiveProductsFromFirestore(
+        (fastProducts, hasDocs, serverConfirmed) => {
+          if (fullStreamConfirmed) return;
+          const sorted = [...fastProducts].sort(
+            (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+          );
+          lastCloudProducts = sorted;
+          if (hasDocs || cloudProductsSyncedFlag || serverConfirmed) {
+            cloudProductsAuthoritative = true;
+            persistAndEmit(sorted);
+            markProductsResolved();
+          }
+        },
+        () => {
+          markProductsResolved();
+        },
+        24
+      );
+
+      if (!stage2Scheduled) {
+        stage2Scheduled = true;
+        window.setTimeout(() => {
+          attachFullProductsStream();
+        }, 450);
+      }
     };
 
     // Shared singleton storeMeta listener (only ~1 read unit) — skips full products read when LIVE_SNAPSHOT matches

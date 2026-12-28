@@ -1337,10 +1337,11 @@ export async function loadProductsFromFirestore(): Promise<Product[]> {
 
 export function subscribeLiveProductsFromFirestore(
   onUpdate: (products: Product[], hasDocs: boolean, serverConfirmed: boolean) => void,
-  onError?: (error: unknown) => void
+  onError?: (error: unknown) => void,
+  maxItems = 500
 ): Unsubscribe {
   const path = 'products';
-  const q = query(collection(db, path), where('id', '!=', ''), limit(500));
+  const q = query(collection(db, path), where('id', '!=', ''), limit(maxItems));
   return onSnapshot(
     q,
     { includeMetadataChanges: true },
