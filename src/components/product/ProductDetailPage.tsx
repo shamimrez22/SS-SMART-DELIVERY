@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,6 +22,7 @@ import {
   sanitizePhoneForLink,
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
+import { trackFbViewContent } from '../../utils/facebookPixel';
 import { getProductShareUrl } from '../../utils/scaledStore';
 import { SafeImage } from '../common/SafeImage';
 import { buildProductWhatsAppMessage } from '../common/WhatsAppButton';
@@ -72,6 +73,8 @@ export function ProductDetailPage({
   const [reviewComment, setReviewComment] = useState('');
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
 
+  const trackedProductIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     setActiveThumbIdx(0);
     setSelectedVariant(product.variants?.[0] || '');
@@ -79,7 +82,16 @@ export function ProductDetailPage({
     setReviewSubmitted(false);
     setReviewsOpen(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [product.id, product.image, product.variants]);
+    if (trackedProductIdRef.current !== product.id) {
+      trackedProductIdRef.current = product.id;
+      trackFbViewContent({
+        id: product.id,
+        name: product.name,
+        price: getDiscountedPrice(product.price, product.discountPercent, product.salePrice),
+        category: product.category,
+      });
+    }
+  }, [product.id, product.image, product.variants, product.name, product.price, product.discountPercent, product.salePrice, product.category]);
 
   const galleryImages = useMemo(() => {
     const base =

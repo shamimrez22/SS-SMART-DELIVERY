@@ -5,7 +5,10 @@ import {
   saveSiteSettingsToFirestore,
   subscribeLiveSiteSettingsFromFirestore,
 } from './firebase';
-import { bumpLocalKnownVersionsNow } from './firestoreBoot';
+import {
+  bumpLocalKnownVersionsNow,
+  fetchFreshSiteSettingsFromRest,
+} from './firestoreBoot';
 
 export const SITE_SETTINGS_STORAGE_KEY = 'ss-site-settings-v3';
 export const SITE_SETTINGS_EVENT = 'site-settings-changed';
@@ -120,11 +123,25 @@ export function getSiteSettings(): SiteSettings {
   }
 }
 
+export function isSiteSettingsAuthoritative(): boolean {
+  return cloudSettingsAuthoritative;
+}
+
 export function hydrateSiteSettingsFromServer(): void {
   if (typeof window === 'undefined' || realtimeAttached) return;
   realtimeAttached = true;
 
-  // Real-time push from Firestore cloud across ALL browsers (single read source)
+  // Fast ~100ms REST check so Meta Pixel & store settings activate immediately before WebSocket connects
+  void fetchFreshSiteSettingsFromRest()
+    .then((fresh) => {
+      if (fresh && !cloudSettingsAuthoritative) {
+        cloudSettingsAuthoritative = true;
+        applyIncomingSettings(fresh);
+      }
+    })
+    .catch(() => undefined);
+
+  // Real-time push from Firestore cloud across ALL browsers
   subscribeLiveSiteSettingsFromFirestore((remoteSettings) => {
     cloudSettingsAuthoritative = true;
     applyIncomingSettings(remoteSettings);

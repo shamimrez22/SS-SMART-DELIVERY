@@ -109,6 +109,7 @@ import {
 } from '../../utils/firebase';
 import {
   extractFacebookPixelId,
+  isFacebookPixelScriptBlocked,
   sendTestFacebookPixelEvent,
   syncFacebookPixel,
 } from '../../utils/facebookPixel';
@@ -4445,7 +4446,8 @@ export function VendorDashboardModal({
                                   setSettingsDraft(nextSettings);
                                   syncFacebookPixel(
                                     Boolean(nextSettings.metaPixelEnabled),
-                                    cleanId
+                                    cleanId,
+                                    true
                                   );
                                   const status = await saveSiteSettingsAsync(
                                     nextSettings,
@@ -4473,11 +4475,15 @@ export function VendorDashboardModal({
                                     showToast('টেস্ট করার আগে একটি Pixel ID দিন');
                                     return;
                                   }
-                                  syncFacebookPixel(true, cleanId);
+                                  syncFacebookPixel(true, cleanId, true);
+                                  if (isFacebookPixelScriptBlocked()) {
+                                    showToast('আপনার ব্রাউজারের অ্যাড-ব্লকার (Ad Blocker) Facebook Pixel ব্লক করছে! অ্যাড-ব্লকার বন্ধ করে চেক করুন।');
+                                    return;
+                                  }
                                   const ok = sendTestFacebookPixelEvent();
                                   showToast(
                                     ok
-                                      ? `Test PageView পাঠানো হয়েছে (Pixel: ${cleanId}) — Meta Pixel Helper চেক করুন!`
+                                      ? `Test PageView পাঠানো হয়েছে (Pixel: ${cleanId}) — Meta Events Manager → Test Events চেক করুন!`
                                       : 'Pixel চালু করা যায়নি — অ্যাড-ব্লকার বন্ধ করে আবার চেষ্টা করুন।'
                                   );
                                 }}

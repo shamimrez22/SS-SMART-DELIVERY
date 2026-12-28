@@ -1,12 +1,20 @@
-// Dynamic Meta (Facebook) Pixel helper — loads safely only when enabled with a valid numeric Pixel ID.
+// Dynamic Meta (Facebook) Pixel helper — uses Meta's official fbevents.js bootstrap,
+// buffers early events until cloud siteSettings confirm the Pixel ID, and detects ad-blocker failures.
 
 type FbqFn = ((...args: unknown[]) => void) & {
   callMethod?: (...args: unknown[]) => void;
-  queue?: unknown[][];
+  queue?: unknown[];
   push?: (...args: unknown[]) => void;
   loaded?: boolean;
   version?: string;
 };
+
+interface PendingPixelEvent {
+  eventName: string;
+  params?: Record<string, unknown>;
+  options?: { eventID?: string };
+  createdAt: number;
+}
 
 declare global {
   interface Window {
@@ -14,8 +22,14 @@ declare global {
     _fbq?: FbqFn;
     __btActiveFbPixelId?: string;
     __btInitializedFbPixelIds?: Record<string, true>;
+    __btFbPixelScriptStatus?: 'idle' | 'loading' | 'loaded' | 'blocked';
+    __btFbPixelInitialPageViewSent?: Record<string, true>;
   }
 }
+
+const PENDING_MAX = 30;
+const PENDING_TTL_MS = 20_000;
+let pendingEvents: PendingPixelEvent[] = [];
 
 /**
  * Extracts a clean numeric Meta Pixel ID (5–25 digits) whether the user pastes
@@ -40,20 +54,24 @@ export function isFacebookPixelActive(): boolean {
   return typeof window !== 'undefined' && Boolean(window.__btActiveFbPixelId && window.fbq);
 }
 
-function trackSingleEvent(
+export function isFacebookPixelScriptBlocked(): boolean {
+  return typeof window !== 'undefined' && window.__btFbPixelScriptStatus === 'blocked';
+}
+
+function dispatchToFbq(
+  pixelId: string,
   eventName: string,
   params?: Record<string, unknown>,
   options?: { eventID?: string }
 ): boolean {
-  if (!isFacebookPixelActive() || !window.__btActiveFbPixelId) return false;
+  if (typeof window === 'undefined' || !window.fbq) return false;
   try {
-    const pixelId = window.__btActiveFbPixelId;
     if (options?.eventID) {
-      window.fbq?.('trackSingle', pixelId, eventName, params || {}, options);
+      window.fbq('trackSingle', pixelId, eventName, params || {}, options);
     } else if (params) {
-      window.fbq?.('trackSingle', pixelId, eventName, params);
+      window.fbq('trackSingle', pixelId, eventName, params);
     } else {
-      window.fbq?.('trackSingle', pixelId, eventName);
+      window.fbq('trackSingle', pixelId, eventName);
     }
     return true;
   } catch {
@@ -61,60 +79,119 @@ function trackSingleEvent(
   }
 }
 
-export function syncFacebookPixel(enabled: boolean, rawPixelId?: string): void {
+function flushPendingEvents(pixelId: string): void {
+  if (!pendingEvents.length) return;
+  const now = Date.now();
+  const toSend = pendingEvents.filter((ev) => now - ev.createdAt <= PENDING_TTL_MS);
+  pendingEvents = [];
+  for (const ev of toSend) {
+    dispatchToFbq(pixelId, ev.eventName, ev.params, ev.options);
+  }
+}
+
+function trackSingleEvent(
+  eventName: string,
+  params?: Record<string, unknown>,
+  options?: { eventID?: string }
+): boolean {
+  if (typeof window === 'undefined') return false;
+  if (!isFacebookPixelActive() || !window.__btActiveFbPixelId) {
+    // Buffer early events (e.g. direct landing page ViewContent) until cloud settings arrive
+    const now = Date.now();
+    pendingEvents = pendingEvents.filter((ev) => now - ev.createdAt <= PENDING_TTL_MS);
+    if (pendingEvents.length >= PENDING_MAX) pendingEvents.shift();
+    pendingEvents.push({ eventName, params, options, createdAt: now });
+    return false;
+  }
+  return dispatchToFbq(window.__btActiveFbPixelId, eventName, params, options);
+}
+
+function ensureFbqBootstrap(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (!window.fbq) {
+    // Exact official Meta Pixel bootstrap queue using `arguments`
+    const fbq: FbqFn = function () {
+      if (fbq.callMethod) {
+        // eslint-disable-next-line prefer-rest-params
+        fbq.callMethod.apply(fbq, arguments as unknown as unknown[]);
+      } else {
+        // eslint-disable-next-line prefer-rest-params
+        fbq.queue?.push(arguments);
+      }
+    };
+    fbq.push = fbq;
+    fbq.loaded = true;
+    fbq.version = '2.0';
+    fbq.queue = [];
+    window.fbq = fbq;
+    if (!window._fbq) window._fbq = fbq;
+  }
+
+  const existingScript = document.querySelector('script[data-bt-fb-pixel="1"]');
+  if (!existingScript) {
+    window.__btFbPixelScriptStatus = 'loading';
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = 'https://connect.facebook.net/en_US/fbevents.js';
+    script.setAttribute('data-bt-fb-pixel', '1');
+    script.onload = () => {
+      window.__btFbPixelScriptStatus = 'loaded';
+    };
+    script.onerror = () => {
+      window.__btFbPixelScriptStatus = 'blocked';
+    };
+    document.head.appendChild(script);
+  }
+}
+
+export function syncFacebookPixel(
+  enabled: boolean,
+  rawPixelId?: string,
+  authoritative = false
+): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   const pixelId = enabled ? extractFacebookPixelId(rawPixelId) : '';
   if (!pixelId) {
     window.__btActiveFbPixelId = undefined;
+    if (authoritative) {
+      pendingEvents = [];
+    }
     return;
   }
   if (window.__btActiveFbPixelId === pixelId && window.fbq) {
+    flushPendingEvents(pixelId);
     return;
   }
 
   try {
-    if (!window.fbq) {
-      const fbq: FbqFn = function (...args: unknown[]) {
-        if (fbq.callMethod) {
-          fbq.callMethod(...args);
-        } else {
-          fbq.queue?.push(args);
-        }
-      };
-      fbq.push = fbq;
-      fbq.loaded = true;
-      fbq.version = '2.0';
-      fbq.queue = [];
-      window.fbq = fbq;
-      window._fbq = fbq;
-
-      const existingScript = document.querySelector('script[data-bt-fb-pixel="1"]');
-      if (!existingScript) {
-        const script = document.createElement('script');
-        script.async = true;
-        script.src = 'https://connect.facebook.net/en_US/fbevents.js';
-        script.setAttribute('data-bt-fb-pixel', '1');
-        document.head.appendChild(script);
-      }
-    }
-
+    ensureFbqBootstrap();
     if (!window.__btInitializedFbPixelIds) {
       window.__btInitializedFbPixelIds = {};
+    }
+    if (!window.__btFbPixelInitialPageViewSent) {
+      window.__btFbPixelInitialPageViewSent = {};
     }
     window.__btActiveFbPixelId = pixelId;
 
     if (!window.__btInitializedFbPixelIds[pixelId]) {
-      window.fbq('init', pixelId);
+      window.fbq?.('init', pixelId);
       window.__btInitializedFbPixelIds[pixelId] = true;
     }
-    window.fbq('trackSingle', pixelId, 'PageView');
+    if (!window.__btFbPixelInitialPageViewSent[pixelId]) {
+      window.fbq?.('trackSingle', pixelId, 'PageView');
+      window.__btFbPixelInitialPageViewSent[pixelId] = true;
+    }
+    flushPendingEvents(pixelId);
   } catch {
-    // Ignore blocked script errors
+    window.__btFbPixelScriptStatus = 'blocked';
   }
 }
 
 export function sendTestFacebookPixelEvent(): boolean {
-  return trackSingleEvent('PageView', undefined, { eventID: `test-${Date.now()}` });
+  if (!isFacebookPixelActive() || !window.__btActiveFbPixelId) return false;
+  return dispatchToFbq(window.__btActiveFbPixelId, 'PageView', undefined, {
+    eventID: `test-${Date.now()}`,
+  });
 }
 
 export function trackFbPageView(): void {

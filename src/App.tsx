@@ -77,9 +77,12 @@ import {
   syncFacebookPixel,
   trackFbAddToCart,
   trackFbPageView,
-  trackFbViewContent,
 } from './utils/facebookPixel';
-import { getSiteSettings, subscribeSiteSettings } from './utils/siteSettings';
+import {
+  getSiteSettings,
+  isSiteSettingsAuthoritative,
+  subscribeSiteSettings,
+} from './utils/siteSettings';
 import {
   getSpecialOffers,
   hasLiveOffersResolved,
@@ -534,7 +537,11 @@ export default function App() {
 
   // Dynamically load/initialize Meta (Facebook) Pixel when activated in Admin Settings
   useEffect(() => {
-    syncFacebookPixel(Boolean(settings.metaPixelEnabled), settings.metaPixelId);
+    syncFacebookPixel(
+      Boolean(settings.metaPixelEnabled),
+      settings.metaPixelId,
+      isSiteSettingsAuthoritative()
+    );
   }, [settings.metaPixelEnabled, settings.metaPixelId]);
 
   const firstPageViewRef = useRef(true);
@@ -1296,12 +1303,6 @@ export default function App() {
       }
       setAutoLandingProductId(null);
       setActivePage('product');
-      trackFbViewContent({
-        id: prod.id,
-        name: prod.name,
-        price: getDiscountedPrice(prod.price, prod.discountPercent, prod.salePrice),
-        category: prod.category,
-      });
       if (
         pushNavHistory({
           page: 'product',
