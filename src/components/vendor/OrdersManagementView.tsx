@@ -440,10 +440,10 @@ export function OrdersManagementView({
     updateOrder(
       editingOrder.id,
       {
-        customerName: editForm.customerName.trim(),
-        customerPhone: editForm.customerPhone.trim(),
-        city: editForm.city.trim(),
-        address: editForm.address.trim(),
+        customerName: editForm.customerName.trim() || editingOrder.customerName,
+        customerPhone: editForm.customerPhone.trim() || editingOrder.customerPhone,
+        city: editForm.city.trim() || editingOrder.city,
+        address: editForm.address.trim() || editingOrder.address,
         deliveryCharge: delivery,
         discountAmount: discount,
         total: nextTotal,

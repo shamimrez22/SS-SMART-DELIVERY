@@ -82,6 +82,7 @@ import {
 import {
   deleteProductOnServer,
   pushProductsToServer,
+  saveProducts,
   upsertProductOnServer,
 } from '../../utils/productsManager';
 import { subscribeRealtimeEvent } from '../../utils/realtimeSync';
@@ -906,20 +907,25 @@ export function VendorDashboardModal({
     directToLanding: false,
   });
 
+  const prodFormRef = useRef<HTMLFormElement | null>(null);
+
   useEffect(() => {
-    if (categories.length === 0) return;
+    if (categories.length === 0 || editingProdId) return;
     setProdDraft((prev) => {
-      const exists = categories.some(
-        (c) => c.slug === prev.category || c.name === prev.category
+      const target = prev.category.trim().toLowerCase();
+      const matched = categories.find(
+        (c) =>
+          c.slug.trim().toLowerCase() === target ||
+          c.name.trim().toLowerCase() === target
       );
-      if (exists) return prev;
+      if (matched) return prev;
       return {
         ...prev,
         category: categories[0].slug,
         subcategory: '',
       };
     });
-  }, [categories]);
+  }, [categories, editingProdId]);
   const [aiDescLoading, setAiDescLoading] = useState(false);
   const [aiDescError, setAiDescError] = useState('');
   const [enableCustomDelivery, setEnableCustomDelivery] = useState(false);
@@ -970,43 +976,53 @@ export function VendorDashboardModal({
   };
 
   const handleEditProduct = (p: Product) => {
-    setEditingProdId(p.id);
+    const latest = products.find((item) => item.id === p.id) || p;
+    setEditingProdId(latest.id);
     const hasDiscount = Boolean(
-      (typeof p.salePrice === 'number' && p.salePrice > 0 && p.salePrice < p.price) ||
-        (p.discountPercent && p.discountPercent > 0)
+      (typeof latest.salePrice === 'number' && latest.salePrice > 0 && latest.salePrice < latest.price) ||
+        (latest.discountPercent && latest.discountPercent > 0)
     );
     const finalSell = hasDiscount
-      ? getDiscountedPrice(p.price, p.discountPercent, p.salePrice)
-      : p.price;
+      ? getDiscountedPrice(latest.price, latest.discountPercent, latest.salePrice)
+      : latest.price;
     const hasCustomDel =
-      typeof p.dhakaDeliveryCharge === 'number' || typeof p.outsideDeliveryCharge === 'number';
+      typeof latest.dhakaDeliveryCharge === 'number' || typeof latest.outsideDeliveryCharge === 'number';
     setEnableCustomDelivery(hasCustomDel);
     setExtraColors([]);
+    const matchedCat = categories.find(
+      (c) =>
+        c.slug.trim().toLowerCase() === latest.category.trim().toLowerCase() ||
+        c.name.trim().toLowerCase() === latest.category.trim().toLowerCase()
+    );
     setProdDraft({
-      sku: p.sku,
-      postId: p.postId || '',
-      name: p.name,
-      nameEn: p.nameEn,
-      category: p.category,
-      subcategory: p.subcategory || '',
-      unit: p.unit || '1 PCS',
+      sku: latest.sku,
+      postId: latest.postId || '',
+      name: latest.name,
+      nameEn: latest.nameEn || latest.name,
+      category: matchedCat ? matchedCat.slug : latest.category,
+      subcategory: latest.subcategory || '',
+      unit: latest.unit || '1 PCS',
       sellingPrice: String(finalSell),
-      beforeDiscountPrice: hasDiscount ? String(p.price) : '',
+      beforeDiscountPrice: hasDiscount ? String(latest.price) : '',
       dhakaDeliveryCharge:
-        typeof p.dhakaDeliveryCharge === 'number' ? String(p.dhakaDeliveryCharge) : '',
+        typeof latest.dhakaDeliveryCharge === 'number' ? String(latest.dhakaDeliveryCharge) : '',
       outsideDeliveryCharge:
-        typeof p.outsideDeliveryCharge === 'number' ? String(p.outsideDeliveryCharge) : '',
-      stock: String(p.stock),
-      material: p.material || '',
-      origin: p.origin || '',
-      variantsText: (p.variants || []).join(', '),
-      description: p.description,
-      descriptionEn: p.descriptionEn || '',
-      careInstructions: p.careInstructions || '',
-      image: p.image,
-      directToLanding: Boolean(p.directToLanding),
+        typeof latest.outsideDeliveryCharge === 'number' ? String(latest.outsideDeliveryCharge) : '',
+      stock: String(latest.stock),
+      material: latest.material || '',
+      origin: latest.origin || '',
+      variantsText: (latest.variants || []).join(', '),
+      description: latest.description || '',
+      descriptionEn: latest.descriptionEn || '',
+      careInstructions: latest.careInstructions || '',
+      image: latest.image || '',
+      directToLanding: Boolean(latest.directToLanding),
     });
     setAiDescError('');
+    showToast(`এডিট হচ্ছে: ${latest.name}`);
+    window.setTimeout(() => {
+      prodFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
   };
 
   const handleExtraColorImageUpload = async (
@@ -1176,15 +1192,24 @@ export function VendorDashboardModal({
       let updatedProduct: Product | null = null;
       const nextList = products.map((p) => {
         if (p.id !== editingProdId) return p;
+        const preservedExtras = Array.isArray(p.gallery)
+          ? p.gallery.filter((g) => g && g !== p.image && g !== finalImage)
+          : [];
+        const mergedGallery = [finalImage, ...preservedExtras].slice(0, 8);
+        const trimmedName = prodDraft.name.trim();
+        const nextNameEn =
+          prodDraft.nameEn.trim() ||
+          (trimmedName === p.name ? p.nameEn : trimmedName) ||
+          trimmedName;
         updatedProduct = {
           ...p,
           sku: prodDraft.sku.trim() || p.sku,
           postId: prodDraft.postId.trim() || undefined,
-          name: prodDraft.name.trim(),
-          nameEn: prodDraft.nameEn.trim() || prodDraft.name.trim(),
-          category: prodDraft.category,
+          name: trimmedName,
+          nameEn: nextNameEn,
+          category: prodDraft.category || p.category,
           subcategory: prodDraft.subcategory.trim() || undefined,
-          unit: prodDraft.unit.trim() || undefined,
+          unit: prodDraft.unit.trim() || p.unit || undefined,
           price: computedPrice,
           discountPercent: computedDiscount,
           salePrice: computedSalePrice,
@@ -1198,12 +1223,13 @@ export function VendorDashboardModal({
           descriptionEn: prodDraft.descriptionEn.trim() || undefined,
           careInstructions: prodDraft.careInstructions.trim() || undefined,
           image: finalImage,
-          gallery: [finalImage],
+          gallery: mergedGallery,
           directToLanding: Boolean(prodDraft.directToLanding),
         };
         return updatedProduct;
       });
       if (updatedProduct) {
+        saveProducts(nextList, authToken, { skipServerPush: true });
         void upsertProductOnServer(updatedProduct, authToken).then((res) => {
           showToast(
             res.cloudSynced
@@ -1263,6 +1289,7 @@ export function VendorDashboardModal({
       };
     });
     const nextList = [...createdProducts, ...products];
+    saveProducts(nextList, authToken, { skipServerPush: true });
     void Promise.all(createdProducts.map((item) => upsertProductOnServer(item, authToken))).then(
       (results) => {
         const syncedCount = results.filter((r) => r.cloudSynced).length;
@@ -2181,8 +2208,9 @@ export function VendorDashboardModal({
             {section === 'products' && (
               <div className="space-y-5">
                 <form
+                  ref={prodFormRef}
                   onSubmit={handleSaveProduct}
-                  className="bg-[#FAF8F3] border-2 border-[#0F172A] shadow-sm overflow-hidden"
+                  className="bg-[#FAF8F3] border-2 border-[#0F172A] shadow-sm overflow-hidden scroll-mt-4"
                 >
                   {/* Deep Maroon Header Strip */}
                   <div className="bg-[#8B1E2D] text-white px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
@@ -2236,7 +2264,9 @@ export function VendorDashboardModal({
                           onChange={(e) => {
                             const nextSlug = e.target.value;
                             const nextCat = categories.find(
-                              (c) => c.slug === nextSlug || c.name === nextSlug
+                              (c) =>
+                                c.slug.trim().toLowerCase() === nextSlug.trim().toLowerCase() ||
+                                c.name.trim().toLowerCase() === nextSlug.trim().toLowerCase()
                             );
                             const nextSubs = Array.isArray(nextCat?.subcategories)
                               ? nextCat.subcategories
@@ -2249,6 +2279,14 @@ export function VendorDashboardModal({
                           }}
                           className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold text-[#0F172A] focus:bg-white focus:border-[#8B1E2D] focus:outline-none"
                         >
+                          {prodDraft.category &&
+                            !categories.some(
+                              (c) =>
+                                c.slug.trim().toLowerCase() === prodDraft.category.trim().toLowerCase() ||
+                                c.name.trim().toLowerCase() === prodDraft.category.trim().toLowerCase()
+                            ) && (
+                              <option value={prodDraft.category}>{prodDraft.category}</option>
+                            )}
                           {categories.map((c) => (
                             <option key={c.id} value={c.slug}>
                               {c.name}
@@ -2264,12 +2302,21 @@ export function VendorDashboardModal({
                           const selectedCat =
                             categories.find(
                               (c) =>
-                                c.slug === prodDraft.category ||
-                                c.name === prodDraft.category
+                                c.slug.trim().toLowerCase() === prodDraft.category.trim().toLowerCase() ||
+                                c.name.trim().toLowerCase() === prodDraft.category.trim().toLowerCase()
                             ) || categories[0];
-                          const availableSubs = Array.isArray(selectedCat?.subcategories)
+                          const baseSubs = Array.isArray(selectedCat?.subcategories)
                             ? selectedCat.subcategories
                             : [];
+                          const hasCustomExistingSub =
+                            Boolean(prodDraft.subcategory.trim()) &&
+                            !baseSubs.some(
+                              (sub) =>
+                                sub.trim().toLowerCase() === prodDraft.subcategory.trim().toLowerCase()
+                            );
+                          const availableSubs = hasCustomExistingSub
+                            ? [prodDraft.subcategory.trim(), ...baseSubs]
+                            : baseSubs;
                           return (
                             <select
                               value={prodDraft.subcategory}
@@ -2740,15 +2787,31 @@ export function VendorDashboardModal({
                             <Camera className="w-3.5 h-3.5 shrink-0" />
                             <span>LIVE STAMP PREVIEW</span>
                           </div>
-                          {prodDraft.image.trim() && (
-                            <button
-                              type="button"
-                              onClick={() => setProdDraft((p) => ({ ...p, image: '' }))}
-                              className="text-[10px] font-black text-[#8B1E2D] hover:underline cursor-pointer"
-                            >
-                              CLEAR
-                            </button>
-                          )}
+                          <div className="flex items-center gap-2">
+                            {editingProdId && !prodDraft.image.trim() && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const orig = products.find((x) => x.id === editingProdId);
+                                  if (orig?.image) {
+                                    setProdDraft((p) => ({ ...p, image: orig.image }));
+                                  }
+                                }}
+                                className="text-[10px] font-black text-[#007562] hover:underline cursor-pointer"
+                              >
+                                আগের ছবি ফিরিয়ে আনুন
+                              </button>
+                            )}
+                            {prodDraft.image.trim() && (
+                              <button
+                                type="button"
+                                onClick={() => setProdDraft((p) => ({ ...p, image: '' }))}
+                                className="text-[10px] font-black text-[#8B1E2D] hover:underline cursor-pointer"
+                              >
+                                CLEAR
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         <div className="flex-1 min-h-[210px] border-2 border-[#0F172A] bg-white p-2 overflow-hidden flex items-center justify-center">
@@ -2967,8 +3030,21 @@ export function VendorDashboardModal({
                             {p.postId ? ` · POST ID: ${p.postId}` : ''} · {p.category}
                           </div>
                           <div className="text-[12px] font-black text-[#EA580C] tabular-nums">
-                            {formatBDT(p.price)}
-                            {p.discountPercent ? ` (-${p.discountPercent}%)` : ''}
+                            {(() => {
+                              const sellPrice = getDiscountedPrice(p.price, p.discountPercent, p.salePrice);
+                              const hasOff = sellPrice < p.price;
+                              return (
+                                <>
+                                  <span>{formatBDT(sellPrice)}</span>
+                                  {hasOff && (
+                                    <span className="ml-1.5 text-[10.5px] font-semibold text-gray-500 line-through">
+                                      {formatBDT(p.price)}
+                                    </span>
+                                  )}
+                                  {p.discountPercent ? ` (-${p.discountPercent}%)` : ''}
+                                </>
+                              );
+                            })()}
                             {(typeof p.dhakaDeliveryCharge === 'number' ||
                               typeof p.outsideDeliveryCharge === 'number') && (
                               <span className="ml-2 text-[10px] font-bold text-[#007562]">
@@ -3047,6 +3123,9 @@ export function VendorDashboardModal({
                           <button
                             type="button"
                             onClick={async () => {
+                              if (editingProdId === p.id) {
+                                resetProdForm();
+                              }
                               const res = await deleteProductOnServer(p.id, authToken);
                               showToast(
                                 res.cloudSynced
