@@ -1,0 +1,34 @@
+name: Auto Sync Store to GitHub
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: firebase-snapshot-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/sync-firebase-to-github.mjs
+      - run: |
+          if [ -z "$(git status --porcelain -- src/defaults/liveSnapshot.json public/store-assets)" ]; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/defaults/liveSnapshot.json public/store-assets
+          git commit -m "chore: auto-sync live products and images from Firebase"
+          git pull --rebase origin main || true
+          git push origin HEAD:main
