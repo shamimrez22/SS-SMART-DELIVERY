@@ -8,20 +8,15 @@ import {
   subscribeLiveCategoriesFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import {
-  attachStoreWakeupSync,
-  bumpLocalKnownVersionsNow,
-  checkBootMetaChanged,
-  consumeBootCategories,
-  onStoreVersionWakeChange,
-} from './firestoreBoot';
+import { bumpLocalKnownVersionsNow } from './firestoreBoot';
+import { ensureFreshLocalCacheForSnapshot, isFirestoreNewerThanSnapshot } from './snapshotGate';
 
 export const CATEGORIES_STORAGE_KEY = 'bt-categories-v2';
 export const CATEGORIES_UPDATED_EVENT = 'bt-categories-updated';
 export const CATEGORIES_READY_EVENT = 'bt-categories-ready';
 
 let realtimeAttached = false;
-let hydratedFromBoot = false;
+let categoriesStreamAttached = false;
 let cloudCategoriesAuthoritative = false;
 let cloudCategoriesSyncedFlag = false;
 let liveCategoriesResolved = false;
@@ -51,54 +46,42 @@ function persistAndEmit(next: Category[]): void {
 }
 
 function hydrateCategories(): void {
-  if (typeof window === 'undefined') return;
-  if (!hydratedFromBoot) {
-    hydratedFromBoot = true;
-    void checkBootMetaChanged().then(({ metaChanged }) => {
-      if (!metaChanged || cloudCategoriesAuthoritative) return;
-      return consumeBootCategories().then((bootCategories) => {
-        if (bootCategories === null || cloudCategoriesAuthoritative) return;
-        persistAndEmit(bootCategories);
-        markCategoriesResolved();
-      });
-    });
-  }
-
-  if (realtimeAttached) return;
+  if (typeof window === 'undefined' || realtimeAttached) return;
   realtimeAttached = true;
-  attachStoreWakeupSync();
+
+  const attachCategoriesStream = () => {
+    if (categoriesStreamAttached) return;
+    categoriesStreamAttached = true;
+    subscribeLiveCategoriesFromFirestore((remote, serverConfirmed) => {
+      lastCloudCategories = remote;
+      if (remote.length > 0 || cloudCategoriesSyncedFlag || serverConfirmed) {
+        cloudCategoriesAuthoritative = true;
+        persistAndEmit(remote);
+        markCategoriesResolved();
+      }
+    });
+  };
 
   subscribeLiveStoreMetaFromFirestore((meta) => {
     if (meta.categoriesSynced === true) {
       cloudCategoriesSyncedFlag = true;
-      if (lastCloudCategories !== null) {
+    }
+    if (isFirestoreNewerThanSnapshot(meta.updatedAtMs)) {
+      attachCategoriesStream();
+      if (meta.categoriesSynced === true && lastCloudCategories !== null) {
         cloudCategoriesAuthoritative = true;
         persistAndEmit(lastCloudCategories);
         markCategoriesResolved();
       }
-    }
-  });
-
-  subscribeLiveCategoriesFromFirestore((remote, serverConfirmed) => {
-    lastCloudCategories = remote;
-    if (remote.length > 0 || cloudCategoriesSyncedFlag || serverConfirmed) {
+    } else {
       cloudCategoriesAuthoritative = true;
-      persistAndEmit(remote);
       markCategoriesResolved();
     }
-  });
-
-  onStoreVersionWakeChange(() => {
-    void consumeBootCategories().then((fresh) => {
-      if (fresh !== null) {
-        persistAndEmit(fresh);
-        markCategoriesResolved();
-      }
-    });
   });
 }
 
 export function getCategories(): Category[] {
+  ensureFreshLocalCacheForSnapshot();
   if (memoryCategories) return memoryCategories;
   try {
     const raw = localStorage.getItem(CATEGORIES_STORAGE_KEY);

@@ -43,6 +43,12 @@ import {
   type CloudSyncQueueItem,
   type CloudSyncResult,
 } from './cloudSyncQueue';
+import {
+  mirrorDeleteProductFromCloudSql,
+  mirrorOrderToCloudSql,
+  mirrorProductToCloudSql,
+  offloadImageToCloudSql,
+} from './mediaUpload';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type {
   Category,
@@ -418,6 +424,7 @@ export async function saveProductToFirestore(product: Product): Promise<boolean>
   if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
   const docId = sanitizeFirestoreId(product.id);
   const path = `products/${docId}`;
+  const offloadedMainImage = await offloadImageToCloudSql(product.image, 'product', auth.currentUser);
   const payload: Record<string, unknown> = {
     id: docId,
     sku: clampString(product.sku || `SS-${docId.slice(-4)}`, 80) || 'SS-ITEM',
@@ -425,7 +432,7 @@ export async function saveProductToFirestore(product: Product): Promise<boolean>
     category: clampString(product.category, 100) || 'GENERAL',
     price: Math.max(0, Math.min(100000000, Number(product.price) || 0)),
     stock: Math.max(0, Math.min(10000000, Number(product.stock) || 0)),
-    image: sanitizeImageForFirestore(product.image),
+    image: sanitizeImageForFirestore(offloadedMainImage),
     updatedAt: serverTimestamp(),
   };
 
@@ -457,7 +464,8 @@ export async function saveProductToFirestore(product: Product): Promise<boolean>
     const safeGallery: string[] = [];
     let used = 0;
     for (const rawUrl of product.gallery.slice(0, 8)) {
-      const cleaned = sanitizeImageForFirestore(rawUrl);
+      const offloadedUrl = await offloadImageToCloudSql(rawUrl, 'product', auth.currentUser);
+      const cleaned = sanitizeImageForFirestore(offloadedUrl);
       if (!cleaned) continue;
       if (used + cleaned.length > remainingBudget) break;
       safeGallery.push(cleaned);
@@ -489,6 +497,17 @@ export async function saveProductToFirestore(product: Product): Promise<boolean>
       }
     }
     await setDoc(ref, payload, { merge: false });
+    void mirrorProductToCloudSql(
+      {
+        ...product,
+        id: docId,
+        image: String(payload.image || product.image || ''),
+        gallery: Array.isArray(payload.gallery)
+          ? (payload.gallery as string[])
+          : product.gallery,
+      },
+      auth.currentUser
+    );
     return true;
   } catch (error) {
     if (
@@ -511,6 +530,7 @@ export async function deleteProductFromFirestore(productId: string): Promise<boo
   const path = `products/${docId}`;
   try {
     await deleteDoc(doc(db, 'products', docId));
+    void mirrorDeleteProductFromCloudSql(docId, auth.currentUser);
     return true;
   } catch (error) {
     if (
@@ -551,7 +571,8 @@ export async function saveLandingPageToFirestore(lp: LandingPageConfig): Promise
 
   if (lp.subheadline) payload.subheadline = clampString(lp.subheadline, 600);
   if (lp.mainImage) {
-    const safeImg = sanitizeImageForFirestore(lp.mainImage);
+    const offloadedLpImg = await offloadImageToCloudSql(lp.mainImage, 'landing', auth.currentUser);
+    const safeImg = sanitizeImageForFirestore(offloadedLpImg);
     if (safeImg) payload.mainImage = safeImg;
   }
   if (lp.relatedCategory) payload.relatedCategory = clampString(lp.relatedCategory, 100);
@@ -727,6 +748,7 @@ export interface StoreMetaData {
   popupDiscountText?: string;
   promoBannerTitle?: string;
   promoBannerText?: string;
+  updatedAtMs?: number;
 }
 
 export async function saveStoreMetaToFirestore(patch: StoreMetaData): Promise<boolean> {
@@ -799,6 +821,10 @@ export function subscribeLiveStoreMetaFromFirestore(
             typeof raw.promoBannerTitle === 'string' ? raw.promoBannerTitle : undefined,
           promoBannerText:
             typeof raw.promoBannerText === 'string' ? raw.promoBannerText : undefined,
+          updatedAtMs:
+            raw.updatedAt && typeof (raw.updatedAt as { toMillis?: () => number }).toMillis === 'function'
+              ? (raw.updatedAt as { toMillis: () => number }).toMillis()
+              : undefined,
         };
         cachedStoreMeta = parsed;
         storeMetaSubscribers.forEach((fn) => fn(parsed));
@@ -826,12 +852,16 @@ export async function saveCategoryToFirestore(
     name: clampString(cat.name, 160) || 'CATEGORY',
     nameEn: clampString(cat.nameEn || cat.name, 160),
     subtitle: clampString(cat.subtitle, 300),
-    image: sanitizeImageForFirestore(cat.image),
+    image: sanitizeImageForFirestore(
+      await offloadImageToCloudSql(cat.image, 'category', auth.currentUser)
+    ),
     sortOrder: Math.max(0, Math.min(10000, Math.floor(sortOrder))),
     updatedAt: serverTimestamp(),
   };
   if (cat.promoBanner) {
-    const safePromo = sanitizeImageForFirestore(cat.promoBanner);
+    const safePromo = sanitizeImageForFirestore(
+      await offloadImageToCloudSql(cat.promoBanner, 'category', auth.currentUser)
+    );
     if (safePromo) payload.promoBanner = safePromo;
   }
   payload.subcategories = sanitizeStringList(cat.subcategories || [], 30, 80);
@@ -1005,7 +1035,9 @@ export async function saveHeroSlideToFirestore(
     subtitle: clampString(slide.subtitle, 600),
     ctaLabel: clampString(slide.ctaLabel, 80),
     ctaCategory: clampString(slide.ctaCategory, 120),
-    image: sanitizeImageForFirestore(slide.image),
+    image: sanitizeImageForFirestore(
+      await offloadImageToCloudSql(slide.image, 'slide', auth.currentUser)
+    ),
     fullBanner: Boolean(slide.fullBanner),
     gradient: clampString(slide.gradient, 200),
     sortOrder: Math.max(0, Math.min(10000, Math.floor(sortOrder))),
@@ -1304,10 +1336,11 @@ export async function loadProductsFromFirestore(): Promise<Product[]> {
 }
 
 export function subscribeLiveProductsFromFirestore(
-  onUpdate: (products: Product[], hasDocs: boolean, serverConfirmed: boolean) => void
+  onUpdate: (products: Product[], hasDocs: boolean, serverConfirmed: boolean) => void,
+  onError?: (error: unknown) => void
 ): Unsubscribe {
   const path = 'products';
-  const q = query(collection(db, path), where('id', '!=', ''), limit(250));
+  const q = query(collection(db, path), where('id', '!=', ''), limit(500));
   return onSnapshot(
     q,
     { includeMetadataChanges: true },
@@ -1322,6 +1355,7 @@ export function subscribeLiveProductsFromFirestore(
     },
     (error) => {
       console.error('Firestore products live listener failed:', error.code, error.message);
+      onError?.(error);
     }
   );
 }
@@ -1473,15 +1507,15 @@ function toIsoTimestamp(value: unknown, fallback: string): string {
   return fallback;
 }
 
-function sanitizeOrderItemImageForFirestore(raw: unknown, itemCount: number): string {
+function sanitizeOrderItemImageForFirestore(raw: unknown, _itemCount: number): string {
   const str = String(raw ?? '').trim();
   if (!str) return '';
   if (!str.startsWith('data:')) {
     return str.length <= 2000 ? str : '';
   }
-  // Cap embedded data URLs strictly so even multi-item orders stay far under Firestore's 1MB limit
-  const perItemBudget = Math.max(12000, Math.floor(420000 / Math.max(1, itemCount)));
-  return str.length <= perItemBudget ? str : '';
+  // Omit large embedded base64 photos from Firestore order docs so every order stays ~1–2 KB
+  // (enabling 6,000–10,000+ orders/day on the free tier while photos live in Cloud SQL / URLs).
+  return str.length <= 8000 ? str : '';
 }
 
 // --- Firestore Orders (Live Cross-Device Sync + Strict Per-User Isolation) ---
@@ -1596,6 +1630,7 @@ export async function createOrderInFirestore(order: Order): Promise<boolean> {
   try {
     const payload = serializeOrderForFirestore({ ...order, id: docId, status: 'Pending' }, true);
     await setDoc(doc(db, 'orders', docId), payload, { merge: false });
+    void mirrorOrderToCloudSql({ ...order, id: docId, status: 'Pending' }, auth.currentUser);
     return true;
   } catch (error) {
     if (

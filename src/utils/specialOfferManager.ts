@@ -7,20 +7,14 @@ import {
   subscribeLiveHeroSlidesFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import {
-  attachStoreWakeupSync,
-  bumpLocalKnownVersionsNow,
-  checkBootMetaChanged,
-  consumeBootHeroSlides,
-  consumeBootStoreMeta,
-  onStoreVersionWakeChange,
-} from './firestoreBoot';
+import { bumpLocalKnownVersionsNow } from './firestoreBoot';
+import { ensureFreshLocalCacheForSnapshot, isFirestoreNewerThanSnapshot } from './snapshotGate';
 
 export const OFFERS_STORAGE_KEY = 'bt-special-offers-v2';
 export const OFFERS_UPDATED_EVENT = 'bt-offers-updated';
 
 let realtimeAttached = false;
-let hydratedFromBoot = false;
+let slidesStreamAttached = false;
 let cloudOffersAuthoritative = false;
 let cloudOffersSyncedFlag = false;
 let liveOffersResolved = false;
@@ -92,29 +86,21 @@ function applyOfferMetaFields(meta: Record<string, unknown>): void {
 }
 
 function hydrateOffers(): void {
-  if (typeof window === 'undefined') return;
-
-  // Only hit REST heroSlides query if live storeMeta is newer than our baked 0ms snapshot
-  if (!hydratedFromBoot) {
-    hydratedFromBoot = true;
-    void checkBootMetaChanged().then(({ metaChanged }) => {
-      if (!metaChanged || cloudOffersAuthoritative) return;
-      void consumeBootStoreMeta().then((meta) => {
-        if (!meta || cloudOffersAuthoritative) return;
-        if (meta.offersSynced === true) cloudOffersSyncedFlag = true;
-        applyOfferMetaFields(meta);
-      });
-      void consumeBootHeroSlides().then((bootSlides) => {
-        if (bootSlides === null || cloudOffersAuthoritative) return;
-        persistAndEmit({ ...getSpecialOffers(), heroSlides: bootSlides });
-        markOffersResolved();
-      });
-    });
-  }
-
-  if (realtimeAttached) return;
+  if (typeof window === 'undefined' || realtimeAttached) return;
   realtimeAttached = true;
-  attachStoreWakeupSync();
+
+  const attachSlidesStream = () => {
+    if (slidesStreamAttached) return;
+    slidesStreamAttached = true;
+    subscribeLiveHeroSlidesFromFirestore((remoteSlides, serverConfirmed) => {
+      lastCloudSlides = remoteSlides;
+      if (remoteSlides.length > 0 || cloudOffersSyncedFlag || serverConfirmed) {
+        cloudOffersAuthoritative = true;
+        markOffersResolved();
+        persistAndEmit({ ...getSpecialOffers(), heroSlides: remoteSlides });
+      }
+    });
+  };
 
   subscribeLiveStoreMetaFromFirestore((meta) => {
     if (meta.offersSynced === true) {
@@ -123,36 +109,21 @@ function hydrateOffers(): void {
     }
     const metaRecord = meta as Record<string, unknown>;
     applyOfferMetaFields(metaRecord);
-    if (cloudOffersSyncedFlag && lastCloudSlides !== null) {
-      persistAndEmit({ ...getSpecialOffers(), heroSlides: lastCloudSlides });
-      markOffersResolved();
-    }
-  });
-
-  subscribeLiveHeroSlidesFromFirestore((remoteSlides, serverConfirmed) => {
-    lastCloudSlides = remoteSlides;
-    if (remoteSlides.length > 0 || cloudOffersSyncedFlag || serverConfirmed) {
-      cloudOffersAuthoritative = true;
-      markOffersResolved();
-      persistAndEmit({ ...getSpecialOffers(), heroSlides: remoteSlides });
-    }
-  });
-
-  // Wake-up safety net: refresh straight from Firestore REST only when storeMeta updateTime changed
-  onStoreVersionWakeChange(() => {
-    void consumeBootHeroSlides().then((freshSlides) => {
-      if (freshSlides !== null) {
-        persistAndEmit({ ...getSpecialOffers(), heroSlides: freshSlides });
+    if (isFirestoreNewerThanSnapshot(meta.updatedAtMs)) {
+      attachSlidesStream();
+      if (cloudOffersSyncedFlag && lastCloudSlides !== null) {
+        persistAndEmit({ ...getSpecialOffers(), heroSlides: lastCloudSlides });
         markOffersResolved();
       }
-    });
-    void consumeBootStoreMeta().then((meta) => {
-      if (meta) applyOfferMetaFields(meta);
-    });
+    } else {
+      cloudOffersAuthoritative = true;
+      markOffersResolved();
+    }
   });
 }
 
 export function getSpecialOffers(): SpecialOfferSettings {
+  ensureFreshLocalCacheForSnapshot();
   if (memoryOffers) return memoryOffers;
   try {
     const raw = localStorage.getItem(OFFERS_STORAGE_KEY);

@@ -1009,10 +1009,10 @@ export function VendorDashboardModal({
     if (!file) return;
     try {
       const optimized = await optimizeImageFile(file, {
-        maxWidth: 640,
-        maxHeight: 640,
-        quality: 0.72,
-        maxDataUrlLength: 85_000,
+        maxWidth: 560,
+        maxHeight: 560,
+        quality: 0.68,
+        maxDataUrlLength: 48_000,
         fitSquare: true,
       });
       setExtraColors((prev) =>
@@ -1033,10 +1033,10 @@ export function VendorDashboardModal({
       const file = files[i];
       try {
         const optimized = await optimizeImageFile(file, {
-          maxWidth: 640,
-          maxHeight: 640,
-          quality: 0.72,
-          maxDataUrlLength: 85_000,
+          maxWidth: 560,
+          maxHeight: 560,
+          quality: 0.68,
+          maxDataUrlLength: 48_000,
           fitSquare: true,
         });
         if (!mainFilled) {
@@ -1065,10 +1065,10 @@ export function VendorDashboardModal({
     if (!file) return;
     try {
       const optimized = await optimizeImageFile(file, {
-        maxWidth: 640,
-        maxHeight: 640,
-        quality: 0.72,
-        maxDataUrlLength: 85_000,
+        maxWidth: 560,
+        maxHeight: 560,
+        quality: 0.68,
+        maxDataUrlLength: 48_000,
         fitSquare: true,
       });
       setProdDraft((prev) => ({ ...prev, image: optimized }));
@@ -1303,9 +1303,10 @@ export function VendorDashboardModal({
     if (!file) return;
     try {
       const optimized = await optimizeImageFile(file, {
-        maxWidth: 480,
-        maxHeight: 480,
-        quality: 0.78,
+        maxWidth: 360,
+        maxHeight: 360,
+        quality: 0.72,
+        maxDataUrlLength: 42_000,
       });
       setNewCategoryImage(optimized);
       showToast('ক্যাটাগরির ছবি রেডি! ADD CATEGORY চাপুন।');
@@ -1323,9 +1324,10 @@ export function VendorDashboardModal({
     if (!file) return;
     try {
       const optimized = await optimizeImageFile(file, {
-        maxWidth: 480,
-        maxHeight: 480,
-        quality: 0.78,
+        maxWidth: 360,
+        maxHeight: 360,
+        quality: 0.72,
+        maxDataUrlLength: 42_000,
       });
       const next = categoriesDraft.map((c) =>
         c.id === catId ? { ...c, image: optimized } : c
@@ -1497,9 +1499,10 @@ export function VendorDashboardModal({
     if (!file) return;
     try {
       const dataUrl = await optimizeImageFile(file, {
-        maxWidth: 900,
-        maxHeight: 900,
-        quality: 0.78,
+        maxWidth: 720,
+        maxHeight: 720,
+        quality: 0.72,
+        maxDataUrlLength: 90_000,
       });
       setLpDraft((l) => ({ ...l, mainImage: dataUrl }));
       showToast('Landing page main image ready — click Save/Publish!');

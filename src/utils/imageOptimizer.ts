@@ -98,10 +98,10 @@ export async function optimizeImageFile(
   file: File,
   options: OptimizeOptions = {}
 ): Promise<string> {
-  const maxWidth = options.maxWidth ?? 900;
-  const maxHeight = options.maxHeight ?? 900;
-  const quality = options.quality ?? 0.78;
-  const maxDataUrlLength = options.maxDataUrlLength ?? 380_000;
+  const maxWidth = options.maxWidth ?? 720;
+  const maxHeight = options.maxHeight ?? 720;
+  const quality = options.quality ?? 0.72;
+  const maxDataUrlLength = options.maxDataUrlLength ?? 120_000;
   const fitSquare = options.fitSquare ?? false;
   const backgroundColor = options.backgroundColor ?? '#FFFFFF';
   const preserveAlpha = options.preserveAlpha ?? false;

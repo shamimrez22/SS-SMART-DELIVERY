@@ -1,5 +1,5 @@
 {
-  "metaUpdateTime": "2026-12-26T18:01:48.365662Z",
+  "metaUpdateTime": "2026-12-27T15:57:26.664333Z",
   "settingsUpdateTime": "2026-12-26T19:27:18.860492Z",
   "settings": {
     "nagadNumber": "",
@@ -217,36 +217,7 @@
       ]
     }
   ],
-  "products": [
-    {
-      "id": "ss-1798308103147-971",
-      "sku": "35160",
-      "name": "Stylish Design Winter Hoodie",
-      "nameEn": "Stylish Design Winter Hoodie",
-      "category": "MEN'S WINTER",
-      "price": 1080,
-      "discountPercent": 26,
-      "stock": 5,
-      "unit": "1 PCS",
-      "description": "Stylish Design Winter Hoodie",
-      "image": "/store-assets/prod-ss-1798308103147-971.webp",
-      "gallery": [
-        "/store-assets/prod-ss-1798308103147-971-g0.webp"
-      ],
-      "variants": [
-        "M",
-        "L",
-        "XL",
-        "XXL"
-      ],
-      "featured": true,
-      "directToLanding": false,
-      "rating": 5,
-      "reviews": [],
-      "vendorId": "v-rupgonj",
-      "createdAt": "2026-12-26T18:01:43.147Z"
-    }
-  ],
+  "products": [],
   "coupons": [],
   "landingPages": [
     {

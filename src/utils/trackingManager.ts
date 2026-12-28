@@ -1,5 +1,6 @@
 import { getAdminAuthBearerToken } from './adminAuthToken';
 import { readJsonSafe } from './http';
+import { isBackendApiUnavailable, markBackendApiUnavailable } from './mediaUpload';
 
 export type TrackingEventType = 'visit' | 'order' | 'exit';
 
@@ -148,6 +149,8 @@ export function trackLandingEvent(payload: {
     sessionId: payload.sessionId,
   });
 
+  if (isBackendApiUnavailable()) return;
+
   // Use sendBeacon on exits so tab close / navigation still delivers the event
   if (payload.type === 'exit' && typeof navigator !== 'undefined' && navigator.sendBeacon) {
     try {
@@ -165,10 +168,18 @@ export function trackLandingEvent(payload: {
     headers: { 'Content-Type': 'application/json' },
     body,
     keepalive: payload.type === 'exit',
-  }).catch(() => {});
+  })
+    .then((res) => {
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.status === 404 || res.status === 405 || res.status === 503 || ct.includes('text/html')) {
+        markBackendApiUnavailable();
+      }
+    })
+    .catch(() => {});
 }
 
 export async function fetchAdminTrackingStats(authToken?: string): Promise<TrackingSummary> {
+  if (isBackendApiUnavailable()) return readLocalTracking();
   const token = await getAdminAuthBearerToken(authToken);
   if (token) {
     try {
@@ -176,6 +187,11 @@ export async function fetchAdminTrackingStats(authToken?: string): Promise<Track
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store',
       });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.status === 404 || res.status === 405 || res.status === 503 || ct.includes('text/html')) {
+        markBackendApiUnavailable();
+        return readLocalTracking();
+      }
       const parsed = await readJsonSafe<{ tracking?: TrackingSummary }>(res);
       if (parsed.ok && parsed.data?.tracking) {
         return pruneTrackingSummary(parsed.data.tracking).summary;
@@ -193,6 +209,7 @@ export async function resetAdminTrackingStats(authToken?: string): Promise<boole
   } catch {
     // ignore
   }
+  if (isBackendApiUnavailable()) return false;
   const token = await getAdminAuthBearerToken(authToken);
   if (!token) return false;
   try {

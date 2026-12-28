@@ -9,6 +9,7 @@ import { generateOrderId } from './formatters';
 import { readJsonSafe } from './http';
 import { getAdminAuthBearerToken } from './adminAuthToken';
 import { extractLocalCustomerUserId, isLocalCustomerToken } from './localAuth';
+import { isBackendApiUnavailable, markBackendApiUnavailable } from './mediaUpload';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
 
 export const ORDERS_STORAGE_KEY = 'bt-orders-v2';
@@ -125,18 +126,23 @@ export function saveOrders(orders: Order[]): Order[] {
 export type CheckoutOrderPayload = Omit<Order, 'id' | 'status' | 'createdAt' | 'updatedAt'>;
 
 async function postOrderToServer(order: Order, customerToken?: string | null): Promise<void> {
+  if (isBackendApiUnavailable()) return;
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (customerToken) {
       headers.Authorization = `Bearer ${customerToken}`;
     }
     const body = JSON.stringify(order);
-    await fetch('/api/orders', {
+    const res = await fetch('/api/orders', {
       method: 'POST',
       headers,
       body,
       keepalive: body.length < 60_000,
     });
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.status === 404 || res.status === 405 || res.status === 503 || ct.includes('text/html')) {
+      markBackendApiUnavailable();
+    }
   } catch {
     // Offline fallback: order stays persisted locally
   }
@@ -177,6 +183,7 @@ export async function syncAdminOrdersFromServer(
   authToken?: string | null,
   force = false
 ): Promise<Order[] | null> {
+  if (isBackendApiUnavailable()) return null;
   const token = await getAdminAuthBearerToken(authToken);
   if (!token) return null;
   if (ordersCloudAuthoritative && !force) return null;
@@ -185,6 +192,11 @@ export async function syncAdminOrdersFromServer(
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
     });
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.status === 404 || res.status === 405 || res.status === 503 || ct.includes('text/html')) {
+      markBackendApiUnavailable();
+      return null;
+    }
     const parsed = await readJsonSafe<{ orders?: Order[] }>(res);
     if (!parsed.ok || !Array.isArray(parsed.data?.orders)) return null;
     if (ordersCloudAuthoritative && !force) return null;
@@ -200,6 +212,7 @@ export async function updateOrderOnServer(
   patch: Partial<Order>,
   authToken?: string | null
 ): Promise<void> {
+  if (isBackendApiUnavailable()) return;
   const token = await getAdminAuthBearerToken(authToken);
   if (!token) return;
   try {
@@ -220,6 +233,7 @@ export async function deleteOrderOnServer(
   orderId: string,
   authToken?: string | null
 ): Promise<void> {
+  if (isBackendApiUnavailable()) return;
   const token = await getAdminAuthBearerToken(authToken);
   if (!token) return;
   try {
@@ -238,6 +252,7 @@ export async function bulkOrdersOnServer(
   authToken?: string | null,
   status?: OrderStatus
 ): Promise<void> {
+  if (isBackendApiUnavailable()) return;
   const token = await getAdminAuthBearerToken(authToken);
   if (!token || ids.length === 0) return;
   try {

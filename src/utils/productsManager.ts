@@ -7,14 +7,14 @@ import {
   subscribeLiveProductsFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import {
-  attachStoreWakeupSync,
-  bumpLocalKnownVersionsNow,
-  checkBootMetaChanged,
-  consumeBootProducts,
-  onStoreVersionWakeChange,
-} from './firestoreBoot';
+import { bumpLocalKnownVersionsNow } from './firestoreBoot';
+import { isBackendApiUnavailable, markBackendApiUnavailable } from './mediaUpload';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
+import {
+  didPruneStaleCachesThisBoot,
+  ensureFreshLocalCacheForSnapshot,
+  isFirestoreNewerThanSnapshot,
+} from './snapshotGate';
 
 export const PRODUCTS_STORAGE_KEY = 'bt-products-v2';
 const PRODUCTS_FAST_CACHE_KEY = 'bt-products-top-v1';
@@ -23,8 +23,8 @@ export const PRODUCTS_READY_EVENT = 'bt-products-ready';
 
 let memoryCache: Product[] | null = null;
 let hydratedFromIdb = false;
-let hydratedFromBoot = false;
 let realtimeAttached = false;
+let productsStreamAttached = false;
 let cloudProductsAuthoritative = false;
 let cloudProductsSyncedFlag = false;
 let liveProductsResolved = false;
@@ -136,6 +136,7 @@ function persistAndEmit(next: Product[]): void {
 }
 
 function readInitialSync(): Product[] {
+  ensureFreshLocalCacheForSnapshot();
   if (memoryCache) return memoryCache;
   try {
     const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
@@ -178,23 +179,6 @@ export function hasPersistedProductCache(): boolean {
   }
 }
 
-function mergeWithExistingDetails(incoming: Product[]): Product[] {
-  const existing = readInitialSync();
-  if (existing.length === 0) return incoming;
-  const byId = new Map(existing.map((p) => [p.id, p]));
-  return incoming.map((p) => {
-    const prev = byId.get(p.id);
-    if (!prev) return p;
-    return {
-      ...p,
-      description: p.description || prev.description,
-      descriptionEn: p.descriptionEn || prev.descriptionEn,
-      careInstructions: p.careInstructions || prev.careInstructions,
-      gallery: p.gallery?.length ? p.gallery : prev.gallery,
-    };
-  });
-}
-
 export function hydrateProductsFromDB(): void {
   if (!hydratedFromIdb && typeof window !== 'undefined') {
     hydratedFromIdb = true;
@@ -211,6 +195,7 @@ export function hydrateProductsFromDB(): void {
     void idbGet<Product[]>(PRODUCTS_STORAGE_KEY).then((stored) => {
       if (
         !explicitlyEmpty &&
+        !didPruneStaleCachesThisBoot() &&
         Array.isArray(stored) &&
         stored.length > 0 &&
         !cloudProductsAuthoritative
@@ -222,57 +207,73 @@ export function hydrateProductsFromDB(): void {
     });
   }
 
-  // Only hit REST products query if live storeMeta is newer than our baked 0ms snapshot
-  if (!hydratedFromBoot && typeof window !== 'undefined') {
-    hydratedFromBoot = true;
-    void checkBootMetaChanged().then(({ metaChanged }) => {
-      if (!metaChanged || cloudProductsAuthoritative) return;
-      return consumeBootProducts().then((bootProducts) => {
-        if (bootProducts === null || cloudProductsAuthoritative) return;
-        const merged = mergeWithExistingDetails(bootProducts);
-        persistAndEmit(merged);
-        markProductsResolved();
-      });
-    });
-  }
-
   if (!realtimeAttached && typeof window !== 'undefined') {
     realtimeAttached = true;
-    attachStoreWakeupSync();
 
-    // Shared singleton storeMeta listener — syncs even when the very last product is deleted
+    const attachProductsStream = () => {
+      if (productsStreamAttached) return;
+      productsStreamAttached = true;
+
+      // Live real-time Firestore stream attached ONLY when cloud is newer than GitHub LIVE_SNAPSHOT
+      subscribeLiveProductsFromFirestore(
+        (remoteProducts, hasDocs, serverConfirmed) => {
+          const sorted = [...remoteProducts].sort(
+            (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+          );
+          lastCloudProducts = sorted;
+          if (hasDocs || cloudProductsSyncedFlag || serverConfirmed) {
+            cloudProductsAuthoritative = true;
+            persistAndEmit(sorted);
+            markProductsResolved();
+          }
+        },
+        () => {
+          if (isBackendApiUnavailable()) {
+            markProductsResolved();
+            return;
+          }
+          void fetch('/api/sql/products')
+            .then((r) => {
+              const ct = (r.headers.get('content-type') || '').toLowerCase();
+              if (r.status === 404 || r.status === 405 || r.status === 503 || ct.includes('text/html')) {
+                markBackendApiUnavailable();
+                return null;
+              }
+              return r.ok ? r.json() : null;
+            })
+            .then((json: { products?: Product[]; configured?: boolean } | null) => {
+              if (json?.configured && Array.isArray(json.products) && !cloudProductsAuthoritative) {
+                persistAndEmit(json.products);
+              }
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              markProductsResolved();
+            });
+        }
+      );
+    };
+
+    // Shared singleton storeMeta listener (only ~1 read unit) — skips full products read when LIVE_SNAPSHOT matches
     subscribeLiveStoreMetaFromFirestore((meta) => {
       if (meta.productsSynced === true) {
         cloudProductsSyncedFlag = true;
-        if (lastCloudProducts !== null) {
+      }
+      if (isFirestoreNewerThanSnapshot(meta.updatedAtMs)) {
+        attachProductsStream();
+        if (meta.productsSynced === true && lastCloudProducts !== null) {
           cloudProductsAuthoritative = true;
           persistAndEmit(lastCloudProducts);
           markProductsResolved();
         }
-      }
-    });
-
-    // Live real-time Firestore stream across ALL browsers & devices
-    subscribeLiveProductsFromFirestore((remoteProducts, hasDocs, serverConfirmed) => {
-      const sorted = [...remoteProducts].sort(
-        (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
-      );
-      lastCloudProducts = sorted;
-      if (hasDocs || cloudProductsSyncedFlag || serverConfirmed) {
+      } else {
+        // GitHub LIVE_SNAPSHOT is already up-to-date — serve instantly with zero extra Firestore reads
         cloudProductsAuthoritative = true;
-        persistAndEmit(sorted);
+        if (!memoryCache) {
+          memoryCache = LIVE_SNAPSHOT.products;
+        }
         markProductsResolved();
       }
-    });
-
-    // Wake-up safety net: refresh straight from Firestore REST only when storeMeta updateTime changed
-    onStoreVersionWakeChange(() => {
-      void consumeBootProducts().then((fresh) => {
-        if (!fresh) return;
-        const next = cloudProductsAuthoritative ? mergeWithExistingDetails(fresh) : fresh;
-        persistAndEmit(next);
-        markProductsResolved();
-      });
     });
   }
 }

@@ -35,6 +35,18 @@ import {
   upsertSupabasePaymentMessage,
   upsertSupabaseProduct,
 } from './src/lib/supabaseDb.ts';
+import { isCloudSqlConfigured } from './src/db/index.ts';
+import {
+  deleteProductFromCloudSql,
+  getCloudSqlSummary,
+  getMediaAssetById,
+  listOrdersFromCloudSql,
+  listProductsFromCloudSql,
+  saveMediaAssetFromDataUrl,
+  upsertOrderInCloudSql,
+  upsertProductInCloudSql,
+  upsertUserFromFirebase,
+} from './src/db/storeRepo.ts';
 import { isDecodedFirebaseAdmin, tryVerifyFirebaseToken } from './src/middleware/auth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2398,6 +2410,176 @@ async function createServer(): Promise<void> {
       res.status(404).end();
     }
   };
+
+  // --- Cloud SQL (PostgreSQL) Media Assets, Products (500+) & Dual-Sync Orders ---
+  const sqlMediaCache = new Map<string, { buf: Buffer; mimeType: string }>();
+  const SQL_MEDIA_CACHE_MAX = 120;
+  let sqlProductsCache: { rows: Record<string, unknown>[]; expiresAt: number } | null = null;
+  const SQL_PRODUCTS_CACHE_TTL_MS = 60_000;
+
+  app.get('/api/media/:id', async (req, res) => {
+    if (!isCloudSqlConfigured()) {
+      res.status(404).end();
+      return;
+    }
+    const id = String(req.params.id || '').trim();
+    const cached = sqlMediaCache.get(id);
+    if (cached) {
+      res.setHeader('Content-Type', cached.mimeType);
+      res.setHeader('Content-Length', String(cached.buf.length));
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.status(200).end(cached.buf);
+      return;
+    }
+    try {
+      const asset = await getMediaAssetById(id);
+      if (!asset) {
+        res.status(404).end();
+        return;
+      }
+      const buf = Buffer.from(asset.dataBase64, 'base64');
+      if (buf.length <= 450_000) {
+        if (sqlMediaCache.size >= SQL_MEDIA_CACHE_MAX) {
+          const firstKey = sqlMediaCache.keys().next().value;
+          if (firstKey) sqlMediaCache.delete(firstKey);
+        }
+        sqlMediaCache.set(id, { buf, mimeType: asset.mimeType });
+      }
+      res.setHeader('Content-Type', asset.mimeType);
+      res.setHeader('Content-Length', String(buf.length));
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.status(200).end(buf);
+    } catch (error) {
+      console.error('GET /api/media/:id error:', error);
+      res.status(500).json({ error: 'Failed to load image.' });
+    }
+  });
+
+  app.post('/api/admin/media', requireAdminAuth, largeJson, async (req, res) => {
+    if (!isCloudSqlConfigured()) {
+      res.status(503).json({ error: 'Cloud SQL storage is not configured.' });
+      return;
+    }
+    const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
+    const kind = typeof req.body?.kind === 'string' ? req.body.kind : 'product';
+    if (!dataUrl) {
+      res.status(400).json({ error: 'Image dataUrl is required.' });
+      return;
+    }
+    try {
+      const saved = await saveMediaAssetFromDataUrl(dataUrl, kind);
+      res.status(201).json({ ok: true, ...saved });
+    } catch (error) {
+      console.error('POST /api/admin/media error:', error);
+      const message = error instanceof Error ? error.message : 'Failed to store uploaded image.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.get('/api/sql/products', async (_req, res) => {
+    if (!isCloudSqlConfigured()) {
+      res.json({ products: [], configured: false });
+      return;
+    }
+    if (sqlProductsCache && sqlProductsCache.expiresAt > Date.now()) {
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+      res.json({ products: sqlProductsCache.rows, configured: true });
+      return;
+    }
+    try {
+      const rows = await listProductsFromCloudSql(600);
+      sqlProductsCache = {
+        rows: rows as unknown as Record<string, unknown>[],
+        expiresAt: Date.now() + SQL_PRODUCTS_CACHE_TTL_MS,
+      };
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+      res.json({ products: rows, configured: true });
+    } catch (error) {
+      console.error('GET /api/sql/products error:', error);
+      res.status(500).json({ error: 'Failed to fetch products.' });
+    }
+  });
+
+  app.post('/api/sql/products', requireAdminAuth, largeJson, async (req, res) => {
+    if (!isCloudSqlConfigured()) {
+      res.status(503).json({ error: 'Cloud SQL is not configured.' });
+      return;
+    }
+    try {
+      const row = await upsertProductInCloudSql((req.body || {}) as Record<string, unknown>);
+      sqlProductsCache = null;
+      res.status(200).json({ ok: true, id: row.id });
+    } catch (error) {
+      console.error('POST /api/sql/products error:', error);
+      const message = error instanceof Error ? error.message : 'Failed to save product.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.delete('/api/sql/products/:id', requireAdminAuth, async (req, res) => {
+    if (!isCloudSqlConfigured()) {
+      res.status(503).json({ error: 'Cloud SQL is not configured.' });
+      return;
+    }
+    try {
+      await deleteProductFromCloudSql(String(req.params.id || ''));
+      sqlProductsCache = null;
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('DELETE /api/sql/products/:id error:', error);
+      res.status(500).json({ error: 'Failed to delete product.' });
+    }
+  });
+
+  app.post('/api/sql/orders', orderSubmitLimiter, standardJson, async (req, res) => {
+    if (!isCloudSqlConfigured()) {
+      res.status(503).json({ error: 'Cloud SQL is not configured.' });
+      return;
+    }
+    const token = extractBearerToken(req);
+    const decoded = token ? await tryVerifyFirebaseToken(token) : null;
+    try {
+      if (decoded?.uid && decoded.email) {
+        await upsertUserFromFirebase(decoded.uid, decoded.email, decoded.name || null);
+      }
+      const row = await upsertOrderInCloudSql(
+        (req.body || {}) as Record<string, unknown>,
+        decoded?.uid || null
+      );
+      res.status(201).json({ ok: true, id: row.id });
+    } catch (error) {
+      console.error('POST /api/sql/orders error:', error);
+      res.status(500).json({ error: 'Failed to save order.' });
+    }
+  });
+
+  app.get('/api/admin/sql/orders', requireAdminAuth, async (_req, res) => {
+    if (!isCloudSqlConfigured()) {
+      res.json({ orders: [], configured: false });
+      return;
+    }
+    try {
+      const rows = await listOrdersFromCloudSql(500);
+      res.json({ orders: rows, configured: true });
+    } catch (error) {
+      console.error('GET /api/admin/sql/orders error:', error);
+      res.status(500).json({ error: 'Failed to fetch orders.' });
+    }
+  });
+
+  app.get('/api/admin/sql/summary', requireAdminAuth, async (_req, res) => {
+    if (!isCloudSqlConfigured()) {
+      res.json({ configured: false, mediaCount: 0, mediaTotalBytes: 0, productsCount: 0, ordersCount: 0 });
+      return;
+    }
+    try {
+      const summary = await getCloudSqlSummary();
+      res.json(summary);
+    } catch (error) {
+      console.error('GET /api/admin/sql/summary error:', error);
+      res.status(500).json({ error: 'Failed to load database summary.' });
+    }
+  });
 
   app.get('/api/og-image/product/:key', async (req, res) => {
     const key = String(req.params.key || '');

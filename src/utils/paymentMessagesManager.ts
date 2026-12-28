@@ -5,6 +5,7 @@ import {
   savePaymentMessageToFirestore,
   updatePaymentMessageStatusInFirestore,
 } from './firebase';
+import { isBackendApiUnavailable, markBackendApiUnavailable } from './mediaUpload';
 
 const STORAGE_KEY = 'bt-payment-messages-v1';
 const UPDATE_EVENT = 'bt-payment-messages-updated';
@@ -97,15 +98,22 @@ export async function submitPaymentMessage(input: {
   writeStorage([msg, ...readStorage().filter((m) => m.id !== msg.id)]);
 
   let serverOk = false;
-  try {
-    const res = await fetch('/api/payment-messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(msg),
-    });
-    serverOk = res.ok;
-  } catch {
-    // Offline fallback
+  if (!isBackendApiUnavailable()) {
+    try {
+      const res = await fetch('/api/payment-messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(msg),
+      });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.status === 404 || res.status === 405 || res.status === 503 || ct.includes('text/html')) {
+        markBackendApiUnavailable();
+      } else {
+        serverOk = res.ok;
+      }
+    } catch {
+      // Offline fallback
+    }
   }
 
   let cloudSynced = false;
@@ -120,6 +128,7 @@ export async function submitPaymentMessage(input: {
 export async function syncAdminPaymentMessagesFromServer(
   authToken?: string | null
 ): Promise<PaymentMessage[] | null> {
+  if (isBackendApiUnavailable()) return null;
   const token = await getAdminAuthBearerToken(authToken);
   if (!token) return null;
   try {
@@ -127,6 +136,11 @@ export async function syncAdminPaymentMessagesFromServer(
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
     });
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.status === 404 || res.status === 405 || res.status === 503 || ct.includes('text/html')) {
+      markBackendApiUnavailable();
+      return null;
+    }
     if (!res.ok) return null;
     const data = (await res.json()) as { messages?: PaymentMessage[] };
     if (!Array.isArray(data.messages)) return null;
@@ -148,7 +162,7 @@ export async function togglePaymentMessageStatus(
   writeStorage(
     readStorage().map((m) => (m.id === id ? { ...m, status: nextStatus, updatedAt: now } : m))
   );
-  const token = await getAdminAuthBearerToken(authToken);
+  const token = isBackendApiUnavailable() ? null : await getAdminAuthBearerToken(authToken);
   if (token) {
     void fetch(`/api/admin/payment-messages/${encodeURIComponent(id)}`, {
       method: 'PUT',
@@ -171,7 +185,7 @@ export async function removePaymentMessage(
   authToken?: string | null
 ): Promise<void> {
   writeStorage(readStorage().filter((m) => m.id !== id));
-  const token = await getAdminAuthBearerToken(authToken);
+  const token = isBackendApiUnavailable() ? null : await getAdminAuthBearerToken(authToken);
   if (token) {
     void fetch(`/api/admin/payment-messages/${encodeURIComponent(id)}`, {
       method: 'DELETE',

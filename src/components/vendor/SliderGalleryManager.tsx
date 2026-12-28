@@ -60,10 +60,10 @@ export function SliderGalleryManager({
     setUploading(true);
     try {
       const optimized = await optimizeImageFile(file, {
-        maxWidth: 1400,
-        maxHeight: 620,
-        quality: 0.78,
-        maxDataUrlLength: 380_000,
+        maxWidth: 1200,
+        maxHeight: 520,
+        quality: 0.72,
+        maxDataUrlLength: 140_000,
       });
       setDraft((prev) => ({
         ...prev,

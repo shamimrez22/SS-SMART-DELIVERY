@@ -7,19 +7,14 @@ import {
   subscribeLiveCouponsFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import {
-  attachStoreWakeupSync,
-  bumpLocalKnownVersionsNow,
-  checkBootMetaChanged,
-  consumeBootCoupons,
-  onStoreVersionWakeChange,
-} from './firestoreBoot';
+import { bumpLocalKnownVersionsNow } from './firestoreBoot';
+import { ensureFreshLocalCacheForSnapshot, isFirestoreNewerThanSnapshot } from './snapshotGate';
 
 export const COUPONS_STORAGE_KEY = 'bt-coupons-v2';
 export const COUPONS_UPDATED_EVENT = 'bt-coupons-updated';
 
 let realtimeAttached = false;
-let hydratedFromBoot = false;
+let couponsStreamAttached = false;
 let cloudCouponsAuthoritative = false;
 let cloudCouponsSyncedFlag = false;
 let lastCloudCoupons: CouponDefinition[] | null = null;
@@ -36,48 +31,39 @@ function persistAndEmit(next: CouponDefinition[]): void {
 }
 
 function hydrateCoupons(): void {
-  if (typeof window === 'undefined') return;
-  if (!hydratedFromBoot) {
-    hydratedFromBoot = true;
-    void checkBootMetaChanged().then(({ metaChanged }) => {
-      if (!metaChanged || cloudCouponsAuthoritative) return;
-      return consumeBootCoupons().then((bootCoupons) => {
-        if (bootCoupons === null || cloudCouponsAuthoritative) return;
-        persistAndEmit(bootCoupons);
-      });
-    });
-  }
-
-  if (realtimeAttached) return;
+  if (typeof window === 'undefined' || realtimeAttached) return;
   realtimeAttached = true;
-  attachStoreWakeupSync();
+
+  const attachCouponsStream = () => {
+    if (couponsStreamAttached) return;
+    couponsStreamAttached = true;
+    subscribeLiveCouponsFromFirestore((remote, serverConfirmed) => {
+      lastCloudCoupons = remote;
+      if (remote.length > 0 || cloudCouponsSyncedFlag || serverConfirmed) {
+        cloudCouponsAuthoritative = true;
+        persistAndEmit(remote);
+      }
+    });
+  };
 
   subscribeLiveStoreMetaFromFirestore((meta) => {
     if (meta.couponsSynced === true) {
       cloudCouponsSyncedFlag = true;
-      if (lastCloudCoupons !== null) {
+    }
+    if (isFirestoreNewerThanSnapshot(meta.updatedAtMs)) {
+      attachCouponsStream();
+      if (meta.couponsSynced === true && lastCloudCoupons !== null) {
         cloudCouponsAuthoritative = true;
         persistAndEmit(lastCloudCoupons);
       }
-    }
-  });
-
-  subscribeLiveCouponsFromFirestore((remote, serverConfirmed) => {
-    lastCloudCoupons = remote;
-    if (remote.length > 0 || cloudCouponsSyncedFlag || serverConfirmed) {
+    } else {
       cloudCouponsAuthoritative = true;
-      persistAndEmit(remote);
     }
-  });
-
-  onStoreVersionWakeChange(() => {
-    void consumeBootCoupons().then((fresh) => {
-      if (fresh !== null) persistAndEmit(fresh);
-    });
   });
 }
 
 export function getCoupons(): CouponDefinition[] {
+  ensureFreshLocalCacheForSnapshot();
   if (memoryCoupons) return memoryCoupons;
   try {
     const raw = localStorage.getItem(COUPONS_STORAGE_KEY);

@@ -8,14 +8,13 @@ import {
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
 import { getDiscountedPrice } from './formatters';
-import {
-  attachStoreWakeupSync,
-  bumpLocalKnownVersionsNow,
-  checkBootMetaChanged,
-  consumeBootLandingPages,
-  onStoreVersionWakeChange,
-} from './firestoreBoot';
+import { bumpLocalKnownVersionsNow } from './firestoreBoot';
 import { idbGet, idbSet, safeLocalSet, slugifyText } from './scaledStore';
+import {
+  didPruneStaleCachesThisBoot,
+  ensureFreshLocalCacheForSnapshot,
+  isFirestoreNewerThanSnapshot,
+} from './snapshotGate';
 
 export const LANDING_PAGES_STORAGE_KEY = 'bt-landing-pages-v2';
 export const LANDING_PAGES_UPDATED_EVENT = 'bt-landing-pages-updated';
@@ -45,8 +44,8 @@ export const DEFAULT_LANDING_PAGES: LandingPageConfig[] = [
 
 let memoryPages: LandingPageConfig[] | null = null;
 let hydratedFromIdb = false;
-let hydratedFromBoot = false;
 let realtimeAttached = false;
+let lpStreamAttached = false;
 let cloudLpAuthoritative = false;
 let cloudLpSyncedFlag = false;
 let lastCloudPages: LandingPageConfig[] | null = null;
@@ -108,8 +107,20 @@ export function resolveProductLandingPage(
 export function hydrateLandingPagesFromDB(): void {
   if (!hydratedFromIdb && typeof window !== 'undefined') {
     hydratedFromIdb = true;
+    let explicitlyEmpty = false;
+    try {
+      const raw = localStorage.getItem(LANDING_PAGES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length === 0) explicitlyEmpty = true;
+      }
+    } catch {
+      // ignore
+    }
     void idbGet<LandingPageConfig[]>(LANDING_PAGES_STORAGE_KEY).then((stored) => {
       if (
+        !explicitlyEmpty &&
+        !didPruneStaleCachesThisBoot() &&
         Array.isArray(stored) &&
         stored.length > 0 &&
         !cloudLpAuthoritative
@@ -120,46 +131,37 @@ export function hydrateLandingPagesFromDB(): void {
     });
   }
 
-  if (!hydratedFromBoot && typeof window !== 'undefined') {
-    hydratedFromBoot = true;
-    void checkBootMetaChanged().then(({ metaChanged }) => {
-      if (!metaChanged || cloudLpAuthoritative) return;
-      return consumeBootLandingPages().then((bootPages) => {
-        if (bootPages === null || cloudLpAuthoritative) return;
-        persistAndEmit(bootPages);
-      });
-    });
-  }
-
   if (!realtimeAttached && typeof window !== 'undefined') {
     realtimeAttached = true;
-    attachStoreWakeupSync();
+
+    const attachLpStream = () => {
+      if (lpStreamAttached) return;
+      lpStreamAttached = true;
+      subscribeLiveLandingPagesFromFirestore((remotePages, hasDocs, serverConfirmed) => {
+        const sorted = [...remotePages].sort(
+          (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+        );
+        lastCloudPages = sorted;
+        if (hasDocs || cloudLpSyncedFlag || serverConfirmed) {
+          cloudLpAuthoritative = true;
+          persistAndEmit(sorted);
+        }
+      });
+    };
 
     subscribeLiveStoreMetaFromFirestore((meta) => {
       if (meta.landingPagesSynced === true) {
         cloudLpSyncedFlag = true;
-        if (lastCloudPages !== null) {
+      }
+      if (isFirestoreNewerThanSnapshot(meta.updatedAtMs)) {
+        attachLpStream();
+        if (meta.landingPagesSynced === true && lastCloudPages !== null) {
           cloudLpAuthoritative = true;
           persistAndEmit(lastCloudPages);
         }
-      }
-    });
-
-    subscribeLiveLandingPagesFromFirestore((remotePages, hasDocs, serverConfirmed) => {
-      const sorted = [...remotePages].sort(
-        (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
-      );
-      lastCloudPages = sorted;
-      if (hasDocs || cloudLpSyncedFlag || serverConfirmed) {
+      } else {
         cloudLpAuthoritative = true;
-        persistAndEmit(sorted);
       }
-    });
-
-    onStoreVersionWakeChange(() => {
-      void consumeBootLandingPages().then((fresh) => {
-        if (fresh !== null) persistAndEmit(fresh);
-      });
     });
   }
 }
@@ -172,6 +174,7 @@ export async function pushLandingPagesToServer(
 }
 
 export function getLandingPages(): LandingPageConfig[] {
+  ensureFreshLocalCacheForSnapshot();
   if (memoryPages) return memoryPages;
   try {
     const raw = localStorage.getItem(LANDING_PAGES_STORAGE_KEY);

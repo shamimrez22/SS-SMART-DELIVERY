@@ -5,19 +5,11 @@ import {
   saveSiteSettingsToFirestore,
   subscribeLiveSiteSettingsFromFirestore,
 } from './firebase';
-import {
-  attachStoreWakeupSync,
-  bumpLocalKnownVersionsNow,
-  checkBootMetaChanged,
-  consumeBootSiteSettings,
-  fetchFreshSiteSettingsFromRest,
-  onStoreVersionWakeChange,
-} from './firestoreBoot';
+import { bumpLocalKnownVersionsNow } from './firestoreBoot';
 
 export const SITE_SETTINGS_STORAGE_KEY = 'ss-site-settings-v3';
 export const SITE_SETTINGS_EVENT = 'site-settings-changed';
 
-let hydratedFromBoot = false;
 let realtimeAttached = false;
 let cloudSettingsAuthoritative = false;
 let memorySettings: SiteSettings | null = null;
@@ -129,34 +121,14 @@ export function getSiteSettings(): SiteSettings {
 }
 
 export function hydrateSiteSettingsFromServer(): void {
-  if (typeof window === 'undefined') return;
-  if (!hydratedFromBoot) {
-    hydratedFromBoot = true;
-    void checkBootMetaChanged().then(({ settingsChanged }) => {
-      if (!settingsChanged || cloudSettingsAuthoritative) return;
-      return consumeBootSiteSettings().then((bootSettings) => {
-        if (!bootSettings || cloudSettingsAuthoritative) return;
-        applyIncomingSettings(bootSettings);
-      });
-    });
-  }
+  if (typeof window === 'undefined' || realtimeAttached) return;
+  realtimeAttached = true;
 
-  if (!realtimeAttached) {
-    realtimeAttached = true;
-    attachStoreWakeupSync();
-
-    // Real-time push from Firestore cloud across ALL browsers
-    subscribeLiveSiteSettingsFromFirestore((remoteSettings) => {
-      cloudSettingsAuthoritative = true;
-      applyIncomingSettings(remoteSettings);
-    });
-
-    onStoreVersionWakeChange(() => {
-      void fetchFreshSiteSettingsFromRest().then((fresh) => {
-        if (fresh) applyIncomingSettings(fresh);
-      });
-    });
-  }
+  // Real-time push from Firestore cloud across ALL browsers (single read source)
+  subscribeLiveSiteSettingsFromFirestore((remoteSettings) => {
+    cloudSettingsAuthoritative = true;
+    applyIncomingSettings(remoteSettings);
+  });
 }
 
 export async function pushSiteSettingsToServer(

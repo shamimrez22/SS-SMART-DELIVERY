@@ -1,4 +1,5 @@
 import { readJsonSafe } from './http';
+import { isBackendApiUnavailable, markBackendApiUnavailable } from './mediaUpload';
 
 type RealtimeEventType =
   | 'settings'
@@ -40,10 +41,18 @@ function attachEvent(es: EventSource, type: RealtimeEventType): void {
 function ensureEventSource(): void {
   if (typeof window === 'undefined' || source || probeStarted) return;
   probeStarted = true;
+  if (isBackendApiUnavailable()) return;
   void fetch('/api/health', { cache: 'no-store' })
-    .then((res) => readJsonSafe<{ ok?: boolean }>(res))
+    .then((res) => {
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.status === 404 || res.status === 405 || res.status === 503 || ct.includes('text/html')) {
+        markBackendApiUnavailable();
+        return null;
+      }
+      return readJsonSafe<{ ok?: boolean }>(res);
+    })
     .then((parsed) => {
-      if (!parsed.ok || !parsed.data?.ok || source) return;
+      if (!parsed || !parsed.ok || !parsed.data?.ok || source) return;
       try {
         source = new EventSource('/api/store/events');
         attachEvent(source, 'settings');

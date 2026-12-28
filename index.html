@@ -32,27 +32,6 @@
       href="/store-assets/slide-slide-1798290771068.webp"
       fetchpriority="high"
     />
-    <script>
-      (function () {
-        if (typeof fetch !== 'function') return;
-        var base =
-          'https://firestore.googleapis.com/v1/projects/astute-way-nfs6l/databases/ai-studio-banglartaat-05e82f30-7cff-4621-9919-b15e13f1aae3/documents';
-        function getDoc(path) {
-          return fetch(base + '/' + path, { cache: 'no-store' })
-            .then(function (r) {
-              return r.ok ? r.json() : null;
-            })
-            .catch(function () {
-              return null;
-            });
-        }
-        window.__ssBootStore = {
-          startedAt: Date.now(),
-          siteSettings: getDoc('siteSettings/global'),
-          storeMeta: getDoc('storeMeta/global'),
-        };
-      })();
-    </script>
     <link
       rel="preload"
       as="style"
