@@ -4,15 +4,14 @@ import type { SiteSettings } from '../../types';
 import { trackFbContact } from '../../utils/facebookPixel';
 import { sanitizePhoneForWhatsApp } from '../../utils/formatters';
 
-export function buildWhatsAppWelcomeMessage(siteName?: string): string {
-  const brand = (siteName || DEFAULT_SITE_SETTINGS.siteName).trim() || 'SS SMART DELIVERY';
-  return `আসসালামু আলাইকুম! ${brand}-তে আপনাকে স্বাগতম। এই পণ্য বা যেকোনো পণ্য সম্পর্কে জানতে এখানে মেসেজ করুন, আমাদের প্রতিনিধি আপনার সাথে যোগাযোগ করবে।`;
+export function buildWhatsAppWelcomeMessage(_siteName?: string): string {
+  return 'আসসালামু আলাইকুম, আমি আপনাদের প্রোডাক্টগুলো সম্পর্কে জানতে চাই';
 }
 
 export const DEFAULT_WHATSAPP_WELCOME_MESSAGE = buildWhatsAppWelcomeMessage();
 
 export const PRODUCT_WHATSAPP_INTRO =
-  'আসসালামু আলাইকুম! আমি এই পণ্য সম্পর্কে জানতে চাই এবং নিতে চাই।';
+  'আসসালামু আলাইকুম, আমি আপনাদের প্রোডাক্টগুলো সম্পর্কে জানতে চাই';
 
 export function buildProductWhatsAppMessage(params: {
   name: string;

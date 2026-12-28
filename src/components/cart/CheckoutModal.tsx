@@ -373,7 +373,7 @@ export function CheckoutModal({
                 return (
                   <a
                     href={`https://wa.me/${waNum}?text=${encodeURIComponent(
-                      `আসসালামু আলাইকুম! আমি একটি অর্ডার করেছি।${confirmedOrder.items[0]?.sku ? `\n\n${getProductShareUrl(confirmedOrder.items[0].sku)}` : ''}\n\nOrder ID: ${confirmedOrder.id}\nনাম: ${confirmedOrder.customerName}\nমোট: ${formatBDT(confirmedOrder.total)}`
+                      `${PRODUCT_WHATSAPP_INTRO}${confirmedOrder.items[0]?.sku ? `\n\n${getProductShareUrl(confirmedOrder.items[0].sku)}` : ''}\n\nOrder ID: ${confirmedOrder.id}\nনাম: ${confirmedOrder.customerName}\nমোট: ${formatBDT(confirmedOrder.total)}`
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
