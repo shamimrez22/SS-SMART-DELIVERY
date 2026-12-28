@@ -60,8 +60,11 @@ export function QuickViewModal({
 
   const images =
     product.gallery && product.gallery.length > 0 ? product.gallery : [product.image];
-  const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
-  const hasDiscount = Boolean(product.discountPercent && product.discountPercent > 0);
+  const finalPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
+  const hasDiscount = Boolean(
+    (typeof product.salePrice === 'number' && product.salePrice > 0 && product.salePrice < product.price) ||
+      (product.discountPercent && product.discountPercent > 0)
+  );
   const outOfStock = product.stock <= 0;
 
   const handleMouseMove = (e: MouseEvent<HTMLDivElement>) => {

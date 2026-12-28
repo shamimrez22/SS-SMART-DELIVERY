@@ -173,6 +173,10 @@ function mapRawToProduct(data: Record<string, unknown>, fallbackId: string): Pro
         : undefined,
     price: Number(data.price) || 0,
     discountPercent: typeof data.discountPercent === 'number' ? data.discountPercent : undefined,
+    salePrice:
+      typeof data.salePrice === 'number' && Number.isFinite(data.salePrice) && data.salePrice > 0
+        ? data.salePrice
+        : undefined,
     dhakaDeliveryCharge:
       typeof data.dhakaDeliveryCharge === 'number' ? data.dhakaDeliveryCharge : undefined,
     outsideDeliveryCharge:
@@ -370,6 +374,7 @@ export async function consumeBootProducts(): Promise<Product[] | null> {
         'subcategory',
         'price',
         'discountPercent',
+        'salePrice',
         'dhakaDeliveryCharge',
         'outsideDeliveryCharge',
         'stock',

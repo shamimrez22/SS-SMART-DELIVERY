@@ -446,6 +446,14 @@ export async function saveProductToFirestore(product: Product): Promise<boolean>
   if (typeof product.discountPercent === 'number') {
     payload.discountPercent = Math.max(0, Math.min(99, product.discountPercent));
   }
+  if (
+    typeof product.salePrice === 'number' &&
+    Number.isFinite(product.salePrice) &&
+    product.salePrice > 0 &&
+    product.salePrice < Number(payload.price)
+  ) {
+    payload.salePrice = Math.max(0, Math.min(100000000, Math.round(product.salePrice)));
+  }
   if (typeof product.dhakaDeliveryCharge === 'number') {
     payload.dhakaDeliveryCharge = Math.max(0, Math.min(100000, Math.round(product.dhakaDeliveryCharge)));
   }
@@ -1278,6 +1286,10 @@ function mapDocToProduct(data: Record<string, unknown>): Product {
         : undefined,
     price: Number(data.price) || 0,
     discountPercent: typeof data.discountPercent === 'number' ? data.discountPercent : undefined,
+    salePrice:
+      typeof data.salePrice === 'number' && Number.isFinite(data.salePrice) && data.salePrice > 0
+        ? data.salePrice
+        : undefined,
     dhakaDeliveryCharge:
       typeof data.dhakaDeliveryCharge === 'number' ? data.dhakaDeliveryCharge : undefined,
     outsideDeliveryCharge:

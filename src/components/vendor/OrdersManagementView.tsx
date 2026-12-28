@@ -30,6 +30,7 @@ import {
 import {
   formatBDT,
   getDiscountedPrice,
+  isSafeUrl,
   sanitizePhoneForLink,
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
@@ -135,6 +136,7 @@ export function OrdersManagementView({
   const [qrModalOrder, setQrModalOrder] = useState<Order | null>(null);
   const [previewImage, setPreviewImage] = useState<{
     src: string;
+    fallbackSrc?: string;
     name: string;
     sku: string;
   } | null>(null);
@@ -270,6 +272,35 @@ export function OrdersManagementView({
       if (found) return found;
     }
     return '';
+  };
+
+  // Fallback image lookup so orders whose base64 photo was stripped to keep Firestore docs ~1–2 KB
+  // still display the live product photo instantly by matching productId or SKU.
+  const productImageLookup = useMemo(() => {
+    const byId = new Map<string, string>();
+    const bySku = new Map<string, string>();
+    for (let i = 0; i < products.length; i += 1) {
+      const p = products[i];
+      const img = (p.image || '').trim();
+      if (!img || !isSafeUrl(img) || img.startsWith('/src/assets/')) continue;
+      if (p.id) byId.set(p.id, img);
+      if (p.sku) bySku.set(p.sku.trim().toLowerCase(), img);
+    }
+    return { byId, bySku };
+  }, [products]);
+
+  const resolveOrderItemImages = (
+    item: Order['items'][number]
+  ): { src: string; fallbackSrc?: string } => {
+    const liveImg =
+      (item.productId ? productImageLookup.byId.get(item.productId) : undefined) ||
+      (item.sku ? productImageLookup.bySku.get(item.sku.trim().toLowerCase()) : undefined) ||
+      '';
+    const raw = (item.image || '').trim();
+    const rawUsable = Boolean(raw) && isSafeUrl(raw) && !raw.startsWith('/src/assets/');
+    const src = rawUsable ? raw : liveImg;
+    const fallbackSrc = liveImg && liveImg !== src ? liveImg : undefined;
+    return { src, fallbackSrc };
   };
 
   const filteredOrders = useMemo(() => {
@@ -428,7 +459,7 @@ export function OrdersManagementView({
     e.preventDefault();
     const chosen = products.find((p) => p.id === manualForm.productId) || products[0];
     if (!chosen || !manualForm.customerName.trim() || !manualForm.customerPhone.trim()) return;
-    const unitPrice = getDiscountedPrice(chosen.price, chosen.discountPercent);
+    const unitPrice = getDiscountedPrice(chosen.price, chosen.discountPercent, chosen.salePrice);
     const qty = Math.max(1, Number(manualForm.quantity) || 1);
     const subtotal = unitPrice * qty;
     const discountAmount = Math.max(0, Number(manualForm.discountAmount) || 0);
@@ -798,6 +829,8 @@ export function OrdersManagementView({
                           const renderCount = Math.min(rawQty, 20);
                           const overflowCount = rawQty - renderCount;
                           const postId = getItemPostId(item);
+                          const { src: itemImgSrc, fallbackSrc: itemImgFallback } =
+                            resolveOrderItemImages(item);
                           const rows = Array.from({ length: renderCount }, (_, pieceIdx) => {
                             const skuCopyToken = `sku-${order.id}-${itemIdx}-${pieceIdx}`;
                             const sizeCopyToken = `size-${order.id}-${itemIdx}-${pieceIdx}`;
@@ -812,7 +845,8 @@ export function OrdersManagementView({
                                   type="button"
                                   onClick={() =>
                                     setPreviewImage({
-                                      src: item.image,
+                                      src: itemImgSrc,
+                                      fallbackSrc: itemImgFallback,
                                       name: item.name,
                                       sku: item.sku,
                                     })
@@ -821,7 +855,8 @@ export function OrdersManagementView({
                                   className="w-[88px] h-[88px] shrink-0 border border-[#CBD5E1] hover:border-[#007562] bg-white overflow-hidden rounded-[5px] shadow-xs flex items-center justify-center cursor-zoom-in transition-all group"
                                 >
                                   <SafeImage
-                                    src={item.image}
+                                    src={itemImgSrc}
+                                    fallbackSrc={itemImgFallback}
                                     alt={item.name}
                                     eager={idx < 10}
                                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
@@ -1200,7 +1235,7 @@ export function OrdersManagementView({
                 >
                   {products.slice(0, 200).map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} — {p.sku} ({formatBDT(getDiscountedPrice(p.price, p.discountPercent))})
+                      {p.name} — {p.sku} ({formatBDT(getDiscountedPrice(p.price, p.discountPercent, p.salePrice))})
                     </option>
                   ))}
                 </select>
@@ -1610,6 +1645,7 @@ export function OrdersManagementView({
             <div className="bg-[#F8FAFC] flex items-center justify-center max-h-[72vh] overflow-hidden">
               <SafeImage
                 src={previewImage.src}
+                fallbackSrc={previewImage.fallbackSrc}
                 alt={previewImage.name}
                 eager
                 className="w-full h-full max-h-[72vh] object-contain"
@@ -1751,6 +1787,8 @@ export function OrdersManagementView({
                         },
                       ];
 
+                      const { src: detailImgSrc, fallbackSrc: detailImgFallback } =
+                        resolveOrderItemImages(item);
                       return (
                         <div
                           key={`md-item-${dOrder.id}-${item.sku}-${iIdx}`}
@@ -1762,7 +1800,8 @@ export function OrdersManagementView({
                               type="button"
                               onClick={() =>
                                 setPreviewImage({
-                                  src: item.image,
+                                  src: detailImgSrc,
+                                  fallbackSrc: detailImgFallback,
                                   name: item.name,
                                   sku: item.sku,
                                 })
@@ -1771,7 +1810,8 @@ export function OrdersManagementView({
                               className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 border border-[#CBD5E1] hover:border-[#007562] rounded-[5px] overflow-hidden bg-white shadow-xs cursor-zoom-in"
                             >
                               <SafeImage
-                                src={item.image}
+                                src={detailImgSrc}
+                                fallbackSrc={detailImgFallback}
                                 alt={item.name}
                                 eager
                                 className="w-full h-full object-cover"

@@ -23,8 +23,17 @@ export const PremiumCard = memo(function PremiumCard({
   onToggleWishlist,
   eager = false,
 }: PremiumCardProps) {
-  const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
-  const hasDiscount = Boolean(product.discountPercent && product.discountPercent > 0);
+  const finalPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
+  const hasDiscount = Boolean(
+    (typeof product.salePrice === 'number' && product.salePrice > 0 && product.salePrice < product.price) ||
+      (product.discountPercent && product.discountPercent > 0)
+  );
+  const displayDiscountPercent =
+    product.discountPercent && product.discountPercent > 0
+      ? product.discountPercent
+      : hasDiscount && product.price > 0
+        ? Math.max(1, Math.min(90, Math.round(((product.price - finalPrice) / product.price) * 100)))
+        : 0;
   const outOfStock = product.stock <= 0;
 
   return (
@@ -45,9 +54,9 @@ export const PremiumCard = memo(function PremiumCard({
           />
         </button>
 
-        {hasDiscount && !outOfStock && (
+        {hasDiscount && !outOfStock && displayDiscountPercent > 0 && (
           <span className="absolute top-1.5 left-1.5 bg-[#F26522] text-white text-[10px] font-bold px-1.5 py-0.5 leading-none rounded-[2px] tabular-nums">
-            -{product.discountPercent}%
+            -{displayDiscountPercent}%
           </span>
         )}
         {outOfStock && (

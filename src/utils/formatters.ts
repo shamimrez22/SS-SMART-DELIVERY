@@ -7,7 +7,19 @@ export function formatBDT(amount: number): string {
   return `৳${safe.toLocaleString('en-US')}`;
 }
 
-export function getDiscountedPrice(price: number, discountPercent?: number): number {
+export function getDiscountedPrice(
+  price: number,
+  discountPercent?: number,
+  salePrice?: number
+): number {
+  if (
+    typeof salePrice === 'number' &&
+    Number.isFinite(salePrice) &&
+    salePrice > 0 &&
+    salePrice < price
+  ) {
+    return Math.round(salePrice);
+  }
   if (!discountPercent || discountPercent <= 0) return Math.round(price);
   return Math.round(price * (1 - Math.min(discountPercent, 90) / 100));
 }

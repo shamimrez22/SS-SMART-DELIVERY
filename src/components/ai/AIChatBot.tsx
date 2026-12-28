@@ -63,7 +63,7 @@ export function AIChatBot({ products, settings }: AIChatBotProps) {
       const compactCatalog = products.slice(0, 30).map((p) => ({
         sku: p.sku,
         name: p.name,
-        price: getDiscountedPrice(p.price, p.discountPercent),
+        price: getDiscountedPrice(p.price, p.discountPercent, p.salePrice),
         stock: p.stock,
       }));
 

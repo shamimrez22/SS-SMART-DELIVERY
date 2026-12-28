@@ -336,6 +336,9 @@ async function main() {
         ...(typeof data.discountPercent === 'number'
           ? { discountPercent: data.discountPercent }
           : {}),
+        ...(typeof data.salePrice === 'number' && data.salePrice > 0
+          ? { salePrice: data.salePrice }
+          : {}),
         ...(typeof data.dhakaDeliveryCharge === 'number'
           ? { dhakaDeliveryCharge: data.dhakaDeliveryCharge }
           : {}),

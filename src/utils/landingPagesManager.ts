@@ -73,8 +73,11 @@ export function ensureUniqueLandingSlug(
 }
 
 export function buildAutoLandingPageForProduct(product: Product): LandingPageConfig {
-  const offerPrice = getDiscountedPrice(product.price, product.discountPercent);
-  const hasDiscount = Boolean(product.discountPercent && product.discountPercent > 0);
+  const offerPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
+  const hasDiscount = Boolean(
+    (typeof product.salePrice === 'number' && product.salePrice > 0 && product.salePrice < product.price) ||
+      (product.discountPercent && product.discountPercent > 0)
+  );
   return {
     id: `auto-lp-${product.id}`,
     slug: slugifyText(product.sku || product.nameEn || product.name || product.id) || product.id,

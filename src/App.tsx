@@ -368,11 +368,11 @@ export default function App() {
     };
   }, []);
 
-  // Preload only the first visible hero slides & top row product photos to keep mobile fast
+  // Preload hero slides & all first-page product photos (up to 50) in parallel with async decoding
   useEffect(() => {
     const heroUrls = offers.heroSlides.slice(0, 2).map((s) => s.image);
-    const topProductUrls = products.slice(0, 6).map((p) => p.image);
-    void preloadImageUrls([...heroUrls, ...topProductUrls], 8);
+    const topProductUrls = products.slice(0, HOME_PAGE_SIZE).map((p) => p.image);
+    void preloadImageUrls([...heroUrls, ...topProductUrls], HOME_PAGE_SIZE + 2);
   }, [offers.heroSlides, products]);
 
   // Track main website visits & exits (guarded to once per session, skipped for admin dashboard or standalone landing pages)
@@ -1299,7 +1299,7 @@ export default function App() {
       trackFbViewContent({
         id: prod.id,
         name: prod.name,
-        price: getDiscountedPrice(prod.price, prod.discountPercent),
+        price: getDiscountedPrice(prod.price, prod.discountPercent, prod.salePrice),
         category: prod.category,
       });
       if (
@@ -1318,7 +1318,7 @@ export default function App() {
 
   const handleAddToCart = useCallback(
     (product: Product, quantity = 1, variant?: string) => {
-      const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
+      const finalPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
       const chosenVariant = variant || product.variants?.[0];
       setCart((prev) => {
         const existingIdx = prev.findIndex(
@@ -1389,7 +1389,7 @@ export default function App() {
         window.scrollTo({ top: 0, behavior: 'auto' });
         return;
       }
-      const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
+      const finalPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
       const chosenVariant = variant || product.variants?.[0];
       trackFbAddToCart({
         id: product.id,

@@ -98,9 +98,12 @@ export function ProductDetailPage({
     return [...sameCat, ...others].slice(0, 5);
   }, [allProducts, product.id, product.category]);
 
-  const finalPrice = getDiscountedPrice(product.price, product.discountPercent);
+  const finalPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
   const saveAmount = Math.max(0, product.price - finalPrice);
-  const hasDiscount = Boolean(product.discountPercent && product.discountPercent > 0);
+  const hasDiscount = Boolean(
+    (typeof product.salePrice === 'number' && product.salePrice > 0 && product.salePrice < product.price) ||
+      (product.discountPercent && product.discountPercent > 0)
+  );
   const outOfStock = product.stock <= 0;
   const whatsappNumber = sanitizePhoneForWhatsApp(settings?.whatsapp || settings?.phone || '01711004422');
   const callNumber = sanitizePhoneForLink(settings?.phone || settings?.whatsapp || '+8801711004422');
@@ -719,7 +722,7 @@ export function ProductDetailPage({
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4">
               {relatedProducts.map((p) => {
-                const pPrice = getDiscountedPrice(p.price, p.discountPercent);
+                const pPrice = getDiscountedPrice(p.price, p.discountPercent, p.salePrice);
                 return (
                   <button
                     key={p.id}

@@ -24,6 +24,7 @@ export interface Product {
   subcategory?: string;
   price: number;
   discountPercent?: number;
+  salePrice?: number;
   dhakaDeliveryCharge?: number;
   outsideDeliveryCharge?: number;
   stock: number;

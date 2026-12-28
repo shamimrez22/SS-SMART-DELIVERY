@@ -121,7 +121,7 @@ function writeFastTopCache(next: Product[]): void {
 let pendingPersistTimer: number | null = null;
 
 function flushPersistToStorage(next: Product[]): void {
-  void preloadImageUrls(next.slice(0, 8).map((p) => p.image), 8);
+  void preloadImageUrls(next.slice(0, 50).map((p) => p.image), 50);
   void idbSet(PRODUCTS_STORAGE_KEY, next);
   try {
     if (next.length === 0) {
@@ -222,7 +222,7 @@ export function hydrateProductsFromDB(): void {
         !cloudProductsAuthoritative
       ) {
         memoryCache = stored;
-        void preloadImageUrls(stored.slice(0, 18).map((p) => p.image), 18);
+        void preloadImageUrls(stored.slice(0, 50).map((p) => p.image), 50);
         window.dispatchEvent(new CustomEvent(PRODUCTS_UPDATED_EVENT, { detail: stored }));
       }
     });
@@ -295,7 +295,7 @@ export function hydrateProductsFromDB(): void {
         })
         .catch(() => undefined);
 
-      // Stage 1: Fetch ONLY top 24 Home Page products first so they appear right alongside the Hero Slider
+      // Stage 1: Fetch top 50 Home Page products together so the entire first page renders at once
       stage1ProductsUnsub = subscribeLiveProductsFromFirestore(
         (fastProducts, hasDocs, serverConfirmed) => {
           if (fullStreamConfirmed) return;
@@ -312,7 +312,7 @@ export function hydrateProductsFromDB(): void {
         () => {
           markProductsResolved();
         },
-        24
+        50
       );
 
       if (!stage2Scheduled) {

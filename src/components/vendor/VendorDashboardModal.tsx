@@ -38,7 +38,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { DEFAULT_SITE_SETTINGS, STORE_IMAGES } from '../../defaults/mockData';
+import { DEFAULT_SITE_SETTINGS } from '../../defaults/mockData';
 import type {
   Category,
   CouponDefinition,
@@ -54,7 +54,7 @@ import { getAdminAuthBearerToken } from '../../utils/adminAuthToken';
 import { exportFullStoreBackup, restoreFullStoreBackup } from '../../utils/backupManager';
 import { getCategories, saveCategoriesAsync } from '../../utils/categoryManager';
 import { saveCouponsAsync } from '../../utils/couponsManager';
-import { formatBDT } from '../../utils/formatters';
+import { formatBDT, getDiscountedPrice } from '../../utils/formatters';
 import { optimizeImageFile } from '../../utils/imageOptimizer';
 import {
   ensureUniqueLandingSlug,
@@ -645,8 +645,13 @@ export function VendorDashboardModal({
     openFbModal = false,
     productPool: Product[] = products
   ) => {
-    const disc = prod.discountPercent && prod.discountPercent > 0 ? prod.discountPercent : 0;
-    const offerPrice = disc > 0 ? Math.round(prod.price * (1 - disc / 100)) : prod.price;
+    const offerPrice = getDiscountedPrice(prod.price, prod.discountPercent, prod.salePrice);
+    const disc =
+      prod.discountPercent && prod.discountPercent > 0
+        ? prod.discountPercent
+        : prod.price > 0 && offerPrice < prod.price
+          ? Math.max(1, Math.min(90, Math.round(((prod.price - offerPrice) / prod.price) * 100)))
+          : 0;
     const dhakaDel =
       typeof prod.dhakaDeliveryCharge === 'number'
         ? prod.dhakaDeliveryCharge
@@ -777,7 +782,7 @@ export function VendorDashboardModal({
       setLpDraft((prev) => ({
         ...prev,
         productId: first.id,
-        offerPrice: Math.round(first.price * (1 - (first.discountPercent || 0) / 100)),
+        offerPrice: getDiscountedPrice(first.price, first.discountPercent, first.salePrice),
         regularPrice: first.price,
       }));
     }
@@ -966,9 +971,12 @@ export function VendorDashboardModal({
 
   const handleEditProduct = (p: Product) => {
     setEditingProdId(p.id);
-    const hasDiscount = Boolean(p.discountPercent && p.discountPercent > 0);
+    const hasDiscount = Boolean(
+      (typeof p.salePrice === 'number' && p.salePrice > 0 && p.salePrice < p.price) ||
+        (p.discountPercent && p.discountPercent > 0)
+    );
     const finalSell = hasDiscount
-      ? Math.round(p.price * (1 - (p.discountPercent || 0) / 100))
+      ? getDiscountedPrice(p.price, p.discountPercent, p.salePrice)
       : p.price;
     const hasCustomDel =
       typeof p.dhakaDeliveryCharge === 'number' || typeof p.outsideDeliveryCharge === 'number';
@@ -1132,11 +1140,19 @@ export function VendorDashboardModal({
     const beforeNum = Math.max(0, Number(prodDraft.beforeDiscountPrice) || 0);
     const hasBeforeDiscount = beforeNum > sellingNum && sellingNum > 0;
     const computedPrice = hasBeforeDiscount ? Math.round(beforeNum) : Math.round(sellingNum);
+    const computedSalePrice = hasBeforeDiscount ? Math.round(sellingNum) : undefined;
     const computedDiscount = hasBeforeDiscount
       ? Math.max(1, Math.min(90, Math.round(((beforeNum - sellingNum) / beforeNum) * 100)))
       : 0;
     const stockNum = Math.max(0, Math.round(Number(prodDraft.stock) || 0));
-    const finalImage = prodDraft.image.trim() || STORE_IMAGES.jamdaniSaree;
+    const mainImageInput = prodDraft.image.trim();
+    const validExtraColors = extraColors.filter((row) => row.image.trim().length > 0);
+    if (!mainImageInput && validExtraColors.length === 0) {
+      setAiDescError('প্রোডাক্টের ছবি আপলোড করুন বা ইমেজ লিংক দিন!');
+      return null;
+    }
+    const promotedExtra = !mainImageInput && validExtraColors.length > 0 ? validExtraColors[0] : null;
+    const finalImage = mainImageInput || promotedExtra!.image.trim();
 
     const variants = prodDraft.variantsText
       .split(',')
@@ -1171,6 +1187,7 @@ export function VendorDashboardModal({
           unit: prodDraft.unit.trim() || undefined,
           price: computedPrice,
           discountPercent: computedDiscount,
+          salePrice: computedSalePrice,
           dhakaDeliveryCharge: dhakaDelNum,
           outsideDeliveryCharge: outsideDelNum,
           stock: stockNum,
@@ -1202,10 +1219,10 @@ export function VendorDashboardModal({
     const baseSku = prodDraft.sku.trim() || `SS-${Math.floor(1000 + Math.random() * 9000)}`;
     const baseName = prodDraft.name.trim();
     const baseNameEn = prodDraft.nameEn.trim() || baseName;
-    const validExtraColors = extraColors.filter((row) => row.image.trim().length > 0);
+    const remainingExtras = promotedExtra ? validExtraColors.slice(1) : validExtraColors;
     const entries: { colorLabel: string; image: string }[] = [
-      { colorLabel: '', image: finalImage },
-      ...validExtraColors.map((row) => ({
+      { colorLabel: promotedExtra ? promotedExtra.colorLabel.trim() : '', image: finalImage },
+      ...remainingExtras.map((row) => ({
         colorLabel: row.colorLabel.trim(),
         image: row.image.trim(),
       })),
@@ -1225,6 +1242,7 @@ export function VendorDashboardModal({
         unit: prodDraft.unit.trim() || undefined,
         price: computedPrice,
         discountPercent: computedDiscount,
+        salePrice: computedSalePrice,
         dhakaDeliveryCharge: dhakaDelNum,
         outsideDeliveryCharge: outsideDelNum,
         stock: stockNum,
@@ -4801,7 +4819,7 @@ export function VendorDashboardModal({
                             setLpDraft((l) => ({
                               ...l,
                               productId: e.target.value,
-                              offerPrice: p ? Math.round(p.price * (1 - (p.discountPercent || 0) / 100)) : l.offerPrice,
+                              offerPrice: p ? getDiscountedPrice(p.price, p.discountPercent, p.salePrice) : l.offerPrice,
                               regularPrice: p ? p.price : l.regularPrice,
                             }));
                           }}
@@ -4859,8 +4877,7 @@ export function VendorDashboardModal({
                               <SafeImage
                                 src={
                                   lpDraft.mainImage ||
-                                  products.find((x) => x.id === lpDraft.productId)?.image ||
-                                  STORE_IMAGES.jamdaniSaree
+                                  products.find((x) => x.id === lpDraft.productId)?.image || ''
                                 }
                                 alt="Main preview"
                                 className="w-full h-full object-contain"

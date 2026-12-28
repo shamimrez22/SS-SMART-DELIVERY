@@ -96,7 +96,7 @@ export function ShopPage({
       }
 
       if (minP !== null || maxP !== null) {
-        const price = getDiscountedPrice(p.price, p.discountPercent);
+        const price = getDiscountedPrice(p.price, p.discountPercent, p.salePrice);
         if (minP !== null && !Number.isNaN(minP) && price < minP) continue;
         if (maxP !== null && !Number.isNaN(maxP) && price > maxP) continue;
       }
@@ -107,14 +107,14 @@ export function ShopPage({
     if (sortBy === 'price-asc') {
       list.sort(
         (a, b) =>
-          getDiscountedPrice(a.price, a.discountPercent) -
-          getDiscountedPrice(b.price, b.discountPercent)
+          getDiscountedPrice(a.price, a.discountPercent, a.salePrice) -
+          getDiscountedPrice(b.price, b.discountPercent, b.salePrice)
       );
     } else if (sortBy === 'price-desc') {
       list.sort(
         (a, b) =>
-          getDiscountedPrice(b.price, b.discountPercent) -
-          getDiscountedPrice(a.price, a.discountPercent)
+          getDiscountedPrice(b.price, b.discountPercent, b.salePrice) -
+          getDiscountedPrice(a.price, a.discountPercent, a.salePrice)
       );
     } else if (sortBy === 'discount') {
       list.sort((a, b) => (b.discountPercent || 0) - (a.discountPercent || 0));

@@ -100,7 +100,7 @@ service cloud.firestore {
     function isValidProduct(data) {
       return data.keys().hasAll(['id', 'sku', 'name', 'category', 'price', 'stock', 'image', 'updatedAt'])
         && data.keys().hasOnly([
-          'id', 'sku', 'postId', 'name', 'nameEn', 'category', 'subcategory', 'price', 'discountPercent',
+          'id', 'sku', 'postId', 'name', 'nameEn', 'category', 'subcategory', 'price', 'discountPercent', 'salePrice',
           'dhakaDeliveryCharge', 'outsideDeliveryCharge',
           'stock', 'unit', 'material', 'origin', 'description', 'descriptionEn',
           'careInstructions', 'image', 'gallery', 'variants', 'tags',
@@ -115,6 +115,7 @@ service cloud.firestore {
         && isOptionalString(data, 'subcategory', 100)
         && data.price is number && data.price >= 0 && data.price <= 100000000
         && isOptionalNumber(data, 'discountPercent', 0, 99)
+        && isOptionalNumber(data, 'salePrice', 0, 100000000)
         && isOptionalNumber(data, 'dhakaDeliveryCharge', 0, 100000)
         && isOptionalNumber(data, 'outsideDeliveryCharge', 0, 100000)
         && data.stock is number && data.stock >= 0 && data.stock <= 10000000
@@ -375,7 +376,7 @@ service cloud.firestore {
         && incoming().id == existing().id
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'sku', 'postId', 'name', 'nameEn', 'category', 'subcategory', 'price', 'discountPercent',
+          'sku', 'postId', 'name', 'nameEn', 'category', 'subcategory', 'price', 'discountPercent', 'salePrice',
           'dhakaDeliveryCharge', 'outsideDeliveryCharge',
           'stock', 'unit', 'material', 'origin', 'description', 'descriptionEn',
           'careInstructions', 'image', 'gallery', 'variants', 'tags',

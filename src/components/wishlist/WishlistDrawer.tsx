@@ -72,7 +72,7 @@ export function WishlistDrawer({
                       {product.name}
                     </h3>
                     <div className="text-sm font-extrabold text-[#F26522] tabular-nums mt-0.5">
-                      {formatBDT(getDiscountedPrice(product.price, product.discountPercent))}
+                      {formatBDT(getDiscountedPrice(product.price, product.discountPercent, product.salePrice))}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 mt-2">

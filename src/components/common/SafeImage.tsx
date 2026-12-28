@@ -7,6 +7,7 @@ interface SafeImageProps {
   alt: string;
   className?: string;
   fallbackLabel?: string;
+  fallbackSrc?: string;
   eager?: boolean;
   onLoad?: ReactEventHandler<HTMLImageElement>;
 }
@@ -16,16 +17,23 @@ export function SafeImage({
   alt,
   className = '',
   fallbackLabel,
+  fallbackSrc,
   eager = false,
   onLoad,
 }: SafeImageProps) {
-  const [failed, setFailed] = useState(false);
+  const [failedPrimary, setFailedPrimary] = useState(false);
+  const [failedFallback, setFailedFallback] = useState(false);
 
   useEffect(() => {
-    setFailed(false);
-  }, [src]);
+    setFailedPrimary(false);
+    setFailedFallback(false);
+  }, [src, fallbackSrc]);
 
-  if (failed || !isSafeUrl(src)) {
+  const primaryValid = isSafeUrl(src) && !failedPrimary;
+  const fallbackValid = Boolean(fallbackSrc) && fallbackSrc !== src && isSafeUrl(fallbackSrc) && !failedFallback;
+  const activeSrc = primaryValid ? src : fallbackValid ? fallbackSrc! : '';
+
+  if (!activeSrc) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-[#EBE6DA] text-[#5C554C] p-4 text-center ${className}`}
@@ -42,14 +50,20 @@ export function SafeImage({
 
   return (
     <img
-      src={src}
+      src={activeSrc}
       alt={alt}
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"
       fetchPriority={eager ? 'high' : 'auto'}
       referrerPolicy="no-referrer"
       onLoad={onLoad}
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (primaryValid) {
+          setFailedPrimary(true);
+        } else {
+          setFailedFallback(true);
+        }
+      }}
       className={className}
     />
   );
