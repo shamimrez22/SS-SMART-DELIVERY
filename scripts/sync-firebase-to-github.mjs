@@ -307,9 +307,17 @@ async function main() {
       const data = decodeRestFields(r.document.fields);
       const rawId = String(data.id || docIdFromRestName(r.document.name));
       const token = sanitizeFileToken(rawId, 'prod');
+      const rawMainImage = String(data.image || '').trim();
+      const savedMainImage = saveDataUrlAsset(rawMainImage, `prod-${token}`, referencedAssets);
       const gallery = Array.isArray(data.gallery)
         ? data.gallery
-            .map((g, idx) => saveDataUrlAsset(g, `prod-${token}-g${idx + 1}`, referencedAssets))
+            .map((g, idx) => {
+              const rawG = String(g || '').trim();
+              if (rawG && rawG === rawMainImage && savedMainImage) {
+                return savedMainImage;
+              }
+              return saveDataUrlAsset(rawG, `prod-${token}-g${idx + 1}`, referencedAssets);
+            })
             .filter(Boolean)
         : undefined;
       return {
@@ -343,7 +351,7 @@ async function main() {
         ...(typeof data.careInstructions === 'string'
           ? { careInstructions: data.careInstructions }
           : {}),
-        image: saveDataUrlAsset(data.image, `prod-${token}`, referencedAssets),
+        image: savedMainImage,
         ...(gallery && gallery.length > 0 ? { gallery } : {}),
         ...(Array.isArray(data.variants) ? { variants: data.variants.map(String) } : {}),
         ...(Array.isArray(data.tags) ? { tags: data.tags.map(String) } : {}),

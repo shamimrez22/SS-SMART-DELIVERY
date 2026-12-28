@@ -7,7 +7,11 @@ import {
   subscribeLiveProductsFromFirestore,
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
-import { bumpLocalKnownVersionsNow } from './firestoreBoot';
+import {
+  bumpLocalKnownVersionsNow,
+  checkBootMetaChanged,
+  consumeBootProducts,
+} from './firestoreBoot';
 import { isBackendApiUnavailable, markBackendApiUnavailable } from './mediaUpload';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
 import {
@@ -278,6 +282,19 @@ export function hydrateProductsFromDB(): void {
       if (productsStreamAttached) return;
       productsStreamAttached = true;
 
+      // Fast parallel REST fetch for first Home Page products (~150ms, skips waiting for WebSocket SDK)
+      void consumeBootProducts()
+        .then((fastRestProducts) => {
+          if (fullStreamConfirmed || !Array.isArray(fastRestProducts) || fastRestProducts.length === 0) {
+            return;
+          }
+          if (!cloudProductsAuthoritative || (memoryCache?.length || 0) === 0) {
+            persistAndEmit(fastRestProducts);
+            markProductsResolved();
+          }
+        })
+        .catch(() => undefined);
+
       // Stage 1: Fetch ONLY top 24 Home Page products first so they appear right alongside the Hero Slider
       stage1ProductsUnsub = subscribeLiveProductsFromFirestore(
         (fastProducts, hasDocs, serverConfirmed) => {
@@ -305,6 +322,15 @@ export function hydrateProductsFromDB(): void {
         }, 450);
       }
     };
+
+    // Ultra-fast REST meta check runs in parallel with Firestore SDK (~100ms, 1 tiny read unit)
+    void checkBootMetaChanged()
+      .then(({ metaChanged }) => {
+        if (metaChanged) {
+          attachProductsStream();
+        }
+      })
+      .catch(() => undefined);
 
     // Shared singleton storeMeta listener (only ~1 read unit) — skips full products read when LIVE_SNAPSHOT matches
     subscribeLiveStoreMetaFromFirestore((meta) => {
