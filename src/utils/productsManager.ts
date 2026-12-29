@@ -83,7 +83,7 @@ function markProductsResolved(): void {
 }
 
 export function hasLiveProductsResolved(): boolean {
-  return liveProductsResolved || LIVE_SNAPSHOT.products.length > 0 || hasPersistedProductCache();
+  return liveProductsResolved;
 }
 
 export function applyAuthoritativeProducts(next: Product[]): void {
@@ -91,12 +91,11 @@ export function applyAuthoritativeProducts(next: Product[]): void {
     (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
   );
   cloudProductsAuthoritative = true;
-  markProductsResolved();
   persistAndEmit(sorted);
+  markProductsResolved();
 }
 
-function mergeFastHomeCards(fastCards: Product[], existing: Product[]): Product[] {
-  if (!existing.length) return fastCards;
+function mergeFastHomeCards(fastCards: Product[], existing: Product[], limitCount = 50): Product[] {
   const byId = new Map<string, Product>();
   for (const p of existing) {
     byId.set(p.id, p);
@@ -117,6 +116,13 @@ function mergeFastHomeCards(fastCards: Product[], existing: Product[]): Product[
       reviews: prev.reviews && prev.reviews.length > 0 ? prev.reviews : card.reviews,
     };
   });
+  // If Firestore returned fewer than limitCount, that IS the complete live catalog —
+  // never resurrect deleted/stale items from old local cache or LIVE_SNAPSHOT!
+  if (fastCards.length < limitCount) {
+    return merged.sort(
+      (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+    );
+  }
   // Keep any non-overlapping products (e.g. Page 2+) from existing list until Stage 2 confirms
   const fastIds = new Set(fastCards.map((c) => c.id));
   const rest = existing.filter((p) => !fastIds.has(p.id));
@@ -277,7 +283,8 @@ export function hydrateProductsFromDB(): void {
         !didPruneStaleCachesThisBoot() &&
         Array.isArray(stored) &&
         stored.length > 0 &&
-        !cloudProductsAuthoritative
+        !cloudProductsAuthoritative &&
+        !liveProductsResolved
       ) {
         memoryCache = stored;
         void preloadImageUrls(stored.slice(0, 50).map((p) => p.image), 50);
@@ -362,7 +369,7 @@ export function hydrateProductsFromDB(): void {
             return;
           }
           const currentList = memoryCache || [];
-          const merged = mergeFastHomeCards(fastCards, currentList);
+          const merged = mergeFastHomeCards(fastCards, currentList, 50);
           // Warm all Home Page product photos immediately in parallel
           void preloadImageUrls(merged.slice(0, 50).map((p) => p.image), 50);
           persistAndEmit(merged);
@@ -386,7 +393,6 @@ export function hydrateProductsFromDB(): void {
     // start fetching immediately in parallel (never wait for storeMeta round-trip!)
     const bootParams = new URLSearchParams(window.location.search);
     const bootSku = (bootParams.get('product') || '').trim();
-    const isDirectDeepLink = Boolean(bootParams.get('lp') || bootSku);
 
     if (bootSku) {
       void consumeBootProductBySku(bootSku).then((hit) => {
@@ -401,9 +407,20 @@ export function hydrateProductsFromDB(): void {
       });
     }
 
-    if (isDirectDeepLink || LIVE_SNAPSHOT.products.length === 0 || (readInitialSync()?.length || 0) === 0) {
-      attachProductsStream();
-    }
+    // Always fetch live products immediately in parallel (reusing index.html's pre-boot promise)
+    // so new browsers paint newly uploaded products directly instead of flashing stale snapshot items!
+    attachProductsStream();
+
+    // Safety fallback: if a visitor is offline or Firestore is completely blocked by a firewall,
+    // fall back to bundled snapshot after 2.5s rather than keeping the skeleton up forever.
+    window.setTimeout(() => {
+      if (!liveProductsResolved) {
+        if (!memoryCache) {
+          memoryCache = LIVE_SNAPSHOT.products;
+        }
+        markProductsResolved();
+      }
+    }, 2500);
 
     // Ultra-fast REST meta check runs in parallel with Firestore SDK (~100ms, 1 tiny read unit)
     void checkBootMetaChanged()
@@ -414,7 +431,7 @@ export function hydrateProductsFromDB(): void {
       })
       .catch(() => undefined);
 
-    // Shared singleton storeMeta listener (only ~1 read unit) — skips full products read when LIVE_SNAPSHOT matches
+    // Shared singleton storeMeta listener (only ~1 read unit) — keeps live updates synced across devices
     subscribeLiveStoreMetaFromFirestore((meta) => {
       if (meta.productsSynced === true) {
         cloudProductsSyncedFlag = true;
@@ -427,8 +444,7 @@ export function hydrateProductsFromDB(): void {
           markProductsResolved();
         }
       } else {
-        // GitHub LIVE_SNAPSHOT is already up-to-date — serve instantly with zero extra Firestore reads
-        cloudProductsAuthoritative = true;
+        // GitHub LIVE_SNAPSHOT matches Firestore — safe to mark resolved immediately
         if (!memoryCache) {
           memoryCache = LIVE_SNAPSHOT.products;
         }
