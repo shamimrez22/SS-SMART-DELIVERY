@@ -29,8 +29,8 @@ import {
 } from '../../utils/facebookPixel';
 import {
   formatBDT,
+  getBangladeshPhoneValidationError,
   getDiscountedPrice,
-  isValidBangladeshPhone,
   normalizeBangladeshPhone,
   sanitizePhoneForLink,
   sanitizePhoneForWhatsApp,
@@ -92,6 +92,10 @@ export function LandingPageView({
   const showcaseRef = useRef<HTMLElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
+  const villageInputRef = useRef<HTMLInputElement>(null);
+  const thanaInputRef = useRef<HTMLInputElement>(null);
+  const districtInputRef = useRef<HTMLInputElement>(null);
   const sessionIdRef = useRef(`lp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
   const visitLoggedSlugRef = useRef<string>('');
   const orderedRef = useRef(false);
@@ -100,6 +104,9 @@ export function LandingPageView({
   const trackedViewKeyRef = useRef('');
   const submittingRef = useRef(false);
   const [formError, setFormError] = useState('');
+  const [invalidField, setInvalidField] = useState<
+    'name' | 'phone' | 'village' | 'thana' | 'district' | null
+  >(null);
   const [activeProductOverride, setActiveProductOverride] = useState<Product | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -472,6 +479,7 @@ export function LandingPageView({
     submittingRef.current = false;
     initiateCheckoutLoggedRef.current = false;
     setFormError('');
+    setInvalidField(null);
     pendingVariantRef.current = product?.variants?.[0] || null;
     setActiveProductOverride(null);
     setConfirmed(null);
@@ -481,17 +489,71 @@ export function LandingPageView({
     setSelectedVariant(product?.variants?.[0] || '');
   };
 
+  const focusInvalidInput = (
+    field: 'name' | 'phone' | 'village' | 'thana' | 'district',
+    message: string
+  ) => {
+    setInvalidField(field);
+    setFormError(message);
+    const refMap = {
+      name: nameInputRef,
+      phone: phoneInputRef,
+      village: villageInputRef,
+      thana: thanaInputRef,
+      district: districtInputRef,
+    };
+    const el = refMap[field].current;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      try {
+        el.focus({ preventScroll: true });
+      } catch {
+        el.focus();
+      }
+      window.setTimeout(() => {
+        try {
+          el.focus({ preventScroll: true });
+        } catch {
+          el.focus();
+        }
+      }, 220);
+    }
+  };
+
+  const clearFieldError = (field: 'name' | 'phone' | 'village' | 'thana' | 'district') => {
+    if (invalidField === field) {
+      setInvalidField(null);
+      setFormError('');
+    } else if (formError) {
+      setFormError('');
+    }
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (submittingRef.current || confirmed) return;
     setFormError('');
+    setInvalidField(null);
 
-    if (!name.trim() || !phone.trim() || !village.trim() || !thana.trim() || !district.trim()) {
-      setFormError('অনুগ্রহ করে নাম, মোবাইল নম্বর এবং গ্রাম, থানা ও জেলা লিখুন।');
+    if (!name.trim()) {
+      focusInvalidInput('name', 'অনুগ্রহ করে আপনার পূর্ণ নাম লিখুন।');
       return;
     }
-    if (!isValidBangladeshPhone(phone)) {
-      setFormError('সঠিক ১১ ডিজিটের মোবাইল নম্বর লিখুন (যেমন: 017XXXXXXXX)।');
+    const phoneErr = getBangladeshPhoneValidationError(phone, 'মোবাইল নম্বর');
+    if (phoneErr) {
+      focusInvalidInput('phone', phoneErr);
+      return;
+    }
+    if (!village.trim()) {
+      focusInvalidInput('village', 'অনুগ্রহ করে আপনার গ্রাম / এলাকার নাম লিখুন।');
+      return;
+    }
+    if (!thana.trim()) {
+      focusInvalidInput('thana', 'অনুগ্রহ করে আপনার থানা / উপজেলার নাম লিখুন।');
+      return;
+    }
+    if (!district.trim()) {
+      focusInvalidInput('district', 'অনুগ্রহ করে আপনার জেলার নাম লিখুন।');
       return;
     }
     if (qty < 1 || total <= 0) {
@@ -932,6 +994,7 @@ export function LandingPageView({
                   <form
                     onSubmit={handleSubmit}
                     onFocus={() => triggerInitiateCheckout()}
+                    noValidate
                     autoComplete="off"
                     data-form-type="other"
                     className="space-y-2.5 sm:space-y-3"
@@ -1009,32 +1072,56 @@ export function LandingPageView({
                           name="lp_fld_1"
                           required
                           enterKeyHint="next"
+                          aria-invalid={invalidField === 'name'}
                           {...NO_AUTOFILL_INPUT_PROPS}
                           value={name}
-                          onChange={(e) => setName(e.target.value)}
+                          onChange={(e) => {
+                            setName(e.target.value);
+                            clearFieldError('name');
+                          }}
                           placeholder="পূর্ণ নাম লিখুন / Full Name"
-                          className="normal-case w-full h-9 sm:h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
+                          className={`normal-case w-full h-9 sm:h-10 px-3 rounded-xs text-xs font-semibold focus:outline-none transition-colors border ${
+                            invalidField === 'name'
+                              ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                              : 'bg-white border-gray-300 focus:border-[#008000]'
+                          }`}
                         />
+                        {invalidField === 'name' && (
+                          <p className="mt-1 text-[11px] font-bold text-red-600 normal-case">
+                            {formError}
+                          </p>
+                        )}
                       </div>
                       <div>
                         <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-0.5 sm:mb-1">
                           মোবাইল নম্বর *
                         </label>
                         <input
+                          ref={phoneInputRef}
                           type="text"
                           name="lp_fld_2"
                           required
                           inputMode="numeric"
                           enterKeyHint="next"
+                          aria-invalid={invalidField === 'phone'}
                           {...NO_AUTOFILL_INPUT_PROPS}
                           value={phone}
                           onChange={(e) => {
                             setPhone(e.target.value);
-                            if (formError) setFormError('');
+                            clearFieldError('phone');
                           }}
                           placeholder="01XXXXXXXXX"
-                          className="normal-case w-full h-9 sm:h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-mono font-bold focus:border-[#008000] focus:outline-none"
+                          className={`normal-case w-full h-9 sm:h-10 px-3 rounded-xs text-xs font-mono font-bold focus:outline-none transition-colors border ${
+                            invalidField === 'phone'
+                              ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                              : 'bg-white border-gray-300 focus:border-[#008000]'
+                          }`}
                         />
+                        {invalidField === 'phone' && (
+                          <p className="mt-1 text-[11px] font-bold text-red-600 normal-case">
+                            {formError}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -1054,48 +1141,90 @@ export function LandingPageView({
                             গ্রাম / এলাকা *
                           </label>
                           <input
+                            ref={villageInputRef}
                             type="text"
                             name="lp_fld_3"
                             required
                             enterKeyHint="next"
+                            aria-invalid={invalidField === 'village'}
                             {...NO_AUTOFILL_INPUT_PROPS}
                             value={village}
-                            onChange={(e) => setVillage(e.target.value)}
+                            onChange={(e) => {
+                              setVillage(e.target.value);
+                              clearFieldError('village');
+                            }}
                             placeholder="গ্রামের নাম"
-                            className="normal-case w-full h-9 px-2.5 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
+                            className={`normal-case w-full h-9 px-2.5 rounded-xs text-xs font-semibold focus:outline-none transition-colors border ${
+                              invalidField === 'village'
+                                ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                                : 'bg-white border-gray-300 focus:border-[#008000]'
+                            }`}
                           />
+                          {invalidField === 'village' && (
+                            <p className="mt-1 text-[10.5px] font-bold text-red-600 normal-case">
+                              {formError}
+                            </p>
+                          )}
                         </div>
                         <div>
                           <label className="block text-[10.5px] font-bold text-[#0B1E40] mb-0.5 normal-case">
                             থানা / উপজেলা *
                           </label>
                           <input
+                            ref={thanaInputRef}
                             type="text"
                             name="lp_fld_4"
                             required
                             enterKeyHint="next"
+                            aria-invalid={invalidField === 'thana'}
                             {...NO_AUTOFILL_INPUT_PROPS}
                             value={thana}
-                            onChange={(e) => setThana(e.target.value)}
+                            onChange={(e) => {
+                              setThana(e.target.value);
+                              clearFieldError('thana');
+                            }}
                             placeholder="থানার নাম"
-                            className="normal-case w-full h-9 px-2.5 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
+                            className={`normal-case w-full h-9 px-2.5 rounded-xs text-xs font-semibold focus:outline-none transition-colors border ${
+                              invalidField === 'thana'
+                                ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                                : 'bg-white border-gray-300 focus:border-[#008000]'
+                            }`}
                           />
+                          {invalidField === 'thana' && (
+                            <p className="mt-1 text-[10.5px] font-bold text-red-600 normal-case">
+                              {formError}
+                            </p>
+                          )}
                         </div>
                         <div>
                           <label className="block text-[10.5px] font-bold text-[#0B1E40] mb-0.5 normal-case">
                             জেলা *
                           </label>
                           <input
+                            ref={districtInputRef}
                             type="text"
                             name="lp_fld_5"
                             required
                             enterKeyHint="next"
+                            aria-invalid={invalidField === 'district'}
                             {...NO_AUTOFILL_INPUT_PROPS}
                             value={district}
-                            onChange={(e) => setDistrict(e.target.value)}
+                            onChange={(e) => {
+                              setDistrict(e.target.value);
+                              clearFieldError('district');
+                            }}
                             placeholder="জেলার নাম"
-                            className="normal-case w-full h-9 px-2.5 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"
+                            className={`normal-case w-full h-9 px-2.5 rounded-xs text-xs font-semibold focus:outline-none transition-colors border ${
+                              invalidField === 'district'
+                                ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                                : 'bg-white border-gray-300 focus:border-[#008000]'
+                            }`}
                           />
+                          {invalidField === 'district' && (
+                            <p className="mt-1 text-[10.5px] font-bold text-red-600 normal-case">
+                              {formError}
+                            </p>
+                          )}
                         </div>
                       </div>
 

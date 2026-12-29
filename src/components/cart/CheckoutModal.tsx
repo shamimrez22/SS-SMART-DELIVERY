@@ -18,7 +18,7 @@ import {
 } from '../../utils/facebookPixel';
 import {
   formatBDT,
-  isValidBangladeshPhone,
+  getBangladeshPhoneValidationError,
   normalizeBangladeshPhone,
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
@@ -83,8 +83,18 @@ export function CheckoutModal({
   const [note, setNote] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [invalidField, setInvalidField] = useState<
+    'name' | 'phone' | 'village' | 'thana' | 'city' | 'senderPhone' | 'trxId' | null
+  >(null);
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
   const submittingRef = useRef(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const villageRef = useRef<HTMLInputElement>(null);
+  const thanaRef = useRef<HTMLInputElement>(null);
+  const cityRef = useRef<HTMLInputElement>(null);
+  const senderPhoneRef = useRef<HTMLInputElement>(null);
+  const trxIdRef = useRef<HTMLInputElement>(null);
 
   const productLookup = useMemo(() => {
     const map = new Map<string, Product>();
@@ -200,37 +210,90 @@ export function CheckoutModal({
 
   const total = Math.max(0, subtotal - discountAmount + deliveryCharge);
 
+  const focusInvalidInput = (
+    field: 'name' | 'phone' | 'village' | 'thana' | 'city' | 'senderPhone' | 'trxId',
+    message: string
+  ) => {
+    setInvalidField(field);
+    setErrorMsg(message);
+    const refMap = {
+      name: nameRef,
+      phone: phoneRef,
+      village: villageRef,
+      thana: thanaRef,
+      city: cityRef,
+      senderPhone: senderPhoneRef,
+      trxId: trxIdRef,
+    };
+    const el = refMap[field].current;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      try {
+        el.focus({ preventScroll: true });
+      } catch {
+        el.focus();
+      }
+      window.setTimeout(() => {
+        try {
+          el.focus({ preventScroll: true });
+        } catch {
+          el.focus();
+        }
+      }, 220);
+    }
+  };
+
+  const clearFieldError = (
+    field: 'name' | 'phone' | 'village' | 'thana' | 'city' | 'senderPhone' | 'trxId'
+  ) => {
+    if (invalidField === field) {
+      setInvalidField(null);
+      setErrorMsg('');
+    } else if (errorMsg) {
+      setErrorMsg('');
+    }
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (submittingRef.current || confirmedOrder) return;
     setErrorMsg('');
+    setInvalidField(null);
 
-    if (
-      !customerName.trim() ||
-      !customerPhone.trim() ||
-      !village.trim() ||
-      !thana.trim() ||
-      !city.trim()
-    ) {
-      setErrorMsg('অনুগ্রহ করে নাম, মোবাইল নম্বর এবং গ্রাম, থানা ও জেলা লিখুন।');
+    if (!customerName.trim()) {
+      focusInvalidInput('name', 'অনুগ্রহ করে আপনার পূর্ণ নাম লিখুন।');
       return;
     }
-    if (!isValidBangladeshPhone(customerPhone)) {
-      setErrorMsg('সঠিক ১১ ডিজিটের মোবাইল নম্বর লিখুন (যেমন: 017XXXXXXXX)।');
+    const phoneErr = getBangladeshPhoneValidationError(customerPhone, 'মোবাইল নম্বর');
+    if (phoneErr) {
+      focusInvalidInput('phone', phoneErr);
+      return;
+    }
+    if (!village.trim()) {
+      focusInvalidInput('village', 'অনুগ্রহ করে আপনার গ্রাম / এলাকার নাম লিখুন।');
+      return;
+    }
+    if (!thana.trim()) {
+      focusInvalidInput('thana', 'অনুগ্রহ করে আপনার থানা / উপজেলার নাম লিখুন।');
+      return;
+    }
+    if (!city.trim()) {
+      focusInvalidInput('city', 'অনুগ্রহ করে আপনার জেলার নাম লিখুন।');
       return;
     }
     if (items.length === 0 || total <= 0) {
-      setErrorMsg('অর্ডার সম্পন্ন করা যায়নি — কার্টের তথ্য পুনরায় যাচাই করুন।');
+      setErrorMsg('অর্ডার সম্পন্ন করা যায়নি — কার্টের তথ্য পুনরায় যাচাই করুন।');
       return;
     }
     if (paymentMethod === 'bkash' || paymentMethod === 'nagad') {
       const label = paymentMethod === 'bkash' ? 'bKash' : 'Nagad';
-      if (!isValidBangladeshPhone(paymentSenderNumber)) {
-        setErrorMsg(`অনুগ্রহ করে সঠিক ১১ ডিজিটের ${label} নম্বর লিখুন (যে নম্বর থেকে টাকা পাঠিয়েছেন)।`);
+      const senderErr = getBangladeshPhoneValidationError(paymentSenderNumber, label + ' নম্বর');
+      if (senderErr) {
+        focusInvalidInput('senderPhone', senderErr);
         return;
       }
       if (transactionId.trim().length < 4) {
-        setErrorMsg(`অনুগ্রহ করে সঠিক ${label} Transaction ID (TrxID) লিখুন।`);
+        focusInvalidInput('trxId', 'অনুগ্রহ করে সঠিক ' + label + ' Transaction ID (TrxID) লিখুন।');
         return;
       }
     }
@@ -328,6 +391,7 @@ export function CheckoutModal({
     submittingRef.current = false;
     setConfirmedOrder(null);
     setErrorMsg('');
+    setInvalidField(null);
     onClose();
   };
 
@@ -432,6 +496,7 @@ export function CheckoutModal({
         ) : (
           <form
             onSubmit={handleSubmit}
+            noValidate
             autoComplete="off"
             data-form-type="other"
             className="p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-7"
@@ -450,33 +515,57 @@ export function CheckoutModal({
                     FULL NAME *
                   </label>
                   <input
+                    ref={nameRef}
                     type="text"
                     name="co_fld_1"
                     required
                     enterKeyHint="next"
+                    aria-invalid={invalidField === 'name'}
                     {...NO_AUTOFILL_INPUT_PROPS}
                     value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
+                    onChange={(e) => {
+                      setCustomerName(e.target.value);
+                      clearFieldError('name');
+                    }}
                     placeholder="পূর্ণ নাম লিখুন / Full Name"
-                    className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
+                    className={`normal-case w-full h-10 px-3 rounded-xs text-sm focus:outline-none transition-colors border ${
+                      invalidField === 'name'
+                        ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                        : 'bg-gray-50 border-gray-300 focus:border-[#F26522]'
+                    }`}
                   />
+                  {invalidField === 'name' && (
+                    <p className="mt-1 text-xs font-bold text-red-600 normal-case">{errorMsg}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-[#0B1E40] mb-1">
                     MOBILE NUMBER *
                   </label>
                   <input
+                    ref={phoneRef}
                     type="text"
                     name="co_fld_2"
                     required
                     inputMode="numeric"
                     enterKeyHint="next"
+                    aria-invalid={invalidField === 'phone'}
                     {...NO_AUTOFILL_INPUT_PROPS}
                     value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    onChange={(e) => {
+                      setCustomerPhone(e.target.value);
+                      clearFieldError('phone');
+                    }}
                     placeholder="01XXXXXXXXX"
-                    className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm font-mono focus:border-[#F26522] focus:outline-none"
+                    className={`normal-case w-full h-10 px-3 rounded-xs text-sm font-mono focus:outline-none transition-colors border ${
+                      invalidField === 'phone'
+                        ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                        : 'bg-gray-50 border-gray-300 focus:border-[#F26522]'
+                    }`}
                   />
+                  {invalidField === 'phone' && (
+                    <p className="mt-1 text-xs font-bold text-red-600 normal-case">{errorMsg}</p>
+                  )}
                 </div>
               </div>
 
@@ -496,48 +585,84 @@ export function CheckoutModal({
                       গ্রাম / এলাকা *
                     </label>
                     <input
+                      ref={villageRef}
                       type="text"
                       name="co_fld_3"
                       required
                       enterKeyHint="next"
+                      aria-invalid={invalidField === 'village'}
                       {...NO_AUTOFILL_INPUT_PROPS}
                       value={village}
-                      onChange={(e) => setVillage(e.target.value)}
+                      onChange={(e) => {
+                        setVillage(e.target.value);
+                        clearFieldError('village');
+                      }}
                       placeholder="গ্রাম বা এলাকার নাম"
-                      className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
+                      className={`normal-case w-full h-10 px-3 rounded-xs text-sm focus:outline-none transition-colors border ${
+                        invalidField === 'village'
+                          ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                          : 'bg-gray-50 border-gray-300 focus:border-[#F26522]'
+                      }`}
                     />
+                    {invalidField === 'village' && (
+                      <p className="mt-1 text-[11px] font-bold text-red-600 normal-case">{errorMsg}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold text-[#0B1E40] mb-1 normal-case">
                       থানা / উপজেলা *
                     </label>
                     <input
+                      ref={thanaRef}
                       type="text"
                       name="co_fld_4"
                       required
                       enterKeyHint="next"
+                      aria-invalid={invalidField === 'thana'}
                       {...NO_AUTOFILL_INPUT_PROPS}
                       value={thana}
-                      onChange={(e) => setThana(e.target.value)}
+                      onChange={(e) => {
+                        setThana(e.target.value);
+                        clearFieldError('thana');
+                      }}
                       placeholder="থানা বা উপজেলার নাম"
-                      className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
+                      className={`normal-case w-full h-10 px-3 rounded-xs text-sm focus:outline-none transition-colors border ${
+                        invalidField === 'thana'
+                          ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                          : 'bg-gray-50 border-gray-300 focus:border-[#F26522]'
+                      }`}
                     />
+                    {invalidField === 'thana' && (
+                      <p className="mt-1 text-[11px] font-bold text-red-600 normal-case">{errorMsg}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold text-[#0B1E40] mb-1 normal-case">
                       জেলা *
                     </label>
                     <input
+                      ref={cityRef}
                       type="text"
                       name="co_fld_5"
                       required
                       enterKeyHint="next"
+                      aria-invalid={invalidField === 'city'}
                       {...NO_AUTOFILL_INPUT_PROPS}
                       value={city}
-                      onChange={(e) => setCity(e.target.value)}
+                      onChange={(e) => {
+                        setCity(e.target.value);
+                        clearFieldError('city');
+                      }}
                       placeholder="জেলার নাম লিখুন"
-                      className="normal-case w-full h-10 px-3 bg-gray-50 border border-gray-300 rounded-xs text-sm focus:border-[#F26522] focus:outline-none"
+                      className={`normal-case w-full h-10 px-3 rounded-xs text-sm focus:outline-none transition-colors border ${
+                        invalidField === 'city'
+                          ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                          : 'bg-gray-50 border-gray-300 focus:border-[#F26522]'
+                      }`}
                     />
+                    {invalidField === 'city' && (
+                      <p className="mt-1 text-[11px] font-bold text-red-600 normal-case">{errorMsg}</p>
+                    )}
                   </div>
                 </div>
 
@@ -781,31 +906,55 @@ export function CheckoutModal({
                             {methodLabel} নম্বর (যে নম্বর থেকে পাঠিয়েছেন) *
                           </label>
                           <input
+                            ref={senderPhoneRef}
                             type="text"
                             name="co_fld_7"
                             inputMode="numeric"
                             enterKeyHint="next"
+                            aria-invalid={invalidField === 'senderPhone'}
                             {...NO_AUTOFILL_INPUT_PROPS}
                             value={paymentSenderNumber}
-                            onChange={(e) => setPaymentSenderNumber(e.target.value)}
+                            onChange={(e) => {
+                              setPaymentSenderNumber(e.target.value);
+                              clearFieldError('senderPhone');
+                            }}
                             placeholder="01XXXXXXXXX"
-                            className={`w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-sm font-mono font-bold focus:outline-none focus:border-2 ${isBkash ? 'focus:border-[#E2136E]' : 'focus:border-[#EC1C24]'}`}
+                            className={`w-full h-10 px-3 rounded-xs text-sm font-mono font-bold focus:outline-none border transition-colors ${
+                              invalidField === 'senderPhone'
+                                ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                                : `bg-white border-gray-300 focus:border-2 ${isBkash ? 'focus:border-[#E2136E]' : 'focus:border-[#EC1C24]'}`
+                            }`}
                           />
+                          {invalidField === 'senderPhone' && (
+                            <p className="mt-1 text-[11px] font-bold text-red-600 normal-case">{errorMsg}</p>
+                          )}
                         </div>
                         <div>
                           <label className="block text-[11px] font-extrabold text-[#0B1E40] mb-1">
                             Transaction ID (TrxID) *
                           </label>
                           <input
+                            ref={trxIdRef}
                             type="text"
                             name="co_fld_8"
                             enterKeyHint="done"
+                            aria-invalid={invalidField === 'trxId'}
                             {...NO_AUTOFILL_INPUT_PROPS}
                             value={transactionId}
-                            onChange={(e) => setTransactionId(e.target.value)}
+                            onChange={(e) => {
+                              setTransactionId(e.target.value);
+                              clearFieldError('trxId');
+                            }}
                             placeholder="যেমন: BKH92KL81X"
-                            className={`w-full h-10 px-3 bg-white border border-gray-300 rounded-xs text-sm font-mono font-bold uppercase focus:outline-none focus:border-2 ${isBkash ? 'focus:border-[#E2136E]' : 'focus:border-[#EC1C24]'}`}
+                            className={`w-full h-10 px-3 rounded-xs text-sm font-mono font-bold uppercase focus:outline-none border transition-colors ${
+                              invalidField === 'trxId'
+                                ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                                : `bg-white border-gray-300 focus:border-2 ${isBkash ? 'focus:border-[#E2136E]' : 'focus:border-[#EC1C24]'}`
+                            }`}
                           />
+                          {invalidField === 'trxId' && (
+                            <p className="mt-1 text-[11px] font-bold text-red-600 normal-case">{errorMsg}</p>
+                          )}
                         </div>
                       </div>
                       <p className="text-[11px] font-semibold text-gray-600">

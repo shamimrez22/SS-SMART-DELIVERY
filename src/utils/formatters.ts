@@ -128,6 +128,32 @@ export function isValidBangladeshPhone(phone: string): boolean {
   return true;
 }
 
+export function getBangladeshPhoneValidationError(phone: string, label = 'মোবাইল নম্বর'): string | null {
+  const trimmed = (phone || '').trim();
+  if (!trimmed) {
+    return `অনুগ্রহ করে আপনার ${label} লিখুন।`;
+  }
+  const normalized = normalizeBangladeshPhone(trimmed);
+  if (!normalized || /\D/.test(trimmed.replace(/[\s\-+()০-৯]/g, ''))) {
+    if (normalized.length === 0) {
+      return `সঠিক সংখ্যায় ১১ ডিজিটের ${label} লিখুন (যেমন: 017XXXXXXXX)।`;
+    }
+  }
+  if (normalized.length < 11) {
+    return `${label}টি ১১ ডিজিটের কম হয়েছে (এখন ${normalized.length} ডিজিট দিয়েছেন)। সঠিক ১১ ডিজিট লিখুন।`;
+  }
+  if (normalized.length > 11) {
+    return `${label}টি ১১ ডিজিটের বেশি হয়েছে (এখন ${normalized.length} ডিজিট দিয়েছেন)। সঠিক ১১ ডিজিট লিখুন।`;
+  }
+  if (!/^01[3-9]\d{8}$/.test(normalized)) {
+    return `সঠিক বাংলাদেশি ${label} লিখুন — নম্বরটি 013 থেকে 019 দিয়ে শুরু হতে হবে (যেমন: 017XXXXXXXX)।`;
+  }
+  if (/^(\d)\1{7}$/.test(normalized.slice(3))) {
+    return `সঠিক ও চালু ${label} লিখুন (ভুল বা একই সংখ্যার নম্বর গ্রহণযোগ্য নয়)।`;
+  }
+  return null;
+}
+
 export function generateOrderId(): string {
   const year = new Date().getFullYear();
   const timePart = String(Date.now()).slice(-4);
