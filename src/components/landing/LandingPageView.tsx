@@ -3,8 +3,6 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   FileText,
   RotateCcw,
   Share2,
@@ -126,16 +124,23 @@ export function LandingPageView({
   const isUsingOverride = Boolean(
     activeProductOverride && activeProductOverride.id !== effectiveMainProduct?.id
   );
-  const displayVariants = useMemo(
-    () => parseProductVariants(displayProduct?.variants),
-    [displayProduct?.variants]
-  );
+  const displayVariants = useMemo(() => {
+    const direct = parseProductVariants(displayProduct?.variants);
+    if (direct.length > 0) return direct;
+    const normTitle = (displayProduct?.name || '').trim().toLowerCase();
+    if (!normTitle) return [];
+    for (const p of allProducts) {
+      if (p.id === displayProduct?.id) continue;
+      if ((p.name || '').trim().toLowerCase() !== normTitle) continue;
+      const siblingSizes = parseProductVariants(p.variants);
+      if (siblingSizes.length > 0) return siblingSizes;
+    }
+    return [];
+  }, [displayProduct?.id, displayProduct?.name, displayProduct?.variants, allProducts]);
   const [selectedVariant, setSelectedVariant] = useState(
     () => parseProductVariants(displayProduct?.variants)[0] || ''
   );
   const [activeImageIdx, setActiveImageIdx] = useState(0);
-  const [showcasePaused, setShowcasePaused] = useState(false);
-  const [autoTickReset, setAutoTickReset] = useState(0);
   const [cardVariants, setCardVariants] = useState<Record<string, string>>({});
   const [cardQtys, setCardQtys] = useState<Record<string, number>>({});
   const pendingVariantRef = useRef<string | null>(null);
@@ -227,16 +232,21 @@ export function LandingPageView({
 
   const galleryImages = useMemo(() => {
     const imgs: string[] = [];
-    if (!isUsingOverride && config.mainImage && config.mainImage.trim()) {
-      imgs.push(config.mainImage.trim());
+    const hasCustomMain = Boolean(!isUsingOverride && config.mainImage && config.mainImage.trim());
+    if (hasCustomMain) {
+      imgs.push(config.mainImage!.trim());
     }
     if (displayProduct) {
-      if (displayProduct.image && !imgs.includes(displayProduct.image)) {
+      // Avoid duplicating the main product photo when config.mainImage already represents the exact same image
+      // (e.g. static WebP snapshot URL vs Firestore base64 data URI).
+      if (!hasCustomMain && displayProduct.image && !imgs.includes(displayProduct.image)) {
         imgs.push(displayProduct.image);
       }
       if (Array.isArray(displayProduct.gallery)) {
         displayProduct.gallery.forEach((url) => {
-          if (url && !imgs.includes(url)) imgs.push(url);
+          if (url && url !== displayProduct.image && !imgs.includes(url)) {
+            imgs.push(url);
+          }
         });
       }
     }
@@ -326,53 +336,104 @@ export function LandingPageView({
     effectiveMainProduct?.category,
   ]);
 
-  // Combined rotating showcase slides for the BIG main image area:
-  // Main image stays first and big, then all extra gallery & bottom product images cycle one by one.
+  // Static variant/photo thumbnails below the main product image (NO auto-slider):
+  // Customer stays on the exact product they clicked, with its own gallery + same-name color variants underneath.
   const showcaseSlides = useMemo(() => {
-    const slides: { src: string; alt: string; label?: string }[] = [];
+    const slides: { src: string; alt: string; productRef?: Product }[] = [];
     const seen = new Set<string>();
-    const addSlide = (rawSrc: string | undefined, alt: string, label?: string) => {
+    const addSlide = (rawSrc: string | undefined, alt: string, productRef?: Product) => {
       const src = (rawSrc || '').trim();
       if (!src || seen.has(src)) return;
       seen.add(src);
-      slides.push({ src, alt, label });
+      slides.push({ src, alt, productRef });
     };
 
-    const mainTitle = displayProduct?.name || config.headline;
-    galleryImages.forEach((img, idx) => {
-      addSlide(img, idx === 0 ? mainTitle : `${mainTitle} (${idx + 1})`);
-    });
+    const mainTitle = (effectiveMainProduct?.name || config.headline || '').trim();
+    const normMainTitle = mainTitle.toLowerCase();
 
-    if (!isUsingOverride) {
+    if (effectiveMainProduct || config.mainImage) {
+      const mainImg = (config.mainImage || effectiveMainProduct?.image || '').trim();
+      addSlide(mainImg, mainTitle, effectiveMainProduct);
+      if (Array.isArray(effectiveMainProduct?.gallery)) {
+        effectiveMainProduct.gallery.forEach((url, idx) => {
+          if (url && url !== effectiveMainProduct.image) {
+            addSlide(url, `${mainTitle} (${idx + 2})`);
+          }
+        });
+      }
+    }
+
+    if (normMainTitle) {
       relatedProducts.forEach((rp) => {
-        if (slides.length >= 12) return;
-        addSlide(rp.image, rp.name, rp.name);
+        if (slides.length >= 10) return;
+        const rpTitle = (rp.name || '').trim().toLowerCase();
+        if (rpTitle !== normMainTitle) return;
+        addSlide(rp.image, rp.name, rp);
       });
     }
 
-    return slides;
-  }, [galleryImages, displayProduct?.name, config.headline, isUsingOverride, relatedProducts]);
+    // If user switched to a different-name override product from the bottom grid, show its own gallery
+    if (isUsingOverride && displayProduct && (displayProduct.name || '').trim().toLowerCase() !== normMainTitle) {
+      const overrideSlides: { src: string; alt: string; productRef?: Product }[] = [];
+      const oSeen = new Set<string>();
+      const pushO = (rawSrc: string | undefined, alt: string, productRef?: Product) => {
+        const src = (rawSrc || '').trim();
+        if (!src || oSeen.has(src)) return;
+        oSeen.add(src);
+        overrideSlides.push({ src, alt, productRef });
+      };
+      pushO(displayProduct.image, displayProduct.name, displayProduct);
+      if (Array.isArray(displayProduct.gallery)) {
+        displayProduct.gallery.forEach((url, idx) => {
+          if (url && url !== displayProduct.image) {
+            pushO(url, `${displayProduct.name} (${idx + 2})`);
+          }
+        });
+      }
+      return overrideSlides;
+    }
 
-  const safeActiveImageIdx =
-    showcaseSlides.length > 0 ? activeImageIdx % showcaseSlides.length : 0;
+    return slides;
+  }, [effectiveMainProduct, config.mainImage, config.headline, relatedProducts, isUsingOverride, displayProduct]);
+
+  const safeActiveImageIdx = useMemo(() => {
+    if (showcaseSlides.length === 0) return 0;
+    if (isUsingOverride && displayProduct) {
+      const matchIdx = showcaseSlides.findIndex((s) => s.productRef?.id === displayProduct.id);
+      if (matchIdx >= 0) return matchIdx;
+    }
+    return activeImageIdx < showcaseSlides.length ? activeImageIdx : 0;
+  }, [showcaseSlides, isUsingOverride, displayProduct, activeImageIdx]);
+
   const activeSlide = showcaseSlides[safeActiveImageIdx] || null;
   const activeImage = activeSlide?.src || orderImage;
-
-  useEffect(() => {
-    if (showcaseSlides.length <= 1 || showcasePaused || zoomOpen) return;
-    const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      setActiveImageIdx((prev) => (prev + 1) % showcaseSlides.length);
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [showcaseSlides.length, showcasePaused, zoomOpen, autoTickReset]);
 
   const selectShowcaseSlide = (nextIdx: number) => {
     if (showcaseSlides.length === 0) return;
     const normalized =
       ((nextIdx % showcaseSlides.length) + showcaseSlides.length) % showcaseSlides.length;
+    const target = showcaseSlides[normalized];
+    if (target?.productRef) {
+      const refProd = target.productRef;
+      const isBackToMain = Boolean(effectiveMainProduct && refProd.id === effectiveMainProduct.id);
+      let refSizes = parseProductVariants(refProd.variants);
+      if (refSizes.length === 0) {
+        const normTitle = (refProd.name || '').trim().toLowerCase();
+        if (normTitle) {
+          const sibling = allProducts.find(
+            (p) =>
+              p.id !== refProd.id &&
+              (p.name || '').trim().toLowerCase() === normTitle &&
+              parseProductVariants(p.variants).length > 0
+          );
+          if (sibling) refSizes = parseProductVariants(sibling.variants);
+        }
+      }
+      pendingVariantRef.current = refSizes[0] || null;
+      setActiveProductOverride(isBackToMain ? null : refProd);
+      setSelectedVariant(refSizes[0] || '');
+    }
     setActiveImageIdx(normalized);
-    setAutoTickReset((n) => n + 1);
   };
 
   const hours = Math.floor(remainingSeconds / 3600);
@@ -440,7 +501,6 @@ export function LandingPageView({
         : settings.outsideDeliveryCharge;
   const deliveryCharge = area === 'dhaka' ? effectiveDhakaCharge : effectiveOutsideCharge;
   const total = subtotal + deliveryCharge;
-  const saveAmount = Math.max(0, (effectiveRegularPrice - unitPrice) * qty);
   const baseShareUrl =
     (isUsingOverride || config.id.startsWith('auto-lp-')) && displayProduct?.sku
       ? getProductAutoLandingUrl(displayProduct.sku)
@@ -475,7 +535,6 @@ export function LandingPageView({
     setConfirmed(null);
     setQty(nextQty);
     setActiveImageIdx(0);
-    setAutoTickReset((n) => n + 1);
     setSelectedVariant(nextVariant);
     triggerInitiateCheckout({ productId: rp.id, price: nextPrice, quantity: nextQty });
     showcaseRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
@@ -493,7 +552,6 @@ export function LandingPageView({
     setConfirmed(null);
     setQty(1);
     setActiveImageIdx(0);
-    setAutoTickReset((n) => n + 1);
     setSelectedVariant(mainSizes[0] || '');
   };
 
@@ -586,7 +644,7 @@ export function LandingPageView({
       city: district.trim() || (area === 'dhaka' ? 'DHAKA' : 'OUTSIDE DHAKA'),
       deliveryArea: area,
       paymentMethod: 'cod',
-      discountAmount: saveAmount,
+      discountAmount: 0,
       subtotal,
       deliveryCharge,
       total,
@@ -801,14 +859,10 @@ export function LandingPageView({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-7 items-start">
-              {/* LEFT: Primary Product Showcase — Big Rotating Main Image + Bottom Thumbnails */}
-              <div className="lg:col-span-6 space-y-2 lg:space-y-3">
-                <div
-                  className="flex flex-col items-stretch gap-2.5"
-                  onMouseEnter={() => setShowcasePaused(true)}
-                  onMouseLeave={() => setShowcasePaused(false)}
-                >
-                  <div className="relative w-full aspect-square bg-white border border-gray-200 rounded-xs overflow-hidden p-1 sm:p-2 flex items-center justify-center">
+              {/* LEFT: Primary Product Showcase — Fixed Main Image + Variant Thumbnails + Size Selector Directly Below */}
+              <div className="lg:col-span-6 space-y-2.5 lg:space-y-3">
+                <div className="flex flex-col items-stretch gap-2.5">
+                  <div className="relative w-full aspect-square lg:aspect-auto lg:h-[400px] xl:h-[430px] bg-white border border-gray-200 rounded-xs overflow-hidden p-1 sm:p-2 flex items-center justify-center">
                     <button
                       type="button"
                       onClick={() => setZoomOpen(true)}
@@ -819,45 +873,10 @@ export function LandingPageView({
                         src={activeImage}
                         alt={activeSlide?.alt || displayProduct?.name || config.headline}
                         eager
+                        priority="high"
                         className="w-full h-full object-contain"
                       />
                     </button>
-
-                    {showcaseSlides.length > 1 && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectShowcaseSlide(safeActiveImageIdx - 1);
-                          }}
-                          aria-label="আগের ছবি"
-                          className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center cursor-pointer transition-colors"
-                        >
-                          <ChevronLeft className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectShowcaseSlide(safeActiveImageIdx + 1);
-                          }}
-                          aria-label="পরের ছবি"
-                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center cursor-pointer transition-colors"
-                        >
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
-                        <span className="absolute top-2 right-2 px-2 py-0.5 rounded-xs bg-[#0B1E40]/75 text-white text-[10px] font-bold tabular-nums leading-none">
-                          {safeActiveImageIdx + 1} / {showcaseSlides.length}
-                        </span>
-                      </>
-                    )}
-
-                    {activeSlide?.label && (
-                      <div className="absolute bottom-2 left-2 right-16 px-2 py-1 rounded-xs bg-white/92 border border-gray-200 text-[10.5px] font-extrabold text-[#0B1E40] truncate pointer-events-none shadow-2xs">
-                        {activeSlide.label}
-                      </div>
-                    )}
 
                     <button
                       type="button"
@@ -870,118 +889,53 @@ export function LandingPageView({
                     </button>
                   </div>
 
-                  {/* Mobile-only compact title + price + selectable sizes below the big photo */}
-                  <div className="lg:hidden space-y-2">
-                    <div className="space-y-1">
-                      <h2 className="normal-case text-[15px] sm:text-base font-black text-[#0B1E40] leading-snug line-clamp-2">
-                        {displayProduct?.name || config.headline}
-                      </h2>
-                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span className="text-base sm:text-lg font-black text-[#E65100] tabular-nums">
-                          {formatBDT(unitPrice)}
+                  {/* Product Title (and mobile price) directly below the big image */}
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <h2 className="normal-case text-[15px] sm:text-base lg:text-lg font-black text-[#0B1E40] leading-snug line-clamp-1">
+                      {displayProduct?.name || config.headline}
+                    </h2>
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 lg:hidden">
+                      <span className="text-base sm:text-lg font-black text-[#E65100] tabular-nums">
+                        {formatBDT(unitPrice)}
+                      </span>
+                      {effectiveRegularPrice > unitPrice && (
+                        <span className="text-[11px] font-bold text-gray-400 line-through tabular-nums">
+                          {formatBDT(effectiveRegularPrice)}
                         </span>
-                        {effectiveRegularPrice > unitPrice && (
-                          <span className="text-[11px] font-bold text-gray-400 line-through tabular-nums">
-                            {formatBDT(effectiveRegularPrice)}
-                          </span>
-                        )}
-                        <span className="ml-auto text-[10.5px] font-extrabold text-[#008000]">
-                          নিচে অর্ডার ফর্ম ↓
-                        </span>
-                      </div>
+                      )}
                     </div>
-
-                    {displayVariants.length > 0 && (
-                      <div className="bg-[#F8FAFC] border border-gray-200 rounded-xs p-2.5 space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#0B1E40]">
-                          <span>সাইজ সিলেক্ট করুন:</span>
-                          {selectedVariant && (
-                            <span className="text-[#008000] normal-case">
-                              সিলেক্টেড: {selectedVariant}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {displayVariants.map((v) => (
-                            <button
-                              key={`m-top-${v}`}
-                              type="button"
-                              onClick={() => setSelectedVariant(v)}
-                              className={`normal-case min-w-[44px] h-9 px-3 text-xs font-black border-2 rounded-xs cursor-pointer transition-colors ${
-                                selectedVariant === v
-                                  ? 'bg-[#008000] text-white border-[#008000] shadow-xs'
-                                  : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#FF9800]'
-                              }`}
-                            >
-                              {v}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
                   </div>
 
-                  {/* Rotating Thumbnail Strip (Mobile + Desktop) */}
+                  {/* Larger Variant / Color Thumbnail Strip Directly Below the Big Image (Mobile + Desktop) */}
                   {showcaseSlides.length > 1 && (
-                    <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                      {showcaseSlides.map((slide, idx) => {
-                        const isActiveSlide = idx === safeActiveImageIdx;
-                        return (
-                          <button
-                            key={`${idx}-${slide.src.slice(-14)}`}
-                            type="button"
-                            onClick={() => selectShowcaseSlide(idx)}
-                            aria-label={slide.alt || `OPTION ${idx + 1}`}
-                            className={`w-14 h-14 sm:w-[70px] sm:h-[70px] lg:w-[76px] lg:h-[76px] shrink-0 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer transition-all ${
-                              isActiveSlide
-                                ? 'border-[#008000] ring-1 ring-[#008000]/30 shadow-xs'
-                                : 'border-gray-200 opacity-85 hover:opacity-100 hover:border-[#F5A623]'
-                            }`}
-                          >
-                            <SafeImage
-                              src={slide.src}
-                              alt={slide.alt || `OPTION ${idx + 1}`}
-                              eager
-                              className="w-full h-full object-contain"
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Desktop title + variants */}
-                <div className="hidden lg:block pt-1 space-y-2.5">
-                  <h2 className="normal-case text-xl font-black text-[#0B1E40] leading-snug">
-                    {displayProduct?.name || config.headline}
-                  </h2>
-
-                  {displayVariants.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#0B1E40]">
-                        <span>সাইজ / ভ্যারিয়েন্ট নির্বাচন করুন:</span>
-                        {selectedVariant && (
-                          <span className="text-[#008000] normal-case">
-                            সিলেক্টেড: {selectedVariant}
-                          </span>
-                        )}
+                      <div className="text-[11px] font-extrabold text-[#0B1E40]">
+                        কালার / ভ্যারিয়েন্ট:
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {displayVariants.map((v) => (
-                          <button
-                            key={v}
-                            type="button"
-                            onClick={() => setSelectedVariant(v)}
-                            className={`normal-case min-w-[44px] h-9 px-3.5 text-xs font-black border-2 rounded-xs cursor-pointer transition-colors ${
-                              selectedVariant === v
-                                ? 'bg-[#008000] text-white border-[#008000] shadow-xs'
-                                : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#FF9800]'
-                            }`}
-                          >
-                            {v}
-                          </button>
-                        ))}
+                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pb-0.5">
+                        {showcaseSlides.map((slide, idx) => {
+                          const isActiveSlide = idx === safeActiveImageIdx;
+                          return (
+                            <button
+                              key={`${idx}-${slide.src.slice(-14)}`}
+                              type="button"
+                              onClick={() => selectShowcaseSlide(idx)}
+                              aria-label={slide.alt || `OPTION ${idx + 1}`}
+                              className={`w-20 h-20 sm:w-24 sm:h-24 lg:w-[100px] lg:h-[100px] shrink-0 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer transition-all ${
+                                isActiveSlide
+                                  ? 'border-[#008000] ring-2 ring-[#008000]/25 shadow-xs'
+                                  : 'border-gray-200 opacity-90 hover:opacity-100 hover:border-[#F5A623]'
+                              }`}
+                            >
+                              <SafeImage
+                                src={slide.src}
+                                alt={slide.alt || `OPTION ${idx + 1}`}
+                                eager={idx < 4}
+                                className="w-full h-full object-contain"
+                              />
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -1397,14 +1351,6 @@ export function LandingPageView({
                         <span className="text-gray-600 font-bold">মূল্য ({qty} পিস)</span>
                         <span className="font-extrabold tabular-nums">{formatBDT(subtotal)}</span>
                       </div>
-                      {saveAmount > 0 && (
-                        <div className="flex justify-between text-[#008000]">
-                          <span className="font-bold">ডিসকাউন্ট সেভ</span>
-                          <span className="font-extrabold tabular-nums">
-                            −{formatBDT(saveAmount)}
-                          </span>
-                        </div>
-                      )}
                       <div className="flex justify-between">
                         <span className="text-gray-600 font-bold">ডেলিভারি চার্জ</span>
                         <span className="font-extrabold tabular-nums">
@@ -1534,7 +1480,6 @@ export function LandingPageView({
                         <SafeImage
                           src={rp.image}
                           alt={rp.name}
-                          eager
                           className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                         />
                         {disc > 0 && (

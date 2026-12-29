@@ -122,7 +122,17 @@ export function CheckoutModal({
 
   const getAvailableSizesForItem = (item: CartItem): string[] => {
     const matched = findProductForItem(item);
-    return parseProductVariants(matched?.variants, item.variant);
+    const direct = parseProductVariants(matched?.variants, item.variant);
+    if (direct.length > 0) return direct;
+    const normTitle = (matched?.name || item.name || '').trim().toLowerCase();
+    if (!normTitle) return [];
+    for (const p of allProducts) {
+      if (p.id === matched?.id) continue;
+      if ((p.name || '').trim().toLowerCase() !== normTitle) continue;
+      const siblingSizes = parseProductVariants(p.variants);
+      if (siblingSizes.length > 0) return siblingSizes;
+    }
+    return [];
   };
 
   const itemsSignature = items.map((i) => `${i.productId}:${i.sku || ''}:${i.variant || ''}:${i.quantity}`).join('|');
@@ -471,9 +481,9 @@ export function CheckoutModal({
                 <span className="text-gray-600 font-semibold">PRICE</span>
                 <span className="font-bold tabular-nums">{formatBDT(confirmedOrder.subtotal)}</span>
               </div>
-              {confirmedOrder.discountAmount > 0 && (
+              {confirmedOrder.couponCode && confirmedOrder.discountAmount > 0 && (
                 <div className="flex justify-between text-emerald-700">
-                  <span className="font-semibold">DISCOUNT</span>
+                  <span className="font-semibold">DISCOUNT ({confirmedOrder.couponCode})</span>
                   <span className="font-bold tabular-nums">−{formatBDT(confirmedOrder.discountAmount)}</span>
                 </div>
               )}
@@ -1209,9 +1219,9 @@ export function CheckoutModal({
                   <span className="text-gray-600 font-semibold">PRICE</span>
                   <span className="font-bold text-[#0B1E40] tabular-nums">{formatBDT(subtotal)}</span>
                 </div>
-                {discountAmount > 0 && (
+                {appliedCoupon?.code && discountAmount > 0 && (
                   <div className="flex justify-between text-[#007562]">
-                    <span className="font-semibold">DISCOUNT ({appliedCoupon?.code})</span>
+                    <span className="font-semibold">DISCOUNT ({appliedCoupon.code})</span>
                     <span className="font-bold tabular-nums">−{formatBDT(discountAmount)}</span>
                   </div>
                 )}

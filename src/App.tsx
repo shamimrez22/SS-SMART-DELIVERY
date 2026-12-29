@@ -1588,21 +1588,27 @@ export default function App() {
     return groups;
   }, [categories, latestProducts]);
 
-  const activeHomeCategory = useMemo(() => {
-    if (nonEmptyHomeCategories.length === 0) return null;
-    const idx = ((rotationSlot % nonEmptyHomeCategories.length) + nonEmptyHomeCategories.length) %
+  const rotatedHomeCategories = useMemo(() => {
+    if (nonEmptyHomeCategories.length <= 1) return nonEmptyHomeCategories;
+    const offset =
+      ((rotationSlot % nonEmptyHomeCategories.length) + nonEmptyHomeCategories.length) %
       nonEmptyHomeCategories.length;
-    return nonEmptyHomeCategories[idx];
+    return [
+      ...nonEmptyHomeCategories.slice(offset),
+      ...nonEmptyHomeCategories.slice(0, offset),
+    ];
   }, [nonEmptyHomeCategories, rotationSlot]);
 
-  // Reset pagination to page 1 when the 10-minute rotation advances to the next category
+  const activeHomeCategory = rotatedHomeCategories[0] || null;
+
+  // Reset pagination to page 1 when the 10-minute rotation advances to the next top category
   useEffect(() => {
     setHomePage(1);
   }, [activeHomeCategory?.key]);
 
   const activeHomeProducts = activeHomeCategory ? activeHomeCategory.products : latestProducts;
 
-  // Home page displays up to 50 products per page for the active category with bordered numbered pagination
+  // When a single category is shown, paginate up to 50 items per page
   const homeTotalPages = Math.max(1, Math.ceil(activeHomeProducts.length / HOME_PAGE_SIZE));
   const safeHomePage = Math.min(homePage, homeTotalPages);
   const homeProducts = useMemo(() => {
@@ -1748,39 +1754,60 @@ export default function App() {
               </div>
             )}
 
-            {/* Home Catalog (Rotates one non-empty category every 10 minutes, up to 50 per page) */}
-            <div id="home-catalog-top" className="scroll-mt-24">
-              <ProductGrid
-                kicker={activeHomeCategory ? 'CATEGORY SHOWCASE' : 'RECENTLY UPLOADED'}
-                title={
-                  activeHomeCategory
-                    ? `${activeHomeCategory.label} (${activeHomeCategory.products.length})`
-                    : productsResolved || products.length > 0
-                      ? `LATEST PRODUCTS (${products.length})`
-                      : 'LATEST PRODUCTS'
-                }
-                products={homeProducts}
-                wishlistIds={wishlistIds}
-                gridCols={settings.gridCols}
-                isLoading={!productsResolved && products.length === 0}
-                onQuickView={handleOpenProduct}
-                onAddToCart={(prod) => handleAddToCart(prod, 1)}
-                onOrderNow={(prod) => handleDirectOrder(prod, 1)}
-                onToggleWishlist={handleToggleWishlist}
-                onViewAll={() => navigate('shop', activeHomeCategory?.slug || 'all')}
-              />
+            {/* Home Catalog — Shows ALL non-empty categories; which category appears on top rotates automatically */}
+            <div id="home-catalog-top" className="scroll-mt-24 space-y-2">
+              {rotatedHomeCategories.length > 1 ? (
+                rotatedHomeCategories.map((catGroup, idx) => (
+                  <ProductGrid
+                    key={catGroup.key}
+                    kicker={idx === 0 ? 'FEATURED CATEGORY' : 'CATEGORY COLLECTION'}
+                    title={`${catGroup.label} (${catGroup.products.length})`}
+                    products={catGroup.products.slice(0, HOME_PAGE_SIZE)}
+                    wishlistIds={wishlistIds}
+                    gridCols={settings.gridCols}
+                    isLoading={false}
+                    onQuickView={handleOpenProduct}
+                    onAddToCart={(prod) => handleAddToCart(prod, 1)}
+                    onOrderNow={(prod) => handleDirectOrder(prod, 1)}
+                    onToggleWishlist={handleToggleWishlist}
+                    onViewAll={() => navigate('shop', catGroup.slug)}
+                  />
+                ))
+              ) : (
+                <>
+                  <ProductGrid
+                    kicker={activeHomeCategory ? 'CATEGORY SHOWCASE' : 'RECENTLY UPLOADED'}
+                    title={
+                      activeHomeCategory
+                        ? `${activeHomeCategory.label} (${activeHomeCategory.products.length})`
+                        : productsResolved || products.length > 0
+                          ? `LATEST PRODUCTS (${products.length})`
+                          : 'LATEST PRODUCTS'
+                    }
+                    products={homeProducts}
+                    wishlistIds={wishlistIds}
+                    gridCols={settings.gridCols}
+                    isLoading={!productsResolved && products.length === 0}
+                    onQuickView={handleOpenProduct}
+                    onAddToCart={(prod) => handleAddToCart(prod, 1)}
+                    onOrderNow={(prod) => handleDirectOrder(prod, 1)}
+                    onToggleWishlist={handleToggleWishlist}
+                    onViewAll={() => navigate('shop', activeHomeCategory?.slug || 'all')}
+                  />
 
-              {(productsResolved || activeHomeProducts.length > 0) && (
-                <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pb-4">
-                  <div className="glass-surface rounded-sm px-3 sm:px-4">
-                    <PaginationBar
-                      currentPage={safeHomePage}
-                      totalItems={activeHomeProducts.length}
-                      pageSize={HOME_PAGE_SIZE}
-                      onPageChange={handleHomePageChange}
-                    />
-                  </div>
-                </div>
+                  {(productsResolved || activeHomeProducts.length > 0) && (
+                    <div className="w-full max-w-[1340px] mx-auto px-3 sm:px-5 pb-4">
+                      <div className="glass-surface rounded-sm px-3 sm:px-4">
+                        <PaginationBar
+                          currentPage={safeHomePage}
+                          totalItems={activeHomeProducts.length}
+                          pageSize={HOME_PAGE_SIZE}
+                          onPageChange={handleHomePageChange}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -1866,10 +1893,23 @@ export default function App() {
               onSelectProduct={handleOpenProduct}
             />
           ) : (
-            <div className="min-h-screen flex items-center justify-center bg-[#F7F7F7] px-4">
-              <div className="text-center space-y-2">
-                <div className="text-sm font-black text-[#008000]">LOADING OFFER...</div>
-                <p className="text-xs font-semibold text-gray-500">PLEASE WAIT A MOMENT</p>
+            <div className="min-h-screen bg-[#F7F7F7] px-3 sm:px-6 pt-6">
+              <div className="max-w-6xl mx-auto bg-white border-[3px] border-[#F59E0B] rounded-xs p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 animate-pulse">
+                <div className="lg:col-span-6 space-y-3">
+                  <div className="w-full aspect-square bg-gray-200 rounded-xs" />
+                  <div className="flex gap-2">
+                    <div className="w-14 h-14 bg-gray-200 rounded-xs" />
+                    <div className="w-14 h-14 bg-gray-200 rounded-xs" />
+                    <div className="w-14 h-14 bg-gray-200 rounded-xs" />
+                  </div>
+                </div>
+                <div className="lg:col-span-6 space-y-3">
+                  <div className="h-7 w-2/3 bg-gray-200 rounded-xs" />
+                  <div className="h-10 bg-gray-100 rounded-xs" />
+                  <div className="h-10 bg-gray-100 rounded-xs" />
+                  <div className="h-16 bg-gray-100 rounded-xs" />
+                  <div className="h-12 bg-amber-200/70 rounded-xs" />
+                </div>
               </div>
             </div>
           )

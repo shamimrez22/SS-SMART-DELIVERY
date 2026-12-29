@@ -40,6 +40,10 @@ interface BootStoreWindow extends Window {
     products?: Promise<RestRunQueryRow[] | null>;
     coupons?: Promise<RestRunQueryRow[] | null>;
     landingPages?: Promise<RestRunQueryRow[] | null>;
+    lpBySlugValue?: string;
+    lpBySlug?: Promise<RestRunQueryRow[] | null>;
+    productBySkuValue?: string;
+    productBySku?: Promise<RestRunQueryRow[] | null>;
   };
 }
 
@@ -387,13 +391,94 @@ const HOME_CARD_SELECT_FIELDS = [
  * so ALL Home Page products paint immediately even before GitHub snapshot sync finishes.
  */
 export async function consumeBootHomeProductsFast(max = 50): Promise<Product[] | null> {
-  const rows = await fetchRestCollection('products', max, HOME_CARD_SELECT_FIELDS);
+  const boot = getBootStore();
+  const promise = boot?.products;
+  if (boot && promise) boot.products = undefined;
+  const rows = promise ? await promise : await fetchRestCollection('products', max, HOME_CARD_SELECT_FIELDS);
   if (!rows) return null;
   return rows
     .filter((r) => r?.document?.fields)
     .map((r) => mapRawToProduct(decodeRestFields(r.document!.fields), docIdFromRestName(r.document!.name)))
     .filter((p) => Boolean(p.id))
     .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
+}
+
+export async function consumeBootProductBySku(sku: string): Promise<Product | null> {
+  const clean = (sku || '').trim();
+  if (!clean) return null;
+  const boot = getBootStore();
+  let rows: RestRunQueryRow[] | null = null;
+  if (boot?.productBySku && boot.productBySkuValue === clean.toLowerCase()) {
+    const promise = boot.productBySku;
+    boot.productBySku = undefined;
+    rows = await promise;
+  } else {
+    try {
+      const res = await fetch(`${FIRESTORE_REST_BASE}:runQuery`, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'products' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'sku' },
+                op: 'EQUAL',
+                value: { stringValue: clean },
+              },
+            },
+            limit: 2,
+          },
+        }),
+      });
+      if (res.ok) rows = (await res.json()) as RestRunQueryRow[];
+    } catch {
+      rows = null;
+    }
+  }
+  const hit = Array.isArray(rows) ? rows.find((r) => r?.document?.fields) : undefined;
+  if (!hit?.document?.fields) return null;
+  return mapRawToProduct(decodeRestFields(hit.document.fields), docIdFromRestName(hit.document.name));
+}
+
+export async function consumeBootLandingPageBySlug(slug: string): Promise<LandingPageConfig | null> {
+  const clean = (slug || '').trim();
+  if (!clean) return null;
+  const boot = getBootStore();
+  let rows: RestRunQueryRow[] | null = null;
+  if (boot?.lpBySlug && boot.lpBySlugValue === clean.toLowerCase()) {
+    const promise = boot.lpBySlug;
+    boot.lpBySlug = undefined;
+    rows = await promise;
+  } else {
+    try {
+      const res = await fetch(`${FIRESTORE_REST_BASE}:runQuery`, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'landingPages' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'slug' },
+                op: 'EQUAL',
+                value: { stringValue: clean },
+              },
+            },
+            limit: 2,
+          },
+        }),
+      });
+      if (res.ok) rows = (await res.json()) as RestRunQueryRow[];
+    } catch {
+      rows = null;
+    }
+  }
+  const hit = Array.isArray(rows) ? rows.find((r) => r?.document?.fields) : undefined;
+  if (!hit?.document?.fields) return null;
+  return mapRawToLandingPage(decodeRestFields(hit.document.fields), docIdFromRestName(hit.document.name));
 }
 
 export async function consumeBootProducts(): Promise<Product[] | null> {

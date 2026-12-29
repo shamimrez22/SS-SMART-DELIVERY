@@ -8,7 +8,11 @@ import {
   subscribeLiveStoreMetaFromFirestore,
 } from './firebase';
 import { getDiscountedPrice } from './formatters';
-import { bumpLocalKnownVersionsNow } from './firestoreBoot';
+import {
+  bumpLocalKnownVersionsNow,
+  consumeBootLandingPageBySlug,
+  consumeBootLandingPages,
+} from './firestoreBoot';
 import { idbGet, idbSet, safeLocalSet, slugifyText } from './scaledStore';
 import {
   didPruneStaleCachesThisBoot,
@@ -151,6 +155,46 @@ export function hydrateLandingPagesFromDB(): void {
         }
       });
     };
+
+    const mergeAndEmit = (incoming: LandingPageConfig[]) => {
+      if (incoming.length === 0) return;
+      const byId = new Map<string, LandingPageConfig>();
+      for (const existing of getLandingPages()) {
+        byId.set(existing.id, existing);
+      }
+      for (const item of incoming) {
+        if (item && item.id) byId.set(item.id, item);
+      }
+      const merged = Array.from(byId.values()).sort(
+        (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+      );
+      if (!cloudLpAuthoritative) {
+        memoryPages = merged;
+        window.dispatchEvent(new CustomEvent(LANDING_PAGES_UPDATED_EVENT, { detail: merged }));
+      }
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    const lpSlug = (params.get('lp') || '').trim();
+    const shouldFetchImmediately =
+      Boolean(lpSlug) || LIVE_SNAPSHOT.landingPages.length === 0 || getLandingPages().length === 0;
+
+    if (lpSlug) {
+      void consumeBootLandingPageBySlug(lpSlug).then((hit) => {
+        if (hit && !cloudLpAuthoritative) {
+          mergeAndEmit([hit]);
+        }
+      });
+    }
+
+    if (shouldFetchImmediately) {
+      void consumeBootLandingPages().then((fastList) => {
+        if (Array.isArray(fastList) && fastList.length > 0 && !cloudLpAuthoritative) {
+          mergeAndEmit(fastList);
+        }
+      });
+      attachLpStream();
+    }
 
     subscribeLiveStoreMetaFromFirestore((meta) => {
       if (meta.landingPagesSynced === true) {

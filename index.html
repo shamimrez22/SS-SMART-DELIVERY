@@ -34,10 +34,16 @@
       fetchpriority="high"
     />
     <!-- AUTO-PRODUCT-PRELOADS:START -->
-    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522628573-288.webp" fetchpriority="high" />
-    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522535909-484.webp" fetchpriority="high" />
-    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522410429-517.webp" fetchpriority="high" />
-    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522264166-714.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798527376738-657.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798527253850-918.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798527161178-115.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798526968179-985.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798526416867-796.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798526315714-362.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522628573-288.webp" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522535909-484.webp" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522410429-517.webp" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522264166-714.webp" />
     <link rel="preload" as="image" href="/store-assets/prod-ss-1798522126470-106.webp" />
     <link rel="preload" as="image" href="/store-assets/prod-ss-1798521979919-612.webp" />
     <!-- AUTO-PRODUCT-PRELOADS:END -->
@@ -121,6 +127,63 @@
             renderError(bootErrors.length ? bootErrors.join('\n') : 'App startup timed out. Please reload or check browser console.');
           }
         }, 8000);
+      })();
+    </script>
+    <script>
+      (function () {
+        try {
+          var qs = new URLSearchParams(window.location.search);
+          var lpSlug = (qs.get('lp') || '').trim();
+          var prodSku = (qs.get('product') || '').trim();
+          if (!lpSlug && !prodSku) return;
+          var base = 'https://firestore.googleapis.com/v1/projects/astute-way-nfs6l/databases/ai-studio-banglartaat-05e82f30-7cff-4621-9919-b15e13f1aae3/documents:runQuery';
+          var store = (window.__ssBootStore = window.__ssBootStore || {});
+          store.startedAt = Date.now();
+          function rq(sq) {
+            return fetch(base, {
+              method: 'POST',
+              cache: 'no-store',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ structuredQuery: sq }),
+            })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .catch(function () { return null; });
+          }
+          if (lpSlug) {
+            store.lpBySlugValue = lpSlug.toLowerCase();
+            store.lpBySlug = rq({
+              from: [{ collectionId: 'landingPages' }],
+              where: { fieldFilter: { field: { fieldPath: 'slug' }, op: 'EQUAL', value: { stringValue: lpSlug } } },
+              limit: 2,
+            });
+            store.landingPages = rq({
+              from: [{ collectionId: 'landingPages' }],
+              where: { fieldFilter: { field: { fieldPath: 'id' }, op: 'NOT_EQUAL', value: { stringValue: '' } } },
+              limit: 30,
+            });
+          }
+          if (prodSku) {
+            store.productBySkuValue = prodSku.toLowerCase();
+            store.productBySku = rq({
+              from: [{ collectionId: 'products' }],
+              where: { fieldFilter: { field: { fieldPath: 'sku' }, op: 'EQUAL', value: { stringValue: prodSku } } },
+              limit: 2,
+            });
+          }
+          store.products = rq({
+            from: [{ collectionId: 'products' }],
+            where: { fieldFilter: { field: { fieldPath: 'id' }, op: 'NOT_EQUAL', value: { stringValue: '' } } },
+            select: {
+              fields: [
+                'id', 'sku', 'postId', 'name', 'nameEn', 'category', 'subcategory',
+                'price', 'discountPercent', 'salePrice', 'dhakaDeliveryCharge',
+                'outsideDeliveryCharge', 'stock', 'description', 'image', 'variants',
+                'featured', 'directToLanding', 'rating', 'vendorId', 'createdAt',
+              ].map(function (f) { return { fieldPath: f }; }),
+            },
+            limit: 40,
+          });
+        } catch (e) {}
       })();
     </script>
   </head>

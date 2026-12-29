@@ -457,10 +457,10 @@ export function InvoiceReportModal({ order, settings, onClose }: InvoiceReportMo
                 <span className="text-[#4B5563] font-bold">SUBTOTAL</span>
                 <span className="font-bold tabular-nums">{formatBDT(order.subtotal)}</span>
               </div>
-              {order.discountAmount > 0 && (
+              {order.couponCode && order.discountAmount > 0 && (
                 <div className="flex justify-between text-[#047857]">
                   <span className="font-bold">
-                    DISCOUNT SAVED {order.couponCode ? `(${order.couponCode})` : ''}
+                    DISCOUNT SAVED ({order.couponCode})
                   </span>
                   <span className="font-bold tabular-nums">
                     −{formatBDT(order.discountAmount)}

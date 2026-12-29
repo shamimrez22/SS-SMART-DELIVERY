@@ -11,6 +11,7 @@ import {
   bumpLocalKnownVersionsNow,
   checkBootMetaChanged,
   consumeBootHomeProductsFast,
+  consumeBootProductBySku,
 } from './firestoreBoot';
 import { isBackendApiUnavailable, markBackendApiUnavailable } from './mediaUpload';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
@@ -381,9 +382,26 @@ export function hydrateProductsFromDB(): void {
       }
     };
 
-    // If bundled snapshot or local cache has no products yet, start fetching immediately in parallel
-    // (never wait for storeMeta round-trip before starting product download!)
-    if (LIVE_SNAPSHOT.products.length === 0 || (readInitialSync()?.length || 0) === 0) {
+    // If bundled snapshot/cache has no products yet OR URL directly opens a landing/product link,
+    // start fetching immediately in parallel (never wait for storeMeta round-trip!)
+    const bootParams = new URLSearchParams(window.location.search);
+    const bootSku = (bootParams.get('product') || '').trim();
+    const isDirectDeepLink = Boolean(bootParams.get('lp') || bootSku);
+
+    if (bootSku) {
+      void consumeBootProductBySku(bootSku).then((hit) => {
+        if (!hit || fullStreamConfirmed) return;
+        const current = memoryCache || [];
+        const without = current.filter((p) => p.id !== hit.id);
+        const merged = [hit, ...without].sort(
+          (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+        );
+        persistAndEmit(merged);
+        markProductsResolved();
+      });
+    }
+
+    if (isDirectDeepLink || LIVE_SNAPSHOT.products.length === 0 || (readInitialSync()?.length || 0) === 0) {
       attachProductsStream();
     }
 
