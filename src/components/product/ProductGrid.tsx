@@ -94,6 +94,7 @@ export function ProductGrid({
               product={product}
               isWishlisted={wishlistSet.has(product.id)}
               eager={idx < 50}
+              priority={idx < 12 ? 'high' : 'auto'}
               onQuickView={onQuickView}
               onAddToCart={onAddToCart}
               onOrderNow={onOrderNow}

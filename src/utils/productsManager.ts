@@ -10,7 +10,7 @@ import {
 import {
   bumpLocalKnownVersionsNow,
   checkBootMetaChanged,
-  consumeBootProducts,
+  consumeBootHomeProductsFast,
 } from './firestoreBoot';
 import { isBackendApiUnavailable, markBackendApiUnavailable } from './mediaUpload';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
@@ -94,18 +94,75 @@ export function applyAuthoritativeProducts(next: Product[]): void {
   persistAndEmit(sorted);
 }
 
+function mergeFastHomeCards(fastCards: Product[], existing: Product[]): Product[] {
+  if (!existing.length) return fastCards;
+  const byId = new Map<string, Product>();
+  for (const p of existing) {
+    byId.set(p.id, p);
+  }
+  const merged = fastCards.map((card) => {
+    const prev = byId.get(card.id);
+    if (!prev) return card;
+    return {
+      ...card,
+      description: card.description || prev.description || '',
+      descriptionEn: card.descriptionEn || prev.descriptionEn,
+      careInstructions: card.careInstructions || prev.careInstructions,
+      gallery: card.gallery && card.gallery.length > 0 ? card.gallery : prev.gallery,
+      unit: card.unit || prev.unit,
+      material: card.material || prev.material,
+      origin: card.origin || prev.origin,
+      tags: card.tags && card.tags.length > 0 ? card.tags : prev.tags,
+      reviews: prev.reviews && prev.reviews.length > 0 ? prev.reviews : card.reviews,
+    };
+  });
+  // Keep any non-overlapping products (e.g. Page 2+) from existing list until Stage 2 confirms
+  const fastIds = new Set(fastCards.map((c) => c.id));
+  const rest = existing.filter((p) => !fastIds.has(p.id));
+  return [...merged, ...rest].sort(
+    (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+  );
+}
+
+function toFastCardSnapshot(p: Product): Product {
+  return {
+    id: p.id,
+    sku: p.sku,
+    postId: p.postId,
+    name: p.name,
+    nameEn: p.nameEn,
+    category: p.category,
+    subcategory: p.subcategory,
+    price: p.price,
+    discountPercent: p.discountPercent,
+    salePrice: p.salePrice,
+    dhakaDeliveryCharge: p.dhakaDeliveryCharge,
+    outsideDeliveryCharge: p.outsideDeliveryCharge,
+    stock: p.stock,
+    description: '',
+    image: p.image,
+    variants: p.variants,
+    featured: p.featured,
+    directToLanding: p.directToLanding,
+    rating: p.rating,
+    reviews: [],
+    vendorId: p.vendorId,
+    createdAt: p.createdAt,
+  };
+}
+
 function writeFastTopCache(next: Product[]): void {
   try {
     const fastSlice: Product[] = [];
     let runningBytes = 2;
-    const budgetBytes = 1_800_000;
-    const maxItems = Math.min(next.length, 18);
+    const budgetBytes = 2_400_000;
+    const maxItems = Math.min(next.length, 50);
     for (let i = 0; i < maxItems; i += 1) {
-      const p = next[i];
-      const entry = JSON.stringify(p);
+      const card = toFastCardSnapshot(next[i]);
+      const entry = JSON.stringify(card);
       if (fastSlice.length > 0 && runningBytes + entry.length + 1 > budgetBytes) break;
       if (entry.length > budgetBytes) continue;
-      fastSlice.push(p);
+      fastSlice.push(card);
       runningBytes += entry.length + 1;
     }
     if (fastSlice.length > 0) {
@@ -282,46 +339,53 @@ export function hydrateProductsFromDB(): void {
       if (productsStreamAttached) return;
       productsStreamAttached = true;
 
-      // Fast parallel REST fetch for first Home Page products (~150ms, skips waiting for WebSocket SDK)
-      void consumeBootProducts()
-        .then((fastRestProducts) => {
-          if (fullStreamConfirmed || !Array.isArray(fastRestProducts) || fastRestProducts.length === 0) {
+      // Stage 1: Ultra-lightweight REST fetch for ALL Home Page products (up to 50 cards — no gallery/description bloat!)
+      // Avoids competing with duplicate WebSocket queries so every Home Page product photo starts downloading ASAP.
+      let fullStreamStarted = false;
+      const startFullStreamOnce = () => {
+        if (fullStreamStarted) return;
+        fullStreamStarted = true;
+        attachFullProductsStream();
+      };
+
+      void consumeBootHomeProductsFast(50)
+        .then((fastCards) => {
+          if (fullStreamConfirmed) return;
+          if (!Array.isArray(fastCards)) {
+            startFullStreamOnce();
             return;
           }
-          if (!cloudProductsAuthoritative || (memoryCache?.length || 0) === 0) {
-            persistAndEmit(fastRestProducts);
+          if (fastCards.length === 0) {
             markProductsResolved();
+            startFullStreamOnce();
+            return;
           }
-        })
-        .catch(() => undefined);
-
-      // Stage 1: Fetch top 50 Home Page products together so the entire first page renders at once
-      stage1ProductsUnsub = subscribeLiveProductsFromFirestore(
-        (fastProducts, hasDocs, serverConfirmed) => {
-          if (fullStreamConfirmed) return;
-          const sorted = [...fastProducts].sort(
-            (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
-          );
-          lastCloudProducts = sorted;
-          if (hasDocs || cloudProductsSyncedFlag || serverConfirmed) {
-            cloudProductsAuthoritative = true;
-            persistAndEmit(sorted);
-            markProductsResolved();
-          }
-        },
-        () => {
+          const currentList = memoryCache || [];
+          const merged = mergeFastHomeCards(fastCards, currentList);
+          // Warm all Home Page product photos immediately in parallel
+          void preloadImageUrls(merged.slice(0, 50).map((p) => p.image), 50);
+          persistAndEmit(merged);
           markProductsResolved();
-        },
-        50
-      );
+        })
+        .catch(() => {
+          startFullStreamOnce();
+        });
 
+      // Stage 2: Load full descriptions, extra gallery photos, and remaining pages (51-500) silently in background
+      // after the Home Page finishes painting its images.
       if (!stage2Scheduled) {
         stage2Scheduled = true;
         window.setTimeout(() => {
-          attachFullProductsStream();
-        }, 450);
+          startFullStreamOnce();
+        }, 850);
       }
     };
+
+    // If bundled snapshot or local cache has no products yet, start fetching immediately in parallel
+    // (never wait for storeMeta round-trip before starting product download!)
+    if (LIVE_SNAPSHOT.products.length === 0 || (readInitialSync()?.length || 0) === 0) {
+      attachProductsStream();
+    }
 
     // Ultra-fast REST meta check runs in parallel with Firestore SDK (~100ms, 1 tiny read unit)
     void checkBootMetaChanged()

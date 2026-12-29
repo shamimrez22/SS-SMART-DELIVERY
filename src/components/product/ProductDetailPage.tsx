@@ -94,10 +94,15 @@ export function ProductDetailPage({
   }, [product.id, product.image, product.variants, product.name, product.price, product.discountPercent, product.salePrice, product.category]);
 
   const galleryImages = useMemo(() => {
-    const base =
-      product.gallery && product.gallery.length > 0 ? product.gallery : [product.image];
-    if (base.length === 1) return [base[0], base[0], base[0], base[0]];
-    return base.slice(0, 6);
+    const imgs: string[] = [];
+    if (product.image) imgs.push(product.image);
+    if (Array.isArray(product.gallery)) {
+      product.gallery.forEach((url) => {
+        if (url && !imgs.includes(url)) imgs.push(url);
+      });
+    }
+    if (imgs.length === 1) return [imgs[0], imgs[0], imgs[0], imgs[0]];
+    return imgs.slice(0, 6);
   }, [product.gallery, product.image]);
 
   const relatedProducts = useMemo(() => {

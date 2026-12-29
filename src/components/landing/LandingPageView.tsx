@@ -218,13 +218,14 @@ export function LandingPageView({
       imgs.push(config.mainImage.trim());
     }
     if (displayProduct) {
-      const base =
-        displayProduct.gallery && displayProduct.gallery.length > 0
-          ? displayProduct.gallery
-          : [displayProduct.image];
-      base.forEach((url) => {
-        if (url && !imgs.includes(url)) imgs.push(url);
-      });
+      if (displayProduct.image && !imgs.includes(displayProduct.image)) {
+        imgs.push(displayProduct.image);
+      }
+      if (Array.isArray(displayProduct.gallery)) {
+        displayProduct.gallery.forEach((url) => {
+          if (url && !imgs.includes(url)) imgs.push(url);
+        });
+      }
     }
     return imgs;
   }, [displayProduct, config.mainImage, isUsingOverride]);

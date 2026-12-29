@@ -71,8 +71,12 @@ export function QuickViewModal({
     }
   };
 
-  const images =
-    product.gallery && product.gallery.length > 0 ? product.gallery : [product.image];
+  const images = [
+    ...(product.image ? [product.image] : []),
+    ...(Array.isArray(product.gallery)
+      ? product.gallery.filter((url) => url && url !== product.image)
+      : []),
+  ];
   const finalPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
   const hasDiscount = Boolean(
     (typeof product.salePrice === 'number' && product.salePrice > 0 && product.salePrice < product.price) ||

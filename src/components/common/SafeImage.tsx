@@ -9,6 +9,7 @@ interface SafeImageProps {
   fallbackLabel?: string;
   fallbackSrc?: string;
   eager?: boolean;
+  priority?: 'high' | 'auto';
   onLoad?: ReactEventHandler<HTMLImageElement>;
 }
 
@@ -19,6 +20,7 @@ export function SafeImage({
   fallbackLabel,
   fallbackSrc,
   eager = false,
+  priority,
   onLoad,
 }: SafeImageProps) {
   const [failedPrimary, setFailedPrimary] = useState(false);
@@ -48,13 +50,15 @@ export function SafeImage({
     );
   }
 
+  const effectivePriority: 'high' | 'auto' = priority ?? (eager ? 'high' : 'auto');
+
   return (
     <img
       src={activeSrc}
       alt={alt}
       loading={eager ? 'eager' : 'lazy'}
-      decoding="async"
-      fetchPriority={eager ? 'high' : 'auto'}
+      decoding={effectivePriority === 'high' ? 'sync' : 'async'}
+      fetchPriority={effectivePriority}
       referrerPolicy="no-referrer"
       onLoad={onLoad}
       onError={() => {

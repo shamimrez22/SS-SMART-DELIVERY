@@ -474,6 +474,41 @@ async function main() {
 
   if (!DRY_RUN) {
     fs.writeFileSync(SNAPSHOT_PATH, `${JSON.stringify(nextSnapshot, null, 2)}\n`, 'utf8');
+    // Keep <head> image preloads in sync with actual live products so deleted files never 404
+    const indexPath = path.join(ROOT, 'index.html');
+    if (fs.existsSync(indexPath)) {
+      let html = fs.readFileSync(indexPath, 'utf8');
+      const markerRe =
+        /([ \t]*)<!-- AUTO-PRODUCT-PRELOADS:START -->[\s\S]*?<!-- AUTO-PRODUCT-PRELOADS:END -->/;
+      if (markerRe.test(html)) {
+        const preloadLines = products
+          .map((p) => String(p.image || '').trim())
+          .filter((url) => url.startsWith('/store-assets/') || /^https?:\/\//i.test(url))
+          .slice(0, 12)
+          .map(
+            (url, idx) =>
+              `    <link rel="preload" as="image" href="${url.replace(/"/g, '&quot;')}"${idx < 6 ? ' fetchpriority="high"' : ''} />`
+          );
+        const block = [
+          '    <!-- AUTO-PRODUCT-PRELOADS:START -->',
+          ...preloadLines,
+          '    <!-- AUTO-PRODUCT-PRELOADS:END -->',
+        ].join('\n');
+        html = html.replace(markerRe, block);
+        fs.writeFileSync(indexPath, html, 'utf8');
+      }
+      const firstSlide = heroSlides[0]?.image;
+      if (firstSlide && (firstSlide.startsWith('/store-assets/') || /^https?:\/\//i.test(firstSlide))) {
+        html = fs.readFileSync(indexPath, 'utf8');
+        const nextHtml = html.replace(
+          /(<link\s+rel="preload"\s+as="image"\s+href=")\/store-assets\/slide-[^"]+(")/,
+          `$1${firstSlide}$2`
+        );
+        if (nextHtml !== html) {
+          fs.writeFileSync(indexPath, nextHtml, 'utf8');
+        }
+      }
+    }
   }
 
   console.log(

@@ -33,21 +33,14 @@
       href="/store-assets/slide-slide-1798290771068.webp"
       fetchpriority="high"
     />
-    <link
-      rel="preload"
-      as="image"
-      href="/store-assets/prod-ss-1798458535157-859.webp"
-    />
-    <link
-      rel="preload"
-      as="image"
-      href="/store-assets/prod-ss-1798458122389-451.webp"
-    />
-    <link
-      rel="preload"
-      as="image"
-      href="/store-assets/prod-ss-1798458012230-404.webp"
-    />
+    <!-- AUTO-PRODUCT-PRELOADS:START -->
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522628573-288.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522535909-484.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522410429-517.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522264166-714.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798522126470-106.webp" />
+    <link rel="preload" as="image" href="/store-assets/prod-ss-1798521979919-612.webp" />
+    <!-- AUTO-PRODUCT-PRELOADS:END -->
     <link
       rel="preload"
       as="style"
@@ -99,6 +92,9 @@
           if (window.__btAppMounted) return;
           var target = evt && evt.target;
           if (target && target !== window && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+            if (target.tagName === 'LINK' && target.getAttribute('as') === 'image') {
+              return;
+            }
             var src = target.src || target.href || '';
             if (src && src.indexOf('fonts.googleapis') === -1 && src.indexOf('fonts.gstatic') === -1) {
               bootErrors.push('Failed to load: ' + src);

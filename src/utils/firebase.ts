@@ -467,15 +467,19 @@ export async function saveProductToFirestore(product: Product): Promise<boolean>
   if (product.descriptionEn) payload.descriptionEn = clampString(product.descriptionEn, 4000);
   if (product.careInstructions) payload.careInstructions = clampString(product.careInstructions, 1000);
   if (product.gallery?.length) {
-    const mainImgLen = String(payload.image || '').length;
+    const mainImgStr = String(payload.image || '');
+    const mainImgLen = mainImgStr.length;
     const remainingBudget = Math.max(0, 580000 - mainImgLen);
     const safeGallery: string[] = [];
+    const seen = new Set<string>(mainImgStr ? [mainImgStr] : []);
     let used = 0;
     for (const rawUrl of product.gallery.slice(0, 8)) {
+      if (rawUrl && rawUrl === product.image) continue;
       const offloadedUrl = await offloadImageToCloudSql(rawUrl, 'product', auth.currentUser);
       const cleaned = sanitizeImageForFirestore(offloadedUrl);
-      if (!cleaned) continue;
+      if (!cleaned || seen.has(cleaned)) continue;
       if (used + cleaned.length > remainingBudget) break;
+      seen.add(cleaned);
       safeGallery.push(cleaned);
       used += cleaned.length;
     }

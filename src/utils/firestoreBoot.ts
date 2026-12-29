@@ -358,6 +358,44 @@ export async function consumeBootCategories(): Promise<Category[] | null> {
     .map((x) => x.cat);
 }
 
+const HOME_CARD_SELECT_FIELDS = [
+  'id',
+  'sku',
+  'postId',
+  'name',
+  'nameEn',
+  'category',
+  'subcategory',
+  'price',
+  'discountPercent',
+  'salePrice',
+  'dhakaDeliveryCharge',
+  'outsideDeliveryCharge',
+  'stock',
+  'image',
+  'variants',
+  'featured',
+  'directToLanding',
+  'rating',
+  'vendorId',
+  'createdAt',
+];
+
+/**
+ * Ultra-fast Stage 1 fetch for Home Page products (up to 50 items):
+ * fetches ONLY card fields + main image (omits heavy gallery & long descriptions)
+ * so ALL Home Page products paint immediately even before GitHub snapshot sync finishes.
+ */
+export async function consumeBootHomeProductsFast(max = 50): Promise<Product[] | null> {
+  const rows = await fetchRestCollection('products', max, HOME_CARD_SELECT_FIELDS);
+  if (!rows) return null;
+  return rows
+    .filter((r) => r?.document?.fields)
+    .map((r) => mapRawToProduct(decodeRestFields(r.document!.fields), docIdFromRestName(r.document!.name)))
+    .filter((p) => Boolean(p.id))
+    .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
+}
+
 export async function consumeBootProducts(): Promise<Product[] | null> {
   const boot = getBootStore();
   const promise = boot?.products;
