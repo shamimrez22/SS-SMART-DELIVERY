@@ -234,7 +234,7 @@ function dispatchToFbq(
   }
 }
 
-function flushPendingEvents(pixelId: string): void {
+function flushPendingEvents(pixelId: string, skipPageView = false): void {
   if (!pendingEvents.length) return;
   if (shouldSuppressAutoEvent()) {
     pendingEvents = [];
@@ -244,6 +244,7 @@ function flushPendingEvents(pixelId: string): void {
   const toSend = pendingEvents.filter((ev) => now - ev.createdAt <= PENDING_TTL_MS);
   pendingEvents = [];
   for (const ev of toSend) {
+    if (skipPageView && ev.eventName === 'PageView') continue;
     dispatchToFbq(pixelId, ev.eventName, ev.params, ev.options);
   }
 }
@@ -311,12 +312,14 @@ export function syncFacebookPixel(
   authoritative = false
 ): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  // Never initialize a cached/snapshot Pixel ID before cloud siteSettings confirm the active ID
+  // (prevents an old Pixel ID from initializing alongside the new Pixel ID on first load).
+  if (!authoritative) return;
+
   const pixelId = enabled ? extractFacebookPixelId(rawPixelId) : '';
   if (!pixelId) {
     window.__btActiveFbPixelId = undefined;
-    if (authoritative) {
-      pendingEvents = [];
-    }
+    pendingEvents = [];
     return;
   }
   if (window.__btActiveFbPixelId === pixelId && window.fbq) {
@@ -335,16 +338,21 @@ export function syncFacebookPixel(
     window.__btActiveFbPixelId = pixelId;
 
     if (!window.__btInitializedFbPixelIds[pixelId]) {
+      // Disable Meta's automatic button-click detection (prevents unwanted SubscribedButtonClick
+      // on buttons like BACK TO STORE) while keeping all explicit manual events & cookies active.
+      window.fbq?.('set', 'autoConfig', false, pixelId);
       window.fbq?.('init', pixelId);
       window.__btInitializedFbPixelIds[pixelId] = true;
     }
+    let sentInitialPageView = false;
     if (!window.__btFbPixelInitialPageViewSent[pixelId] && !shouldSuppressAutoEvent()) {
       const pageKey = getCurrentPageKey();
       memoryDedupTimestamps.set(`pv:${pageKey}`, Date.now());
       dispatchToFbq(pixelId, 'PageView', undefined, { eventID: makeEventId('pv') });
       window.__btFbPixelInitialPageViewSent[pixelId] = true;
+      sentInitialPageView = true;
     }
-    flushPendingEvents(pixelId);
+    flushPendingEvents(pixelId, sentInitialPageView);
   } catch {
     window.__btFbPixelScriptStatus = 'blocked';
   }

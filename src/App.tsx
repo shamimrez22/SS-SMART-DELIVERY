@@ -550,7 +550,7 @@ export default function App() {
       settings.metaPixelId,
       isSiteSettingsAuthoritative()
     );
-  }, [settings.metaPixelEnabled, settings.metaPixelId]);
+  }, [settings]);
 
   const firstPageViewRef = useRef(true);
   useEffect(() => {
