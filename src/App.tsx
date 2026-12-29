@@ -1407,12 +1407,6 @@ export default function App() {
       }
       const finalPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
       const chosenVariant = variant || product.variants?.[0];
-      trackFbAddToCart({
-        id: product.id,
-        name: product.name,
-        price: finalPrice,
-        quantity,
-      });
       setDirectOrderItems([
         {
           productId: product.id,
