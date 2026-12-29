@@ -39,6 +39,7 @@ import { addOrderFromCheckout } from '../../utils/ordersManager';
 import { getLandingPageUrl, getProductAutoLandingUrl } from '../../utils/scaledStore';
 import { trackLandingEvent } from '../../utils/trackingManager';
 import { BrandLogo } from '../common/BrandLogo';
+import { DistrictSelect } from '../common/DistrictSelect';
 import { SafeImage } from '../common/SafeImage';
 import { buildProductWhatsAppMessage } from '../common/WhatsAppButton';
 
@@ -1200,25 +1201,23 @@ export function LandingPageView({
                           <label className="block text-[10.5px] font-bold text-[#0B1E40] mb-0.5 normal-case">
                             জেলা *
                           </label>
-                          <input
+                          <DistrictSelect
                             ref={districtInputRef}
-                            type="text"
                             name="lp_fld_5"
-                            required
+                            compact
                             enterKeyHint="next"
-                            aria-invalid={invalidField === 'district'}
-                            {...NO_AUTOFILL_INPUT_PROPS}
+                            invalid={invalidField === 'district'}
                             value={district}
-                            onChange={(e) => {
-                              setDistrict(e.target.value);
+                            onChange={(val) => {
+                              setDistrict(val);
                               clearFieldError('district');
                             }}
-                            placeholder="জেলার নাম"
-                            className={`normal-case w-full h-9 px-2.5 rounded-xs text-xs font-semibold focus:outline-none transition-colors border ${
+                            placeholder="জেলা সিলেক্ট / লিখুন"
+                            className={
                               invalidField === 'district'
                                 ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
                                 : 'bg-white border-gray-300 focus:border-[#008000]'
-                            }`}
+                            }
                           />
                           {invalidField === 'district' && (
                             <p className="mt-1 text-[10.5px] font-bold text-red-600 normal-case">

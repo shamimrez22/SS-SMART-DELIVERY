@@ -30,6 +30,7 @@ import {
   MAIN_WEBSITE_TRACKING_SLUG,
   trackLandingEvent,
 } from '../../utils/trackingManager';
+import { DistrictSelect } from '../common/DistrictSelect';
 import { SafeImage } from '../common/SafeImage';
 import { PRODUCT_WHATSAPP_INTRO, WhatsAppIcon } from '../common/WhatsAppButton';
 
@@ -640,25 +641,22 @@ export function CheckoutModal({
                     <label className="block text-[11px] font-bold text-[#0B1E40] mb-1 normal-case">
                       জেলা *
                     </label>
-                    <input
+                    <DistrictSelect
                       ref={cityRef}
-                      type="text"
                       name="co_fld_5"
-                      required
                       enterKeyHint="next"
-                      aria-invalid={invalidField === 'city'}
-                      {...NO_AUTOFILL_INPUT_PROPS}
+                      invalid={invalidField === 'city'}
                       value={city}
-                      onChange={(e) => {
-                        setCity(e.target.value);
+                      onChange={(val) => {
+                        setCity(val);
                         clearFieldError('city');
                       }}
-                      placeholder="জেলার নাম লিখুন"
-                      className={`normal-case w-full h-10 px-3 rounded-xs text-sm focus:outline-none transition-colors border ${
+                      placeholder="জেলা সিলেক্ট / লিখুন"
+                      className={
                         invalidField === 'city'
                           ? 'bg-red-50/70 border-red-500 ring-2 ring-red-200 focus:border-red-600'
                           : 'bg-gray-50 border-gray-300 focus:border-[#F26522]'
-                      }`}
+                      }
                     />
                     {invalidField === 'city' && (
                       <p className="mt-1 text-[11px] font-bold text-red-600 normal-case">{errorMsg}</p>
