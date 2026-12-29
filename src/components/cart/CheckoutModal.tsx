@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, CheckCircle2, Copy, FileText, Truck, X } from 'lucide-react';
 import type {
   CartItem,
@@ -16,7 +16,12 @@ import {
   trackFbInitiateCheckout,
   trackFbPurchase,
 } from '../../utils/facebookPixel';
-import { formatBDT, sanitizePhoneForWhatsApp } from '../../utils/formatters';
+import {
+  formatBDT,
+  isValidBangladeshPhone,
+  normalizeBangladeshPhone,
+  sanitizePhoneForWhatsApp,
+} from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
 import { submitPaymentMessage } from '../../utils/paymentMessagesManager';
 import { getProductShareUrl } from '../../utils/scaledStore';
@@ -79,6 +84,7 @@ export function CheckoutModal({
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
+  const submittingRef = useRef(false);
 
   const productLookup = useMemo(() => {
     const map = new Map<string, Product>();
@@ -103,11 +109,15 @@ export function CheckoutModal({
   }, [open, itemsSignature]);
 
   useEffect(() => {
-    if (!open || items.length === 0) return;
+    if (!open) {
+      submittingRef.current = false;
+      return;
+    }
+    if (items.length === 0) return;
     const estSubtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
     trackFbInitiateCheckout({
       total: estSubtotal,
-      items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+      items: items.map((i) => ({ productId: i.productId, quantity: i.quantity, price: i.price })),
     });
     // Fire once each time checkout opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -192,6 +202,7 @@ export function CheckoutModal({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || confirmedOrder) return;
     setErrorMsg('');
 
     if (
@@ -204,10 +215,18 @@ export function CheckoutModal({
       setErrorMsg('অনুগ্রহ করে নাম, মোবাইল নম্বর এবং গ্রাম, থানা ও জেলা লিখুন।');
       return;
     }
+    if (!isValidBangladeshPhone(customerPhone)) {
+      setErrorMsg('সঠিক ১১ ডিজিটের মোবাইল নম্বর লিখুন (যেমন: 017XXXXXXXX)।');
+      return;
+    }
+    if (items.length === 0 || total <= 0) {
+      setErrorMsg('অর্ডার সম্পন্ন করা যায়নি — কার্টের তথ্য পুনরায় যাচাই করুন।');
+      return;
+    }
     if (paymentMethod === 'bkash' || paymentMethod === 'nagad') {
       const label = paymentMethod === 'bkash' ? 'bKash' : 'Nagad';
-      if (paymentSenderNumber.trim().length < 10) {
-        setErrorMsg(`অনুগ্রহ করে সঠিক ${label} নম্বর লিখুন (যে নম্বর থেকে টাকা পাঠিয়েছেন)।`);
+      if (!isValidBangladeshPhone(paymentSenderNumber)) {
+        setErrorMsg(`অনুগ্রহ করে সঠিক ১১ ডিজিটের ${label} নম্বর লিখুন (যে নম্বর থেকে টাকা পাঠিয়েছেন)।`);
         return;
       }
       if (transactionId.trim().length < 4) {
@@ -215,6 +234,9 @@ export function CheckoutModal({
         return;
       }
     }
+
+    submittingRef.current = true;
+    const normalizedCustomerPhone = normalizeBangladeshPhone(customerPhone);
 
     const composedAddress = [
       `গ্রাম: ${village.trim()}`,
@@ -227,7 +249,7 @@ export function CheckoutModal({
 
     const cleanSenderNo =
       paymentMethod === 'bkash' || paymentMethod === 'nagad'
-        ? paymentSenderNumber.trim()
+        ? normalizeBangladeshPhone(paymentSenderNumber)
         : undefined;
     const cleanTrxId =
       paymentMethod === 'bkash' || paymentMethod === 'nagad'
@@ -236,7 +258,7 @@ export function CheckoutModal({
 
     const created = addOrderFromCheckout({
       customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
+      customerPhone: normalizedCustomerPhone,
       address: composedAddress,
       city: city.trim() || (deliveryArea === 'dhaka' ? 'DHAKA' : 'BANGLADESH'),
       deliveryArea,
@@ -282,9 +304,11 @@ export function CheckoutModal({
     trackFbPurchase({
       orderId: created.id,
       total: created.total,
+      customerPhone: created.customerPhone,
       items: created.items.map((item) => ({
         productId: item.productId,
         quantity: item.quantity,
+        price: item.price,
       })),
     });
     trackLandingEvent({
@@ -299,6 +323,7 @@ export function CheckoutModal({
   };
 
   const handleClose = () => {
+    submittingRef.current = false;
     setConfirmedOrder(null);
     setErrorMsg('');
     onClose();

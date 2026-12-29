@@ -74,6 +74,7 @@ import {
   subscribeProducts,
 } from './utils/productsManager';
 import {
+  setFacebookPixelSuppressed,
   syncFacebookPixel,
   trackFbAddToCart,
   trackFbPageView,
@@ -535,6 +536,12 @@ export default function App() {
     document.documentElement.style.setProperty('--color-market-orange', brandColor);
   }, [settings.primaryColor]);
 
+  // Suppress passive Meta Pixel tracking while the owner is working inside the Admin Panel
+  const isPixelAdminSuppressed = Boolean(adminOpen && !adminPreviewHidden);
+  useEffect(() => {
+    setFacebookPixelSuppressed(isPixelAdminSuppressed);
+  }, [isPixelAdminSuppressed]);
+
   // Dynamically load/initialize Meta (Facebook) Pixel when activated in Admin Settings
   useEffect(() => {
     syncFacebookPixel(
@@ -550,8 +557,9 @@ export default function App() {
       firstPageViewRef.current = false;
       return;
     }
+    if (isPixelAdminSuppressed) return;
     trackFbPageView();
-  }, [activePage]);
+  }, [activePage, isPixelAdminSuppressed]);
 
   useEffect(() => {
     try {

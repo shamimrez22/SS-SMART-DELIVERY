@@ -4494,7 +4494,7 @@ export function VendorDashboardModal({
                             </div>
                           </div>
                           <p className="mt-1.5 text-[11px] font-medium text-[#64748B] normal-case">
-                            Auto-fires: PageView · ViewContent · AddToCart · InitiateCheckout · Purchase · Contact
+                            Auto-fires: PageView · ViewContent · AddToCart · InitiateCheckout · Purchase · Contact — Anti-duplicate, valid BD phone filter &amp; Admin-safe protection active.
                           </p>
                         </div>
 

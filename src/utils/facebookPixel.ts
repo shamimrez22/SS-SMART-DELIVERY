@@ -1,5 +1,13 @@
-// Dynamic Meta (Facebook) Pixel helper — uses Meta's official fbevents.js bootstrap,
-// buffers early events until cloud siteSettings confirm the Pixel ID, and detects ad-blocker failures.
+// Dynamic Meta (Facebook) Pixel helper — brand-grade implementation using Meta's official
+// fbevents.js bootstrap with:
+// - Official `contents` + `content_ids` + `value` + `currency: 'BDT'` + `eventID` payloads
+// - Persistent Purchase deduplication (memory + localStorage) & duplicate-order fingerprint guard
+// - Strict anti-junk validation (rejects 0-value, empty-item, and invalid BD phone orders)
+// - Admin-panel & localhost suppression so owner/dev traffic never pollutes Ads Manager
+// - Early-event buffering until cloud siteSettings confirm the Pixel ID
+// - Ad-blocker detection via script.onload / script.onerror
+
+import { isValidBangladeshPhone, normalizeBangladeshPhone } from './formatters';
 
 type FbqFn = ((...args: unknown[]) => void) & {
   callMethod?: (...args: unknown[]) => void;
@@ -16,6 +24,11 @@ interface PendingPixelEvent {
   createdAt: number;
 }
 
+interface PurchaseFingerprintRecord {
+  fp: string;
+  at: number;
+}
+
 declare global {
   interface Window {
     fbq?: FbqFn;
@@ -24,12 +37,154 @@ declare global {
     __btInitializedFbPixelIds?: Record<string, true>;
     __btFbPixelScriptStatus?: 'idle' | 'loading' | 'loaded' | 'blocked';
     __btFbPixelInitialPageViewSent?: Record<string, true>;
+    __btFbPixelSuppressed?: boolean;
   }
 }
 
 const PENDING_MAX = 30;
 const PENDING_TTL_MS = 20_000;
+const TRACKED_ORDERS_KEY = 'ss-fb-tracked-orders-v1';
+const TRACKED_ORDERS_MAX = 200;
+const PURCHASE_FP_KEY = 'ss-fb-purchase-fp-v1';
+const PURCHASE_FP_WINDOW_MS = 60_000;
+const MAX_REASONABLE_ORDER_VALUE = 50_000_000;
+
+const PAGE_VIEW_DEDUP_MS = 1_500;
+const VIEW_CONTENT_DEDUP_MS = 3_000;
+const ADD_TO_CART_DEDUP_MS = 1_200;
+const CHECKOUT_DEDUP_MS = 5_000;
+const CONTACT_DEDUP_MS = 3_000;
+
 let pendingEvents: PendingPixelEvent[] = [];
+const memoryTrackedOrderIds = new Set<string>();
+const memoryDedupTimestamps = new Map<string, number>();
+
+function isLocalDevHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = (window.location.hostname || '').toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '[::1]';
+}
+
+function shouldSuppressAutoEvent(): boolean {
+  if (typeof window === 'undefined') return true;
+  if (window.__btFbPixelSuppressed) return true;
+  if (isLocalDevHost()) return true;
+  return false;
+}
+
+function makeEventId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${Date.now()}-${rand}`;
+}
+
+function isDuplicateWithin(key: string, windowMs: number): boolean {
+  const now = Date.now();
+  const prev = memoryDedupTimestamps.get(key);
+  if (prev !== undefined && now - prev < windowMs) {
+    return true;
+  }
+  memoryDedupTimestamps.set(key, now);
+  if (memoryDedupTimestamps.size > 150) {
+    for (const [k, ts] of memoryDedupTimestamps) {
+      if (now - ts > 60_000) memoryDedupTimestamps.delete(k);
+    }
+  }
+  return false;
+}
+
+function readStoredOrderIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(TRACKED_ORDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function hasOrderAlreadyTracked(orderId: string): boolean {
+  if (memoryTrackedOrderIds.has(orderId)) return true;
+  const stored = readStoredOrderIds();
+  if (stored.includes(orderId)) {
+    memoryTrackedOrderIds.add(orderId);
+    return true;
+  }
+  return false;
+}
+
+function markOrderAsTracked(orderId: string): void {
+  memoryTrackedOrderIds.add(orderId);
+  if (typeof window === 'undefined') return;
+  try {
+    const current = readStoredOrderIds().filter((id) => id !== orderId);
+    current.push(orderId);
+    const trimmed = current.slice(-TRACKED_ORDERS_MAX);
+    window.localStorage.setItem(TRACKED_ORDERS_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota or blocked storage errors
+  }
+}
+
+function isRecentDuplicatePurchaseFingerprint(fp: string): boolean {
+  if (typeof window === 'undefined') return false;
+  const now = Date.now();
+  try {
+    const raw = window.localStorage.getItem(PURCHASE_FP_KEY);
+    if (raw) {
+      const list = JSON.parse(raw);
+      if (Array.isArray(list)) {
+        const hit = list.some(
+          (entry: PurchaseFingerprintRecord) =>
+            entry && entry.fp === fp && typeof entry.at === 'number' && now - entry.at < PURCHASE_FP_WINDOW_MS
+        );
+        if (hit) return true;
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return false;
+}
+
+function savePurchaseFingerprint(fp: string): void {
+  if (typeof window === 'undefined') return;
+  const now = Date.now();
+  try {
+    const raw = window.localStorage.getItem(PURCHASE_FP_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    const list: PurchaseFingerprintRecord[] = Array.isArray(parsed)
+      ? parsed.filter(
+          (entry: PurchaseFingerprintRecord) =>
+            entry && typeof entry.fp === 'string' && typeof entry.at === 'number' && now - entry.at < PURCHASE_FP_WINDOW_MS
+        )
+      : [];
+    list.push({ fp, at: now });
+    window.localStorage.setItem(PURCHASE_FP_KEY, JSON.stringify(list.slice(-30)));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function toSafeNumber(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function getCurrentPageKey(): string {
+  if (typeof window === 'undefined') return '/';
+  return `${window.location.pathname || '/'}${window.location.search || ''}`;
+}
+
+/**
+ * Suppresses passive Meta Pixel tracking while the owner is working inside the Admin Panel
+ * so admin previews/edits never pollute Ads Manager data.
+ */
+export function setFacebookPixelSuppressed(suppressed: boolean): void {
+  if (typeof window === 'undefined') return;
+  window.__btFbPixelSuppressed = suppressed;
+}
 
 /**
  * Extracts a clean numeric Meta Pixel ID (5–25 digits) whether the user pastes
@@ -81,6 +236,10 @@ function dispatchToFbq(
 
 function flushPendingEvents(pixelId: string): void {
   if (!pendingEvents.length) return;
+  if (shouldSuppressAutoEvent()) {
+    pendingEvents = [];
+    return;
+  }
   const now = Date.now();
   const toSend = pendingEvents.filter((ev) => now - ev.createdAt <= PENDING_TTL_MS);
   pendingEvents = [];
@@ -95,6 +254,8 @@ function trackSingleEvent(
   options?: { eventID?: string }
 ): boolean {
   if (typeof window === 'undefined') return false;
+  if (shouldSuppressAutoEvent()) return false;
+
   if (!isFacebookPixelActive() || !window.__btActiveFbPixelId) {
     // Buffer early events (e.g. direct landing page ViewContent) until cloud settings arrive
     const now = Date.now();
@@ -177,8 +338,10 @@ export function syncFacebookPixel(
       window.fbq?.('init', pixelId);
       window.__btInitializedFbPixelIds[pixelId] = true;
     }
-    if (!window.__btFbPixelInitialPageViewSent[pixelId]) {
-      window.fbq?.('trackSingle', pixelId, 'PageView');
+    if (!window.__btFbPixelInitialPageViewSent[pixelId] && !shouldSuppressAutoEvent()) {
+      const pageKey = getCurrentPageKey();
+      memoryDedupTimestamps.set(`pv:${pageKey}`, Date.now());
+      dispatchToFbq(pixelId, 'PageView', undefined, { eventID: makeEventId('pv') });
       window.__btFbPixelInitialPageViewSent[pixelId] = true;
     }
     flushPendingEvents(pixelId);
@@ -187,6 +350,10 @@ export function syncFacebookPixel(
   }
 }
 
+/**
+ * Manual test event triggered explicitly from the Admin Panel "TEST PIXEL" button.
+ * Always dispatches even while admin panel suppression is active.
+ */
 export function sendTestFacebookPixelEvent(): boolean {
   if (!isFacebookPixelActive() || !window.__btActiveFbPixelId) return false;
   return dispatchToFbq(window.__btActiveFbPixelId, 'PageView', undefined, {
@@ -195,7 +362,10 @@ export function sendTestFacebookPixelEvent(): boolean {
 }
 
 export function trackFbPageView(): void {
-  trackSingleEvent('PageView');
+  if (shouldSuppressAutoEvent()) return;
+  const pageKey = getCurrentPageKey();
+  if (isDuplicateWithin(`pv:${pageKey}`, PAGE_VIEW_DEDUP_MS)) return;
+  trackSingleEvent('PageView', undefined, { eventID: makeEventId('pv') });
 }
 
 export function trackFbViewContent(params: {
@@ -204,14 +374,24 @@ export function trackFbViewContent(params: {
   price: number;
   category?: string;
 }): void {
-  trackSingleEvent('ViewContent', {
-    content_ids: [params.id],
-    content_name: params.name,
+  if (shouldSuppressAutoEvent()) return;
+  const id = String(params.id || '').trim();
+  if (!id) return;
+  const price = Math.max(0, Math.round(toSafeNumber(params.price, 0)));
+  if (isDuplicateWithin(`vc:${id}`, VIEW_CONTENT_DEDUP_MS)) return;
+
+  const payload: Record<string, unknown> = {
+    content_ids: [id],
+    content_name: String(params.name || '').trim() || id,
     content_type: 'product',
-    content_category: params.category || undefined,
-    value: Math.max(0, Number(params.price) || 0),
+    contents: [{ id, quantity: 1, item_price: price }],
+    value: price,
     currency: 'BDT',
-  });
+  };
+  if (params.category && params.category.trim()) {
+    payload.content_category = params.category.trim();
+  }
+  trackSingleEvent('ViewContent', payload, { eventID: makeEventId('vc') });
 }
 
 export function trackFbAddToCart(params: {
@@ -220,50 +400,136 @@ export function trackFbAddToCart(params: {
   price: number;
   quantity?: number;
 }): void {
-  const qty = Math.max(1, Number(params.quantity) || 1);
-  trackSingleEvent('AddToCart', {
-    content_ids: [params.id],
-    content_name: params.name,
-    content_type: 'product',
-    value: Math.max(0, (Number(params.price) || 0) * qty),
-    currency: 'BDT',
-    num_items: qty,
-  });
+  if (shouldSuppressAutoEvent()) return;
+  const id = String(params.id || '').trim();
+  if (!id) return;
+  const qty = Math.max(1, Math.round(toSafeNumber(params.quantity, 1)));
+  const unitPrice = Math.max(0, Math.round(toSafeNumber(params.price, 0)));
+  const totalValue = unitPrice * qty;
+  if (isDuplicateWithin(`atc:${id}:${qty}:${unitPrice}`, ADD_TO_CART_DEDUP_MS)) return;
+
+  trackSingleEvent(
+    'AddToCart',
+    {
+      content_ids: [id],
+      content_name: String(params.name || '').trim() || id,
+      content_type: 'product',
+      contents: [{ id, quantity: qty, item_price: unitPrice }],
+      value: totalValue,
+      currency: 'BDT',
+      num_items: qty,
+    },
+    { eventID: makeEventId('atc') }
+  );
 }
 
 export function trackFbInitiateCheckout(params: {
   total: number;
-  items: { productId: string; quantity: number }[];
+  items: { productId: string; quantity: number; price?: number }[];
 }): void {
-  if (!params.items.length) return;
-  trackSingleEvent('InitiateCheckout', {
-    content_ids: params.items.map((i) => i.productId),
-    content_type: 'product',
-    value: Math.max(0, Number(params.total) || 0),
-    currency: 'BDT',
-    num_items: params.items.reduce((sum, i) => sum + Math.max(1, Number(i.quantity) || 1), 0),
-  });
+  if (shouldSuppressAutoEvent()) return;
+  const validItems = (params.items || [])
+    .map((i) => ({
+      id: String(i.productId || '').trim(),
+      quantity: Math.max(1, Math.round(toSafeNumber(i.quantity, 1))),
+      price: i.price !== undefined ? Math.max(0, Math.round(toSafeNumber(i.price, 0))) : undefined,
+    }))
+    .filter((i) => Boolean(i.id));
+  if (!validItems.length) return;
+
+  const value = Math.max(0, Math.round(toSafeNumber(params.total, 0)));
+  const sig = `${validItems.map((i) => `${i.id}x${i.quantity}`).join(',')}:${value}`;
+  if (isDuplicateWithin(`ic:${sig}`, CHECKOUT_DEDUP_MS)) return;
+
+  trackSingleEvent(
+    'InitiateCheckout',
+    {
+      content_ids: validItems.map((i) => i.id),
+      content_type: 'product',
+      contents: validItems.map((i) =>
+        i.price !== undefined
+          ? { id: i.id, quantity: i.quantity, item_price: i.price }
+          : { id: i.id, quantity: i.quantity }
+      ),
+      value,
+      currency: 'BDT',
+      num_items: validItems.reduce((sum, i) => sum + i.quantity, 0),
+    },
+    { eventID: makeEventId('ic') }
+  );
 }
 
 export function trackFbPurchase(params: {
   orderId: string;
   total: number;
-  items: { productId: string; quantity: number }[];
+  customerPhone?: string;
+  items: { productId: string; quantity: number; price?: number }[];
 }): void {
+  if (shouldSuppressAutoEvent()) return;
+
+  const orderId = String(params.orderId || '').trim();
+  if (!orderId) return;
+
+  // Permanent deduplication — the exact same order ID can NEVER fire twice
+  if (hasOrderAlreadyTracked(orderId)) return;
+
+  const total = Math.round(toSafeNumber(params.total, 0));
+  if (total <= 0 || total > MAX_REASONABLE_ORDER_VALUE) return;
+
+  // Anti-junk phone validation — never send bogus/test phones (e.g. "DDDDDDDD") to Ads Manager
+  if (params.customerPhone !== undefined && !isValidBangladeshPhone(params.customerPhone)) {
+    return;
+  }
+
+  const validItems = (params.items || [])
+    .map((i) => ({
+      id: String(i.productId || '').trim(),
+      quantity: Math.max(1, Math.round(toSafeNumber(i.quantity, 1))),
+      price: i.price !== undefined ? Math.max(0, Math.round(toSafeNumber(i.price, 0))) : undefined,
+    }))
+    .filter((i) => Boolean(i.id));
+  if (!validItems.length) return;
+
+  // Short-window fingerprint guard against repeat orders from same buyer within 60 seconds
+  const normPhone = params.customerPhone ? normalizeBangladeshPhone(params.customerPhone) : '';
+  const itemsSig = validItems
+    .map((i) => `${i.id}x${i.quantity}`)
+    .sort()
+    .join(',');
+  const fp = normPhone ? `${normPhone}|${total}|${itemsSig}` : '';
+  if (fp && isRecentDuplicatePurchaseFingerprint(fp)) {
+    markOrderAsTracked(orderId);
+    return;
+  }
+
+  // Mark before dispatch so synchronous re-entry can never double-fire
+  markOrderAsTracked(orderId);
+  if (fp) savePurchaseFingerprint(fp);
+
   trackSingleEvent(
     'Purchase',
     {
-      content_ids: params.items.map((i) => i.productId),
+      content_ids: validItems.map((i) => i.id),
       content_type: 'product',
-      value: Math.max(0, Number(params.total) || 0),
+      contents: validItems.map((i) =>
+        i.price !== undefined
+          ? { id: i.id, quantity: i.quantity, item_price: i.price }
+          : { id: i.id, quantity: i.quantity }
+      ),
+      value: total,
       currency: 'BDT',
-      num_items: params.items.reduce((sum, i) => sum + Math.max(1, Number(i.quantity) || 1), 0),
-      order_id: params.orderId,
+      num_items: validItems.reduce((sum, i) => sum + i.quantity, 0),
+      order_id: orderId,
     },
-    { eventID: params.orderId }
+    { eventID: orderId }
   );
 }
 
 export function trackFbContact(channel?: string): void {
-  trackSingleEvent('Contact', channel ? { content_name: channel } : undefined);
+  if (shouldSuppressAutoEvent()) return;
+  const label = String(channel || 'Contact').trim() || 'Contact';
+  if (isDuplicateWithin(`ct:${label}`, CONTACT_DEDUP_MS)) return;
+  trackSingleEvent('Contact', channel ? { content_name: label } : undefined, {
+    eventID: makeEventId('ct'),
+  });
 }

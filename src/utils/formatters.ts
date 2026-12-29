@@ -109,6 +109,25 @@ export function sanitizePhoneForWhatsApp(phone: string): string {
   return digits;
 }
 
+export function normalizeBangladeshPhone(phone: string): string {
+  const digits = normalizeBanglaDigits(phone || '').replace(/\D/g, '');
+  if (digits.startsWith('8801') && digits.length === 13) {
+    return digits.slice(2);
+  }
+  if (digits.startsWith('008801') && digits.length === 15) {
+    return digits.slice(4);
+  }
+  return digits;
+}
+
+export function isValidBangladeshPhone(phone: string): boolean {
+  const normalized = normalizeBangladeshPhone(phone);
+  if (!/^01[3-9]\d{8}$/.test(normalized)) return false;
+  // Reject obvious fake repeated numbers like 01700000000 or 01711111111
+  if (/^(\d)\1{7}$/.test(normalized.slice(3))) return false;
+  return true;
+}
+
 export function generateOrderId(): string {
   const year = new Date().getFullYear();
   const timePart = String(Date.now()).slice(-4);

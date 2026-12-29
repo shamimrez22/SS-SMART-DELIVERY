@@ -27,7 +27,13 @@ import {
   trackFbPurchase,
   trackFbViewContent,
 } from '../../utils/facebookPixel';
-import { formatBDT, sanitizePhoneForLink, sanitizePhoneForWhatsApp } from '../../utils/formatters';
+import {
+  formatBDT,
+  isValidBangladeshPhone,
+  normalizeBangladeshPhone,
+  sanitizePhoneForLink,
+  sanitizePhoneForWhatsApp,
+} from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
 import { getLandingPageUrl, getProductAutoLandingUrl } from '../../utils/scaledStore';
 import { trackLandingEvent } from '../../utils/trackingManager';
@@ -90,6 +96,8 @@ export function LandingPageView({
   const orderedRef = useRef(false);
   const exitLoggedRef = useRef(false);
   const initiateCheckoutLoggedRef = useRef(false);
+  const submittingRef = useRef(false);
+  const [formError, setFormError] = useState('');
   const [activeProductOverride, setActiveProductOverride] = useState<Product | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -426,6 +434,9 @@ export function LandingPageView({
   };
 
   const handleResetToMainOffer = () => {
+    submittingRef.current = false;
+    initiateCheckoutLoggedRef.current = false;
+    setFormError('');
     pendingVariantRef.current = product?.variants?.[0] || null;
     setActiveProductOverride(null);
     setConfirmed(null);
@@ -437,7 +448,24 @@ export function LandingPageView({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !phone.trim() || !village.trim() || !thana.trim() || !district.trim()) return;
+    if (submittingRef.current || confirmed) return;
+    setFormError('');
+
+    if (!name.trim() || !phone.trim() || !village.trim() || !thana.trim() || !district.trim()) {
+      setFormError('অনুগ্রহ করে নাম, মোবাইল নম্বর এবং গ্রাম, থানা ও জেলা লিখুন।');
+      return;
+    }
+    if (!isValidBangladeshPhone(phone)) {
+      setFormError('সঠিক ১১ ডিজিটের মোবাইল নম্বর লিখুন (যেমন: 017XXXXXXXX)।');
+      return;
+    }
+    if (qty < 1 || total <= 0) {
+      setFormError('অর্ডার সম্পন্ন করা যায়নি — পণ্যের পরিমাণ ও মূল্য যাচাই করুন।');
+      return;
+    }
+
+    submittingRef.current = true;
+    const normalizedPhone = normalizeBangladeshPhone(phone);
     const composedAddress = [
       `গ্রাম: ${village.trim()}`,
       `থানা: ${thana.trim()}`,
@@ -448,7 +476,7 @@ export function LandingPageView({
       .join(', ');
     const created = addOrderFromCheckout({
       customerName: name.trim(),
-      customerPhone: phone.trim(),
+      customerPhone: normalizedPhone,
       address: composedAddress,
       city: district.trim() || (area === 'dhaka' ? 'DHAKA' : 'OUTSIDE DHAKA'),
       deliveryArea: area,
@@ -481,15 +509,20 @@ export function LandingPageView({
     trackFbPurchase({
       orderId: created.id,
       total: created.total,
+      customerPhone: created.customerPhone,
       items: created.items.map((item) => ({
         productId: item.productId,
         quantity: item.quantity,
+        price: item.price,
       })),
     });
     setConfirmed(created);
   };
 
   const handleNewOrder = () => {
+    submittingRef.current = false;
+    initiateCheckoutLoggedRef.current = false;
+    setFormError('');
     setConfirmed(null);
     setQty(1);
     setTimeout(() => nameInputRef.current?.focus(), 80);
@@ -947,6 +980,7 @@ export function LandingPageView({
                                 {
                                   productId: displayProduct?.id || config.productId,
                                   quantity: qty,
+                                  price: unitPrice,
                                 },
                               ],
                             });
@@ -968,7 +1002,10 @@ export function LandingPageView({
                           enterKeyHint="next"
                           {...NO_AUTOFILL_INPUT_PROPS}
                           value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
+                          onChange={(e) => {
+                            setPhone(e.target.value);
+                            if (formError) setFormError('');
+                          }}
                           placeholder="01XXXXXXXXX"
                           className="normal-case w-full h-9 sm:h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-mono font-bold focus:border-[#008000] focus:outline-none"
                         />
@@ -1177,6 +1214,12 @@ export function LandingPageView({
                         <span className="tabular-nums">{formatBDT(total)}</span>
                       </div>
                     </div>
+
+                    {formError && (
+                      <div className="bg-red-50 border border-red-300 text-red-700 rounded-xs px-3 py-2 text-xs font-bold normal-case">
+                        {formError}
+                      </div>
+                    )}
 
                     <button
                       type="submit"
