@@ -135,13 +135,10 @@
           var qs = new URLSearchParams(window.location.search);
           var lpSlug = (qs.get('lp') || '').trim();
           var prodSku = (qs.get('product') || '').trim();
-          var baseDoc = 'https://firestore.googleapis.com/v1/projects/astute-way-nfs6l/databases/ai-studio-banglartaat-05e82f30-7cff-4621-9919-b15e13f1aae3/documents';
-          var base = baseDoc + ':runQuery';
+          if (!lpSlug && !prodSku) return;
+          var base = 'https://firestore.googleapis.com/v1/projects/astute-way-nfs6l/databases/ai-studio-banglartaat-05e82f30-7cff-4621-9919-b15e13f1aae3/documents:runQuery';
           var store = (window.__ssBootStore = window.__ssBootStore || {});
           store.startedAt = Date.now();
-          store.storeMeta = fetch(baseDoc + '/storeMeta/global', { cache: 'no-store' })
-            .then(function (r) { return r.ok ? r.json() : null; })
-            .catch(function () { return null; });
           function rq(sq) {
             return fetch(base, {
               method: 'POST',
@@ -184,7 +181,7 @@
                 'featured', 'directToLanding', 'rating', 'vendorId', 'createdAt',
               ].map(function (f) { return { fieldPath: f }; }),
             },
-            limit: 50,
+            limit: 40,
           });
         } catch (e) {}
       })();

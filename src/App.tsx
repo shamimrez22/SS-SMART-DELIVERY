@@ -351,10 +351,7 @@ export default function App() {
 
   useEffect(() => {
     const handleOffersReady = () => setOffersResolved(true);
-    const handleProductsReady = () => {
-      setProducts(getProducts());
-      setProductsResolved(true);
-    };
+    const handleProductsReady = () => setProductsResolved(true);
     const handleCategoriesReady = () => setCategoriesResolved(true);
     window.addEventListener(OFFERS_READY_EVENT, handleOffersReady);
     window.addEventListener(PRODUCTS_READY_EVENT, handleProductsReady);
@@ -1759,21 +1756,7 @@ export default function App() {
 
             {/* Home Catalog — Shows ALL non-empty categories; which category appears on top rotates automatically */}
             <div id="home-catalog-top" className="scroll-mt-24 space-y-2">
-              {!productsResolved ? (
-                <ProductGrid
-                  kicker="LOADING LATEST"
-                  title="LATEST PRODUCTS"
-                  products={[]}
-                  wishlistIds={wishlistIds}
-                  gridCols={settings.gridCols}
-                  isLoading={true}
-                  onQuickView={handleOpenProduct}
-                  onAddToCart={(prod) => handleAddToCart(prod, 1)}
-                  onOrderNow={(prod) => handleDirectOrder(prod, 1)}
-                  onToggleWishlist={handleToggleWishlist}
-                  onViewAll={() => navigate('shop', 'all')}
-                />
-              ) : rotatedHomeCategories.length > 1 ? (
+              {rotatedHomeCategories.length > 1 ? (
                 rotatedHomeCategories.map((catGroup, idx) => (
                   <ProductGrid
                     key={catGroup.key}
@@ -1853,7 +1836,7 @@ export default function App() {
             initialCategory={shopCategory}
             initialQuery={submittedSearch}
             gridCols={settings.gridCols}
-            isLoading={!productsResolved}
+            isLoading={!productsResolved && products.length === 0}
             onQuickView={handleOpenProduct}
             onAddToCart={(p) => handleAddToCart(p, 1)}
             onOrderNow={(p) => handleDirectOrder(p, 1)}
