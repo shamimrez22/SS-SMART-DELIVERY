@@ -1,5 +1,6 @@
 import { CheckCircle2, MessageCircle, X } from 'lucide-react';
 import type { SiteSettings } from '../../types';
+import { trackFbContact } from '../../utils/facebookPixel';
 import { sanitizePhoneForLink, sanitizePhoneForWhatsApp, toBnNum } from '../../utils/formatters';
 import { buildWhatsAppWelcomeMessage } from '../common/WhatsAppButton';
 
@@ -34,6 +35,7 @@ export function GlobalTopNoticeBar({
               <span aria-hidden="true" className="text-white/35 hidden sm:inline">|</span>
               <a
                 href={`tel:${phoneHref}`}
+                onClick={() => trackFbContact('PhoneTopBar')}
                 className="hidden sm:inline whitespace-nowrap shrink-0 hover:text-orange-200 transition-colors"
               >
                 Helpline: <strong className="font-mono font-semibold text-white">{settings.phone}</strong>
@@ -51,6 +53,7 @@ export function GlobalTopNoticeBar({
               )}`}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackFbContact('WhatsAppTopBar')}
               className="hidden md:inline-flex items-center gap-1 hover:text-green-300 transition-colors whitespace-nowrap"
             >
               <MessageCircle className="w-3 h-3 shrink-0" />

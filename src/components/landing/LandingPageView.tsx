@@ -430,6 +430,9 @@ export function LandingPageView({
         }
       }
       pendingVariantRef.current = refSizes[0] || null;
+      if (!displayProduct || refProd.id !== displayProduct.id) {
+        initiateCheckoutLoggedRef.current = false;
+      }
       setActiveProductOverride(isBackToMain ? null : refProd);
       setSelectedVariant(refSizes[0] || '');
     }
@@ -459,6 +462,7 @@ export function LandingPageView({
   useEffect(() => {
     const viewKey = `${config.slug}:${activeViewId}`;
     if (!activeViewId || trackedViewKeyRef.current === viewKey) return;
+    if (!displayProduct && unitPrice <= 0) return;
     trackedViewKeyRef.current = viewKey;
     trackFbViewContent({
       id: activeViewId,
@@ -466,7 +470,7 @@ export function LandingPageView({
       price: unitPrice,
       category: activeViewCategory,
     });
-  }, [config.slug, activeViewId, activeViewName, activeViewCategory, unitPrice]);
+  }, [config.slug, activeViewId, activeViewName, activeViewCategory, unitPrice, displayProduct]);
 
   const triggerInitiateCheckout = (
     override?: { productId: string; price: number; quantity: number }
@@ -628,6 +632,7 @@ export function LandingPageView({
     }
 
     submittingRef.current = true;
+    triggerInitiateCheckout();
     const normalizedPhone = normalizeBangladeshPhone(phone);
     const composedAddress = [
       `গ্রাম: ${village.trim()}`,
@@ -1633,6 +1638,7 @@ export function LandingPageView({
           © {new Date().getFullYear()} {settings.siteName} · HELPLINE:{' '}
           <a
             href={`tel:${sanitizePhoneForLink(settings.phone)}`}
+            onClick={() => trackFbContact('PhoneLandingFooter')}
             className="font-mono font-bold text-[#008000] hover:underline"
           >
             {settings.phone}

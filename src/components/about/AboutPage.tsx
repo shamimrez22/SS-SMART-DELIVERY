@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_SITE_SETTINGS } from '../../defaults/mockData';
 import type { SiteSettings } from '../../types';
+import { trackFbContact } from '../../utils/facebookPixel';
 import { sanitizePhoneForLink, sanitizePhoneForWhatsApp } from '../../utils/formatters';
 import { buildWhatsAppWelcomeMessage, WhatsAppIcon } from '../common/WhatsAppButton';
 
@@ -107,6 +108,7 @@ export function AboutPage({ settings, onExploreShop }: AboutPageProps) {
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackFbContact('WhatsAppAboutPage')}
                   className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#25D366] hover:bg-[#1EB857] text-white rounded-xs text-xs sm:text-sm font-black transition-colors normal-case"
                 >
                   <WhatsAppIcon className="w-4 h-4" />
@@ -211,6 +213,7 @@ export function AboutPage({ settings, onExploreShop }: AboutPageProps) {
                 <Phone className="w-4 h-4 text-[#007562] shrink-0" />
                 <a
                   href={`tel:${safePhone}`}
+                  onClick={() => trackFbContact('PhoneAboutPage')}
                   className="font-mono font-black text-[#0B1E40] hover:text-[#F26522]"
                 >
                   {settings.phone}

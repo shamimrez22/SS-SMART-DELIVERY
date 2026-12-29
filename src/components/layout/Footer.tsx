@@ -124,6 +124,7 @@ export function Footer({
                   <Mail className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <a
                     href={`mailto:${safeEmail}`}
+                    onClick={() => trackFbContact('EmailFooter')}
                     className="hover:text-white transition-colors truncate"
                   >
                     {safeEmail}
@@ -135,6 +136,7 @@ export function Footer({
                   <Phone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <a
                     href={`tel:${safePhoneHref}`}
+                    onClick={() => trackFbContact('PhoneFooter')}
                     className="font-mono hover:text-white transition-colors"
                   >
                     {settings.phone}
