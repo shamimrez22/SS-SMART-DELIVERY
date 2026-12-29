@@ -154,9 +154,43 @@ export function getBangladeshPhoneValidationError(phone: string, label = 'মো
   return null;
 }
 
+export function parseProductVariants(
+  variants?: readonly string[] | string,
+  fallbackVariant?: string
+): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  const pushValue = (raw: string | undefined | null) => {
+    if (!raw) return;
+    const parts = String(raw).split(/[,|]+/);
+    for (const part of parts) {
+      const clean = part.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(clean);
+    }
+  };
+  if (Array.isArray(variants)) {
+    for (const v of variants) pushValue(v);
+  } else if (typeof variants === 'string') {
+    pushValue(variants);
+  }
+  if (fallbackVariant && fallbackVariant.trim()) {
+    const clean = fallbackVariant.trim();
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      result.unshift(clean);
+    }
+  }
+  return result;
+}
+
 export function generateOrderId(): string {
   const year = new Date().getFullYear();
   const timePart = String(Date.now()).slice(-4);
   const randPart = String(Math.floor(100 + Math.random() * 900));
   return `BT-${year}-${timePart}${randPart}`;
 }
+

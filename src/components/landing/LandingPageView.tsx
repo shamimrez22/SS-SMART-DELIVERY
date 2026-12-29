@@ -32,6 +32,7 @@ import {
   getBangladeshPhoneValidationError,
   getDiscountedPrice,
   normalizeBangladeshPhone,
+  parseProductVariants,
   sanitizePhoneForLink,
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
@@ -125,8 +126,12 @@ export function LandingPageView({
   const isUsingOverride = Boolean(
     activeProductOverride && activeProductOverride.id !== effectiveMainProduct?.id
   );
+  const displayVariants = useMemo(
+    () => parseProductVariants(displayProduct?.variants),
+    [displayProduct?.variants]
+  );
   const [selectedVariant, setSelectedVariant] = useState(
-    () => displayProduct?.variants?.[0] || ''
+    () => parseProductVariants(displayProduct?.variants)[0] || ''
   );
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [showcasePaused, setShowcasePaused] = useState(false);
@@ -212,13 +217,13 @@ export function LandingPageView({
   useEffect(() => {
     const pending = pendingVariantRef.current;
     pendingVariantRef.current = null;
-    if (pending && displayProduct?.variants?.includes(pending)) {
+    if (pending && displayVariants.includes(pending)) {
       setSelectedVariant(pending);
     } else {
-      setSelectedVariant(displayProduct?.variants?.[0] || '');
+      setSelectedVariant(displayVariants[0] || '');
     }
     setActiveImageIdx(0);
-  }, [displayProduct?.id, displayProduct?.variants]);
+  }, [displayProduct?.id, displayVariants]);
 
   const galleryImages = useMemo(() => {
     const imgs: string[] = [];
@@ -460,7 +465,8 @@ export function LandingPageView({
   };
 
   const handleOrderRelatedHere = (rp: Product, chosenVariant?: string, chosenQty?: number) => {
-    const nextVariant = chosenVariant || rp.variants?.[0] || '';
+    const rpSizes = parseProductVariants(rp.variants);
+    const nextVariant = chosenVariant && rpSizes.includes(chosenVariant) ? chosenVariant : rpSizes[0] || '';
     const nextQty = chosenQty && chosenQty > 0 ? Math.min(50, chosenQty) : 1;
     const nextPrice = getDiscountedPrice(rp.price, rp.discountPercent, rp.salePrice);
     pendingVariantRef.current = nextVariant || null;
@@ -477,17 +483,18 @@ export function LandingPageView({
   };
 
   const handleResetToMainOffer = () => {
+    const mainSizes = parseProductVariants(product?.variants);
     submittingRef.current = false;
     initiateCheckoutLoggedRef.current = false;
     setFormError('');
     setInvalidField(null);
-    pendingVariantRef.current = product?.variants?.[0] || null;
+    pendingVariantRef.current = mainSizes[0] || null;
     setActiveProductOverride(null);
     setConfirmed(null);
     setQty(1);
     setActiveImageIdx(0);
     setAutoTickReset((n) => n + 1);
-    setSelectedVariant(product?.variants?.[0] || '');
+    setSelectedVariant(mainSizes[0] || '');
   };
 
   const focusInvalidInput = (
@@ -801,7 +808,7 @@ export function LandingPageView({
                   onMouseEnter={() => setShowcasePaused(true)}
                   onMouseLeave={() => setShowcasePaused(false)}
                 >
-                  <div className="relative w-full aspect-square bg-white border border-gray-200 rounded-xs overflow-hidden p-2 flex items-center justify-center">
+                  <div className="relative w-full aspect-square bg-white border border-gray-200 rounded-xs overflow-hidden p-1 sm:p-2 flex items-center justify-center">
                     <button
                       type="button"
                       onClick={() => setZoomOpen(true)}
@@ -863,24 +870,55 @@ export function LandingPageView({
                     </button>
                   </div>
 
-                  {/* Mobile-only compact title + price below the big photo */}
-                  <div className="lg:hidden space-y-1">
-                    <h2 className="normal-case text-[14.5px] sm:text-base font-black text-[#0B1E40] leading-snug line-clamp-2">
-                      {displayProduct?.name || config.headline}
-                    </h2>
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="text-base sm:text-lg font-black text-[#E65100] tabular-nums">
-                        {formatBDT(unitPrice)}
-                      </span>
-                      {effectiveRegularPrice > unitPrice && (
-                        <span className="text-[11px] font-bold text-gray-400 line-through tabular-nums">
-                          {formatBDT(effectiveRegularPrice)}
+                  {/* Mobile-only compact title + price + selectable sizes below the big photo */}
+                  <div className="lg:hidden space-y-2">
+                    <div className="space-y-1">
+                      <h2 className="normal-case text-[15px] sm:text-base font-black text-[#0B1E40] leading-snug line-clamp-2">
+                        {displayProduct?.name || config.headline}
+                      </h2>
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="text-base sm:text-lg font-black text-[#E65100] tabular-nums">
+                          {formatBDT(unitPrice)}
                         </span>
-                      )}
-                      <span className="ml-auto text-[10.5px] font-extrabold text-[#008000]">
-                        নিচে অর্ডার ফর্ম ↓
-                      </span>
+                        {effectiveRegularPrice > unitPrice && (
+                          <span className="text-[11px] font-bold text-gray-400 line-through tabular-nums">
+                            {formatBDT(effectiveRegularPrice)}
+                          </span>
+                        )}
+                        <span className="ml-auto text-[10.5px] font-extrabold text-[#008000]">
+                          নিচে অর্ডার ফর্ম ↓
+                        </span>
+                      </div>
                     </div>
+
+                    {displayVariants.length > 0 && (
+                      <div className="bg-[#F8FAFC] border border-gray-200 rounded-xs p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#0B1E40]">
+                          <span>সাইজ সিলেক্ট করুন:</span>
+                          {selectedVariant && (
+                            <span className="text-[#008000] normal-case">
+                              সিলেক্টেড: {selectedVariant}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {displayVariants.map((v) => (
+                            <button
+                              key={`m-top-${v}`}
+                              type="button"
+                              onClick={() => setSelectedVariant(v)}
+                              className={`normal-case min-w-[44px] h-9 px-3 text-xs font-black border-2 rounded-xs cursor-pointer transition-colors ${
+                                selectedVariant === v
+                                  ? 'bg-[#008000] text-white border-[#008000] shadow-xs'
+                                  : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#FF9800]'
+                              }`}
+                            >
+                              {v}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Rotating Thumbnail Strip (Mobile + Desktop) */}
@@ -894,10 +932,10 @@ export function LandingPageView({
                             type="button"
                             onClick={() => selectShowcaseSlide(idx)}
                             aria-label={slide.alt || `OPTION ${idx + 1}`}
-                            className={`w-12 h-12 sm:w-16 sm:h-16 lg:w-[72px] lg:h-[72px] shrink-0 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer transition-all ${
+                            className={`w-14 h-14 sm:w-[70px] sm:h-[70px] lg:w-[76px] lg:h-[76px] shrink-0 rounded-xs overflow-hidden border-2 bg-white p-0.5 cursor-pointer transition-all ${
                               isActiveSlide
                                 ? 'border-[#008000] ring-1 ring-[#008000]/30 shadow-xs'
-                                : 'border-gray-200 opacity-80 hover:opacity-100 hover:border-[#F5A623]'
+                                : 'border-gray-200 opacity-85 hover:opacity-100 hover:border-[#F5A623]'
                             }`}
                           >
                             <SafeImage
@@ -919,20 +957,25 @@ export function LandingPageView({
                     {displayProduct?.name || config.headline}
                   </h2>
 
-                  {displayProduct?.variants && displayProduct.variants.length > 0 && (
+                  {displayVariants.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-extrabold text-[#0B1E40]">
-                        সাইজ / ভ্যারিয়েন্ট নির্বাচন করুন:
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#0B1E40]">
+                        <span>সাইজ / ভ্যারিয়েন্ট নির্বাচন করুন:</span>
+                        {selectedVariant && (
+                          <span className="text-[#008000] normal-case">
+                            সিলেক্টেড: {selectedVariant}
+                          </span>
+                        )}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {displayProduct.variants.map((v) => (
+                        {displayVariants.map((v) => (
                           <button
                             key={v}
                             type="button"
                             onClick={() => setSelectedVariant(v)}
-                            className={`normal-case px-3 py-1.5 text-[11px] font-extrabold border-2 rounded-xs cursor-pointer transition-colors ${
+                            className={`normal-case min-w-[44px] h-9 px-3.5 text-xs font-black border-2 rounded-xs cursor-pointer transition-colors ${
                               selectedVariant === v
-                                ? 'bg-[#008000] text-white border-[#008000]'
+                                ? 'bg-[#008000] text-white border-[#008000] shadow-xs'
                                 : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#FF9800]'
                             }`}
                           >
@@ -1035,7 +1078,7 @@ export function LandingPageView({
                     {isUsingOverride && displayProduct && (
                       <div className="flex items-center justify-between gap-2 px-2.5 py-2 bg-[#FFF7ED] border border-[#F59E0B] rounded-xs text-[11px]">
                         <div className="flex items-center gap-2 min-w-0">
-                          <div className="w-8 h-8 bg-white border border-[#F59E0B]/40 p-0.5 rounded-xs shrink-0 flex items-center justify-center">
+                          <div className="w-14 h-14 sm:w-16 sm:h-16 bg-white border border-[#F59E0B]/40 p-0.5 rounded-xs shrink-0 flex items-center justify-center">
                             <SafeImage
                               src={displayProduct.image}
                               alt={displayProduct.name}
@@ -1247,20 +1290,25 @@ export function LandingPageView({
                       </div>
                     </div>
 
-                    {displayProduct?.variants && displayProduct.variants.length > 0 && (
-                      <div>
-                        <div className="text-[11px] font-extrabold text-[#0B1E40] mb-1.5">
-                          সাইজ / কালার:
+                    {displayVariants.length > 0 && (
+                      <div className="bg-white border border-gray-200 rounded-xs p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#0B1E40]">
+                          <span>সাইজ নির্বাচন করুন:</span>
+                          {selectedVariant && (
+                            <span className="text-[#008000] normal-case">
+                              সিলেক্টেড: {selectedVariant}
+                            </span>
+                          )}
                         </div>
                         <div className="flex flex-wrap gap-1.5">
-                          {displayProduct.variants.map((v) => (
+                          {displayVariants.map((v) => (
                             <button
                               key={v}
                               type="button"
                               onClick={() => setSelectedVariant(v)}
-                              className={`normal-case px-3 py-1.5 text-[11px] font-extrabold border-2 rounded-xs cursor-pointer transition-colors ${
+                              className={`normal-case min-w-[44px] h-10 px-3.5 text-xs font-black border-2 rounded-xs cursor-pointer transition-colors ${
                                 selectedVariant === v
-                                  ? 'bg-[#008000] text-white border-[#008000]'
+                                  ? 'bg-[#008000] text-white border-[#008000] shadow-xs'
                                   : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#FF9800]'
                               }`}
                             >
@@ -1451,7 +1499,7 @@ export function LandingPageView({
                 const disc = rp.discountPercent && rp.discountPercent > 0 ? rp.discountPercent : 0;
                 const finalP = disc > 0 ? Math.round(rp.price * (1 - disc / 100)) : rp.price;
                 const isSelected = activeProductOverride?.id === rp.id;
-                const sizes = (rp.variants || []).filter((v) => v && v.trim());
+                const sizes = parseProductVariants(rp.variants);
                 const pickedSize =
                   cardVariants[rp.id] && sizes.includes(cardVariants[rp.id])
                     ? cardVariants[rp.id]
@@ -1481,7 +1529,7 @@ export function LandingPageView({
                         type="button"
                         onClick={jumpToCardImage}
                         aria-label={rp.name}
-                        className="relative group aspect-square w-full bg-white p-2 flex items-center justify-center overflow-hidden cursor-pointer block"
+                        className="relative group aspect-square w-full bg-white p-1 sm:p-1.5 flex items-center justify-center overflow-hidden cursor-pointer block"
                       >
                         <SafeImage
                           src={rp.image}
@@ -1519,12 +1567,12 @@ export function LandingPageView({
                     </div>
 
                     <div className="px-2.5 sm:px-3 pb-2.5 sm:pb-3 pt-2 space-y-2">
-                      {/* Bordered Size Buttons Row (M | L | XL | XXL) */}
+                      {/* Bordered Size Buttons Row — Wraps cleanly so every available size stays visible on mobile & PC */}
                       {sizes.length > 0 && (
                         <div
                           role="group"
                           aria-label={`${rp.name} size`}
-                          className="flex items-stretch gap-1 overflow-x-auto no-scrollbar"
+                          className="flex flex-wrap items-stretch gap-1"
                         >
                           {sizes.map((size) => {
                             const active = pickedSize === size;
@@ -1535,7 +1583,7 @@ export function LandingPageView({
                                 onClick={() =>
                                   setCardVariants((prev) => ({ ...prev, [rp.id]: size }))
                                 }
-                                className={`normal-case min-w-[28px] flex-1 h-8 sm:h-9 px-1.5 text-[10.5px] sm:text-[12px] font-extrabold rounded-[2px] border transition-colors cursor-pointer whitespace-nowrap ${
+                                className={`normal-case min-w-[34px] flex-1 basis-[calc(25%-4px)] h-8 sm:h-9 px-1.5 text-[10.5px] sm:text-[12px] font-extrabold rounded-[2px] border transition-colors cursor-pointer whitespace-nowrap ${
                                   active
                                     ? 'bg-[#0B1E40] text-white border-[#0B1E40]'
                                     : 'bg-white text-[#111827] border-gray-200 hover:border-[#F5A623]'

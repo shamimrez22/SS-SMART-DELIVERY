@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Check, CheckCircle2, Copy, FileText, Truck, X } from 'lucide-react';
+import { Check, CheckCircle2, Copy, FileText, Truck, X, ZoomIn } from 'lucide-react';
 import type {
   CartItem,
   CouponDefinition,
@@ -20,6 +20,7 @@ import {
   formatBDT,
   getBangladeshPhoneValidationError,
   normalizeBangladeshPhone,
+  parseProductVariants,
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
 import { addOrderFromCheckout } from '../../utils/ordersManager';
@@ -88,6 +89,7 @@ export function CheckoutModal({
     'name' | 'phone' | 'village' | 'thana' | 'city' | 'senderPhone' | 'trxId' | null
   >(null);
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
+  const [zoomImage, setZoomImage] = useState<{ src: string; alt: string } | null>(null);
   const submittingRef = useRef(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
@@ -97,27 +99,57 @@ export function CheckoutModal({
   const senderPhoneRef = useRef<HTMLInputElement>(null);
   const trxIdRef = useRef<HTMLInputElement>(null);
 
-  const productLookup = useMemo(() => {
-    const map = new Map<string, Product>();
+  const { productLookup, skuLookup } = useMemo(() => {
+    const byId = new Map<string, Product>();
+    const bySku = new Map<string, Product>();
     for (const p of allProducts) {
-      map.set(p.id, p);
+      byId.set(p.id, p);
+      if (p.sku && p.sku.trim()) {
+        bySku.set(p.sku.trim().toLowerCase(), p);
+      }
     }
-    return map;
+    return { productLookup: byId, skuLookup: bySku };
   }, [allProducts]);
 
-  const itemsSignature = items.map((i) => `${i.productId}:${i.variant || ''}:${i.quantity}`).join('|');
+  const findProductForItem = (item: CartItem): Product | undefined => {
+    const byId = productLookup.get(item.productId);
+    if (byId) return byId;
+    if (item.sku && item.sku.trim()) {
+      return skuLookup.get(item.sku.trim().toLowerCase());
+    }
+    return undefined;
+  };
+
+  const getAvailableSizesForItem = (item: CartItem): string[] => {
+    const matched = findProductForItem(item);
+    return parseProductVariants(matched?.variants, item.variant);
+  };
+
+  const itemsSignature = items.map((i) => `${i.productId}:${i.sku || ''}:${i.variant || ''}:${i.quantity}`).join('|');
 
   useEffect(() => {
-    if (!open) return;
-    const initial: Record<string, string> = {};
-    items.forEach((item, idx) => {
-      const key = `${item.productId}-${idx}`;
-      const matched = productLookup.get(item.productId);
-      initial[key] = item.variant || matched?.variants?.[0] || '';
+    if (!open) {
+      setZoomImage(null);
+      return;
+    }
+    setSelectedVariants((prev) => {
+      const next: Record<string, string> = {};
+      items.forEach((item, idx) => {
+        const key = `${item.productId}-${idx}`;
+        const sizes = getAvailableSizesForItem(item);
+        const existing = prev[key];
+        if (existing && sizes.includes(existing)) {
+          next[key] = existing;
+        } else if (item.variant && sizes.includes(item.variant)) {
+          next[key] = item.variant;
+        } else {
+          next[key] = sizes[0] || item.variant || '';
+        }
+      });
+      return next;
     });
-    setSelectedVariants(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, itemsSignature]);
+  }, [open, itemsSignature, allProducts.length]);
 
   useEffect(() => {
     if (!open) {
@@ -139,10 +171,11 @@ export function CheckoutModal({
   const getItemKey = (item: CartItem, idx: number) => `${item.productId}-${idx}`;
   const getItemVariant = (item: CartItem, idx: number): string => {
     const key = getItemKey(item, idx);
-    if (Object.prototype.hasOwnProperty.call(selectedVariants, key)) {
+    if (Object.prototype.hasOwnProperty.call(selectedVariants, key) && selectedVariants[key]) {
       return selectedVariants[key];
     }
-    return item.variant || productLookup.get(item.productId)?.variants?.[0] || '';
+    const sizes = getAvailableSizesForItem(item);
+    return item.variant || sizes[0] || '';
   };
 
   const descriptionItems = items.reduce<{ id: string; name: string; desc: string; descEn: string }[]>(
@@ -504,6 +537,101 @@ export function CheckoutModal({
           >
             {/* Left Form */}
             <div className="lg:col-span-7 space-y-5">
+              {/* Mobile-first Product Preview + Large Image + Size Selector */}
+              <div className="lg:hidden bg-[#F8FAFC] border border-gray-200 rounded-sm p-3 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black text-[#0B1E40] tracking-wide">
+                    অর্ডারের পণ্য ({items.reduce((s, i) => s + i.quantity, 0)} PCS)
+                  </span>
+                  <span className="text-xs font-black text-[#F26522] tabular-nums">
+                    {formatBDT(subtotal)}
+                  </span>
+                </div>
+                <ul className="divide-y divide-gray-200/80 space-y-2.5">
+                  {items.map((item, idx) => {
+                    const itemKey = getItemKey(item, idx);
+                    const availableSizes = getAvailableSizesForItem(item);
+                    const activeVariant = getItemVariant(item, idx);
+                    const imgSrc = item.image || findProductForItem(item)?.image || '';
+                    return (
+                      <li key={`m-${itemKey}`} className="pt-2.5 first:pt-0 space-y-2.5">
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => imgSrc && setZoomImage({ src: imgSrc, alt: item.name })}
+                            aria-label="ছবি বড় করে দেখুন"
+                            className="relative w-24 h-24 shrink-0 rounded-xs overflow-hidden border border-gray-300 bg-white p-1 flex items-center justify-center cursor-zoom-in shadow-2xs"
+                          >
+                            <SafeImage
+                              src={imgSrc}
+                              alt={item.name}
+                              eager
+                              className="w-full h-full object-contain"
+                            />
+                            <span className="absolute bottom-1 right-1 w-5 h-5 rounded-xs bg-[#0B1E40]/75 text-white flex items-center justify-center">
+                              <ZoomIn className="w-3 h-3" />
+                            </span>
+                          </button>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="normal-case text-[13px] font-extrabold text-[#0B1E40] line-clamp-2 leading-snug">
+                              {item.name}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-gray-600">
+                              <span>QTY: {item.quantity}</span>
+                              {activeVariant && (
+                                <span className="text-[#007562] font-extrabold normal-case">
+                                  · সাইজ: {activeVariant}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-sm font-black text-[#F26522] tabular-nums">
+                              {formatBDT(item.price * item.quantity)}
+                            </div>
+                          </div>
+                        </div>
+
+                        {availableSizes.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#0B1E40]">
+                              <span>সাইজ সিলেক্ট করুন:</span>
+                              {activeVariant && (
+                                <span className="text-[#007562] normal-case">
+                                  সিলেক্টেড: {activeVariant}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {availableSizes.map((size) => {
+                                const selected = activeVariant === size;
+                                return (
+                                  <button
+                                    key={size}
+                                    type="button"
+                                    onClick={() =>
+                                      setSelectedVariants((prev) => ({
+                                        ...prev,
+                                        [itemKey]: size,
+                                      }))
+                                    }
+                                    className={`normal-case min-w-[44px] h-9 px-3 text-xs font-black border-2 rounded-xs cursor-pointer transition-colors ${
+                                      selected
+                                        ? 'bg-[#007562] text-white border-[#007562] shadow-xs'
+                                        : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#F26522]'
+                                    }`}
+                                  >
+                                    {size}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
               {errorMsg && (
                 <div className="bg-red-50 border border-red-300 rounded-xs p-3 text-xs font-bold text-red-700">
                   {errorMsg}
@@ -989,66 +1117,86 @@ export function CheckoutModal({
                 </span>
               </div>
 
-              <ul className="divide-y divide-gray-100 max-h-72 overflow-y-auto pr-1">
+              <ul className="divide-y divide-gray-100 max-h-[440px] overflow-y-auto pr-1">
                 {items.map((item, idx) => {
                   const itemKey = getItemKey(item, idx);
-                  const matchedProduct = productLookup.get(item.productId);
-                  const availableSizes = matchedProduct?.variants || [];
+                  const availableSizes = getAvailableSizesForItem(item);
                   const activeVariant = getItemVariant(item, idx);
+                  const imgSrc = item.image || findProductForItem(item)?.image || '';
                   return (
                     <li
                       key={itemKey}
-                      className="py-3 first:pt-1 last:pb-1 space-y-2"
+                      className="py-3 first:pt-1 last:pb-1 space-y-2.5"
                     >
-                      <div className="flex items-center gap-3">
-                        <div className="w-14 h-14 shrink-0 rounded-xs overflow-hidden border border-gray-200 bg-white p-0.5 flex items-center justify-center">
+                      <div className="flex items-center gap-3.5">
+                        <button
+                          type="button"
+                          onClick={() => imgSrc && setZoomImage({ src: imgSrc, alt: item.name })}
+                          aria-label="ছবি বড় করে দেখুন"
+                          className="relative group w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-xs overflow-hidden border border-gray-200 bg-white p-1 flex items-center justify-center cursor-zoom-in shadow-2xs hover:border-[#F26522] transition-colors"
+                        >
                           <SafeImage
-                            src={item.image}
+                            src={imgSrc}
                             alt={item.name}
-                            className="w-full h-full object-contain"
+                            eager
+                            className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
                           />
-                        </div>
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="normal-case text-xs font-extrabold text-[#0B1E40] line-clamp-2 leading-snug">
+                          <span className="absolute bottom-1 right-1 w-5 h-5 rounded-xs bg-[#0B1E40]/75 text-white flex items-center justify-center">
+                            <ZoomIn className="w-3 h-3" />
+                          </span>
+                        </button>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="normal-case text-[13px] sm:text-sm font-extrabold text-[#0B1E40] line-clamp-2 leading-snug">
                             {item.name}
                           </div>
-                          <div className="text-[11px] font-semibold text-gray-500">
-                            QTY: {item.quantity}
-                            {activeVariant ? ` · ${activeVariant}` : ''}
+                          <div className="text-[11px] font-bold text-gray-600 flex flex-wrap items-center gap-x-2">
+                            <span>QTY: {item.quantity}</span>
+                            {activeVariant && (
+                              <span className="text-[#007562] font-extrabold normal-case">
+                                · সাইজ: {activeVariant}
+                              </span>
+                            )}
                           </div>
-                        </div>
-                        <div className="text-xs font-black text-[#0B1E40] tabular-nums shrink-0">
-                          {formatBDT(item.price * item.quantity)}
+                          <div className="text-sm font-black text-[#F26522] tabular-nums">
+                            {formatBDT(item.price * item.quantity)}
+                          </div>
                         </div>
                       </div>
 
                       {availableSizes.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5 pl-0.5">
-                          <span className="text-[10.5px] font-extrabold text-[#0B1E40] mr-0.5">
-                            সাইজ:
-                          </span>
-                          {availableSizes.map((size) => {
-                            const selected = activeVariant === size;
-                            return (
-                              <button
-                                key={size}
-                                type="button"
-                                onClick={() =>
-                                  setSelectedVariants((prev) => ({
-                                    ...prev,
-                                    [itemKey]: size,
-                                  }))
-                                }
-                                className={`normal-case px-2.5 py-1 text-[10.5px] font-extrabold border rounded-xs cursor-pointer transition-colors ${
-                                  selected
-                                    ? 'bg-[#007562] text-white border-[#007562]'
-                                    : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#F26522]'
-                                }`}
-                              >
-                                {size}
-                              </button>
-                            );
-                          })}
+                        <div className="bg-gray-50 border border-gray-200 rounded-xs p-2 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#0B1E40]">
+                            <span>সাইজ সিলেক্ট করুন:</span>
+                            {activeVariant && (
+                              <span className="text-[#007562] normal-case">
+                                সিলেক্টেড: {activeVariant}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {availableSizes.map((size) => {
+                              const selected = activeVariant === size;
+                              return (
+                                <button
+                                  key={size}
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedVariants((prev) => ({
+                                      ...prev,
+                                      [itemKey]: size,
+                                    }))
+                                  }
+                                  className={`normal-case min-w-[42px] h-9 px-3 text-xs font-black border-2 rounded-xs cursor-pointer transition-colors ${
+                                    selected
+                                      ? 'bg-[#007562] text-white border-[#007562] shadow-xs'
+                                      : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#F26522]'
+                                  }`}
+                                >
+                                  {size}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
                     </li>
@@ -1148,6 +1296,39 @@ export function CheckoutModal({
           </form>
         )}
       </div>
+
+      {zoomImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="পণ্যের বড় ছবি"
+          onClick={() => setZoomImage(null)}
+          className="fixed inset-0 z-[60] bg-black/85 p-4 flex flex-col items-center justify-center gap-3"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomImage(null)}
+            aria-label="বন্ধ করুন"
+            className="self-end w-10 h-10 rounded-full bg-white text-[#0B1E40] flex items-center justify-center shadow-lg cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[80vh] bg-white rounded-xs p-2 flex items-center justify-center overflow-hidden shadow-2xl"
+          >
+            <SafeImage
+              src={zoomImage.src}
+              alt={zoomImage.alt}
+              eager
+              className="w-full h-full max-h-[75vh] object-contain"
+            />
+          </div>
+          <p className="text-xs sm:text-sm font-bold text-white text-center normal-case">
+            {zoomImage.alt}
+          </p>
+        </div>
+      )}
     </div>
   );
 }
