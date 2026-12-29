@@ -305,6 +305,8 @@ export function CheckoutModal({
       orderId: created.id,
       total: created.total,
       customerPhone: created.customerPhone,
+      contentName: created.items[0]?.name,
+      contentCategory: productLookup.get(created.items[0]?.productId || '')?.category,
       items: created.items.map((item) => ({
         productId: item.productId,
         quantity: item.quantity,

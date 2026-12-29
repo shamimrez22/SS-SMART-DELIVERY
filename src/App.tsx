@@ -78,6 +78,7 @@ import {
   syncFacebookPixel,
   trackFbAddToCart,
   trackFbPageView,
+  trackFbSearch,
 } from './utils/facebookPixel';
 import {
   getSiteSettings,
@@ -558,8 +559,11 @@ export default function App() {
       return;
     }
     if (isPixelAdminSuppressed) return;
-    trackFbPageView();
-  }, [activePage, isPixelAdminSuppressed]);
+    const timer = window.setTimeout(() => {
+      trackFbPageView();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [activePage, activeProductId, activeLandingId, autoLandingProductId, isPixelAdminSuppressed]);
 
   useEffect(() => {
     try {
@@ -1228,6 +1232,9 @@ export default function App() {
     directLandingNeedsGuardRef.current = false;
     pushPrevPageSnapshot();
     const clean = q.trim();
+    if (clean.length >= 2) {
+      trackFbSearch(clean);
+    }
     setAutoLandingProductId(null);
     setSubmittedSearch(clean);
     setShopCategory('all');

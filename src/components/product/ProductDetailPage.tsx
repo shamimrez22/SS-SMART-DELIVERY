@@ -22,7 +22,7 @@ import {
   sanitizePhoneForLink,
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
-import { trackFbViewContent } from '../../utils/facebookPixel';
+import { trackFbContact, trackFbViewContent } from '../../utils/facebookPixel';
 import { getProductShareUrl } from '../../utils/scaledStore';
 import { SafeImage } from '../common/SafeImage';
 import { buildProductWhatsAppMessage } from '../common/WhatsAppButton';
@@ -419,6 +419,7 @@ export function ProductDetailPage({
                   href={`https://wa.me/${whatsappNumber}?text=${whatsappMessage}`}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackFbContact('WhatsAppProductPage')}
                   className="sm:col-span-8 h-13 px-5 bg-[#16A34A] hover:bg-[#15803D] text-white rounded-md text-sm sm:text-base font-black shadow-sm hover:shadow-md inline-flex items-center justify-center gap-2.5 transition-all"
                 >
                   <WhatsAppIcon className="w-5 h-5 shrink-0" />
@@ -426,6 +427,7 @@ export function ProductDetailPage({
                 </a>
                 <a
                   href={`tel:${callNumber}`}
+                  onClick={() => trackFbContact('PhoneProductPage')}
                   className="sm:col-span-4 h-13 px-4 bg-[#EFF6FF] hover:bg-[#2563EB] border-2 border-[#2563EB] text-[#1D4ED8] hover:text-white rounded-md text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 transition-all"
                 >
                   <Phone className="w-4 h-4 shrink-0" strokeWidth={2.6} />

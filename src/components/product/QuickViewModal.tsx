@@ -1,6 +1,7 @@
-import { useState, useEffect, type MouseEvent, type FormEvent } from 'react';
+import { useState, useEffect, useRef, type MouseEvent, type FormEvent } from 'react';
 import { Check, Heart, Minus, Plus, Share2, ShoppingBag, Star, X, Zap } from 'lucide-react';
 import type { Product } from '../../types';
+import { trackFbViewContent } from '../../utils/facebookPixel';
 import { formatBDT, getDiscountedPrice } from '../../utils/formatters';
 import { getProductShareUrl } from '../../utils/scaledStore';
 import { SafeImage } from '../common/SafeImage';
@@ -35,6 +36,7 @@ export function QuickViewModal({
   const [reviewComment, setReviewComment] = useState('');
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const trackedIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (product) {
@@ -43,6 +45,17 @@ export function QuickViewModal({
       setQuantity(1);
       setReviewSubmitted(false);
       setLinkCopied(false);
+      if (trackedIdRef.current !== product.id) {
+        trackedIdRef.current = product.id;
+        trackFbViewContent({
+          id: product.id,
+          name: product.name,
+          price: getDiscountedPrice(product.price, product.discountPercent, product.salePrice),
+          category: product.category,
+        });
+      }
+    } else {
+      trackedIdRef.current = null;
     }
   }, [product]);
 

@@ -29,6 +29,7 @@ import {
 } from '../../utils/facebookPixel';
 import {
   formatBDT,
+  getDiscountedPrice,
   isValidBangladeshPhone,
   normalizeBangladeshPhone,
   sanitizePhoneForLink,
@@ -96,6 +97,7 @@ export function LandingPageView({
   const orderedRef = useRef(false);
   const exitLoggedRef = useRef(false);
   const initiateCheckoutLoggedRef = useRef(false);
+  const trackedViewKeyRef = useRef('');
   const submittingRef = useRef(false);
   const [formError, setFormError] = useState('');
   const [activeProductOverride, setActiveProductOverride] = useState<Product | null>(null);
@@ -159,12 +161,6 @@ export function LandingPageView({
         headline: config.headline,
         type: 'visit',
         sessionId: sessionIdRef.current,
-      });
-      trackFbViewContent({
-        id: product?.id || config.productId,
-        name: product?.name || config.headline,
-        price: config.offerPrice,
-        category: product?.category,
       });
     }
 
@@ -369,19 +365,53 @@ export function LandingPageView({
   const minutes = Math.floor((remainingSeconds % 3600) / 60);
   const seconds = remainingSeconds % 60;
 
-  const overrideDiscount =
-    displayProduct?.discountPercent && displayProduct.discountPercent > 0
-      ? displayProduct.discountPercent
-      : 0;
   const effectiveRegularPrice = isUsingOverride
     ? displayProduct?.price || 0
     : config.regularPrice;
-  const unitPrice = isUsingOverride
-    ? overrideDiscount > 0
-      ? Math.round((displayProduct?.price || 0) * (1 - overrideDiscount / 100))
-      : displayProduct?.price || 0
+  const unitPrice = isUsingOverride && displayProduct
+    ? getDiscountedPrice(
+        displayProduct.price,
+        displayProduct.discountPercent,
+        displayProduct.salePrice
+      )
     : config.offerPrice || product?.price || 0;
   const subtotal = unitPrice * qty;
+
+  // Fire ViewContent accurately for the active landing page product (including switched related products)
+  const activeViewId = displayProduct?.id || config.productId;
+  const activeViewName = displayProduct?.name || config.headline;
+  const activeViewCategory = displayProduct?.category;
+  useEffect(() => {
+    const viewKey = `${config.slug}:${activeViewId}`;
+    if (!activeViewId || trackedViewKeyRef.current === viewKey) return;
+    trackedViewKeyRef.current = viewKey;
+    trackFbViewContent({
+      id: activeViewId,
+      name: activeViewName,
+      price: unitPrice,
+      category: activeViewCategory,
+    });
+  }, [config.slug, activeViewId, activeViewName, activeViewCategory, unitPrice]);
+
+  const triggerInitiateCheckout = (
+    override?: { productId: string; price: number; quantity: number }
+  ) => {
+    if (initiateCheckoutLoggedRef.current) return;
+    initiateCheckoutLoggedRef.current = true;
+    const itemId = override?.productId || displayProduct?.id || config.productId;
+    const itemQty = Math.max(1, override?.quantity ?? qty);
+    const itemPrice = Math.max(0, Math.round(override?.price ?? unitPrice));
+    trackFbInitiateCheckout({
+      total: itemPrice * itemQty,
+      items: [
+        {
+          productId: itemId,
+          quantity: itemQty,
+          price: itemPrice,
+        },
+      ],
+    });
+  };
   const effectiveDhakaCharge =
     typeof displayProduct?.dhakaDeliveryCharge === 'number'
       ? Math.max(0, displayProduct.dhakaDeliveryCharge)
@@ -415,6 +445,7 @@ export function LandingPageView({
   };
 
   const focusOrderForm = () => {
+    triggerInitiateCheckout();
     formRef.current?.scrollIntoView({ behavior: 'auto', block: 'nearest' });
     nameInputRef.current?.focus();
   };
@@ -422,13 +453,16 @@ export function LandingPageView({
   const handleOrderRelatedHere = (rp: Product, chosenVariant?: string, chosenQty?: number) => {
     const nextVariant = chosenVariant || rp.variants?.[0] || '';
     const nextQty = chosenQty && chosenQty > 0 ? Math.min(50, chosenQty) : 1;
+    const nextPrice = getDiscountedPrice(rp.price, rp.discountPercent, rp.salePrice);
     pendingVariantRef.current = nextVariant || null;
+    initiateCheckoutLoggedRef.current = false;
     setActiveProductOverride(product && rp.id === product.id ? null : rp);
     setConfirmed(null);
     setQty(nextQty);
     setActiveImageIdx(0);
     setAutoTickReset((n) => n + 1);
     setSelectedVariant(nextVariant);
+    triggerInitiateCheckout({ productId: rp.id, price: nextPrice, quantity: nextQty });
     showcaseRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
     nameInputRef.current?.focus();
   };
@@ -510,6 +544,8 @@ export function LandingPageView({
       orderId: created.id,
       total: created.total,
       customerPhone: created.customerPhone,
+      contentName: created.items[0]?.name || config.headline,
+      contentCategory: displayProduct?.category,
       items: created.items.map((item) => ({
         productId: item.productId,
         quantity: item.quantity,
@@ -685,6 +721,7 @@ export function LandingPageView({
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackFbContact('WhatsAppLandingTop')}
                 className="inline-flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-1 sm:py-1.5 bg-[#008A00] hover:bg-[#007000] text-white font-black text-[11px] sm:text-xs rounded-xs shadow-md transition-colors"
               >
                 <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
@@ -893,6 +930,7 @@ export function LandingPageView({
                 ) : (
                   <form
                     onSubmit={handleSubmit}
+                    onFocus={() => triggerInitiateCheckout()}
                     autoComplete="off"
                     data-form-type="other"
                     className="space-y-2.5 sm:space-y-3"
@@ -921,6 +959,7 @@ export function LandingPageView({
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => trackFbContact('WhatsAppLandingForm')}
                         className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#16A34A] bg-[#16A34A] hover:bg-[#15803D] text-white rounded-xs text-[11px] font-black transition-colors shadow-2xs"
                       >
                         <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
@@ -971,20 +1010,6 @@ export function LandingPageView({
                           enterKeyHint="next"
                           {...NO_AUTOFILL_INPUT_PROPS}
                           value={name}
-                          onFocus={() => {
-                            if (initiateCheckoutLoggedRef.current) return;
-                            initiateCheckoutLoggedRef.current = true;
-                            trackFbInitiateCheckout({
-                              total: unitPrice * qty,
-                              items: [
-                                {
-                                  productId: displayProduct?.id || config.productId,
-                                  quantity: qty,
-                                  price: unitPrice,
-                                },
-                              ],
-                            });
-                          }}
                           onChange={(e) => setName(e.target.value)}
                           placeholder="পূর্ণ নাম লিখুন / Full Name"
                           className="normal-case w-full h-9 sm:h-10 px-3 bg-white border border-gray-300 rounded-xs text-xs font-semibold focus:border-[#008000] focus:outline-none"

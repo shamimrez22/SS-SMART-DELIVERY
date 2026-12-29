@@ -463,6 +463,8 @@ export function trackFbPurchase(params: {
   orderId: string;
   total: number;
   customerPhone?: string;
+  contentName?: string;
+  contentCategory?: string;
   items: { productId: string; quantity: number; price?: number }[];
 }): void {
   if (shouldSuppressAutoEvent()) return;
@@ -506,22 +508,38 @@ export function trackFbPurchase(params: {
   markOrderAsTracked(orderId);
   if (fp) savePurchaseFingerprint(fp);
 
+  const payload: Record<string, unknown> = {
+    content_ids: validItems.map((i) => i.id),
+    content_type: 'product',
+    contents: validItems.map((i) =>
+      i.price !== undefined
+        ? { id: i.id, quantity: i.quantity, item_price: i.price }
+        : { id: i.id, quantity: i.quantity }
+    ),
+    value: total,
+    currency: 'BDT',
+    num_items: validItems.reduce((sum, i) => sum + i.quantity, 0),
+    order_id: orderId,
+  };
+  if (params.contentName && params.contentName.trim()) {
+    payload.content_name = params.contentName.trim();
+  }
+  if (params.contentCategory && params.contentCategory.trim()) {
+    payload.content_category = params.contentCategory.trim();
+  }
+
+  trackSingleEvent('Purchase', payload, { eventID: orderId });
+}
+
+export function trackFbSearch(query: string): void {
+  if (shouldSuppressAutoEvent()) return;
+  const clean = String(query || '').trim();
+  if (clean.length < 2) return;
+  if (isDuplicateWithin(`srch:${clean.toLowerCase()}`, 3_000)) return;
   trackSingleEvent(
-    'Purchase',
-    {
-      content_ids: validItems.map((i) => i.id),
-      content_type: 'product',
-      contents: validItems.map((i) =>
-        i.price !== undefined
-          ? { id: i.id, quantity: i.quantity, item_price: i.price }
-          : { id: i.id, quantity: i.quantity }
-      ),
-      value: total,
-      currency: 'BDT',
-      num_items: validItems.reduce((sum, i) => sum + i.quantity, 0),
-      order_id: orderId,
-    },
-    { eventID: orderId }
+    'Search',
+    { search_string: clean.slice(0, 120) },
+    { eventID: makeEventId('srch') }
   );
 }
 
