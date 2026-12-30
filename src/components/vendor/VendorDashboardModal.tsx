@@ -57,10 +57,12 @@ import { saveCouponsAsync } from '../../utils/couponsManager';
 import { formatBDT, getDiscountedPrice } from '../../utils/formatters';
 import { optimizeImageFile } from '../../utils/imageOptimizer';
 import {
+  buildAutoLandingPageForProduct,
   ensureUniqueLandingSlug,
   pushLandingPagesToServer,
   saveLandingPagesAsync,
 } from '../../utils/landingPagesManager';
+import { LandingPageCustomizer } from './LandingPageCustomizer';
 import { isBackendUnavailable, readJsonSafe } from '../../utils/http';
 import {
   LOCAL_ADMIN_TOKEN,
@@ -763,6 +765,12 @@ export function VendorDashboardModal({
   const [lpRelatedSearch, setLpRelatedSearch] = useState('');
   const [lpSizeDrafts, setLpSizeDrafts] = useState<Record<string, string>>({});
   const [lpSavingSizeId, setLpSavingSizeId] = useState<string | null>(null);
+  const [customizingLp, setCustomizingLp] = useState<{
+    config: LandingPageConfig;
+    isAutoNew: boolean;
+  } | null>(null);
+  const [savingCustomLp, setSavingCustomLp] = useState(false);
+  const [autoLpSearch, setAutoLpSearch] = useState('');
   const [lpDraft, setLpDraft] = useState({
     headline: '',
     subheadline: '',
@@ -1691,6 +1699,82 @@ export function VendorDashboardModal({
       ctaText: lp.ctaText,
     });
     showToast(`Editing: ${lp.headline}`);
+  };
+
+  const openLpCustomizerForConfig = (lp: LandingPageConfig) => {
+    setCustomizingLp({ config: lp, isAutoNew: false });
+  };
+
+  const openLpCustomizerForProduct = (prod: Product) => {
+    const existing = landingPages.find((lp) => lp.productId === prod.id && lp.active !== false);
+    if (existing) {
+      setCustomizingLp({ config: existing, isAutoNew: false });
+      return;
+    }
+    const autoDraft = buildAutoLandingPageForProduct(prod);
+    const sameCatRelated = products
+      .filter((item) => item.id !== prod.id && item.category === prod.category)
+      .slice(0, 4)
+      .map((item) => item.id);
+    const docId = `lp-${prod.id}`.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 120);
+    setCustomizingLp({
+      config: {
+        ...autoDraft,
+        id: docId,
+        slug: ensureUniqueLandingSlug(autoDraft.slug, landingPages),
+        relatedProductIds: sameCatRelated.length > 0 ? sameCatRelated : undefined,
+      },
+      isAutoNew: true,
+    });
+  };
+
+  const handleSaveCustomizedLp = async (
+    finalConfig: LandingPageConfig,
+    syncSizesToProduct: boolean
+  ) => {
+    setSavingCustomLp(true);
+    try {
+      const otherPages = landingPages.filter((lp) => lp.id !== finalConfig.id);
+      const uniqueSlug = ensureUniqueLandingSlug(
+        finalConfig.slug || finalConfig.headline,
+        otherPages,
+        finalConfig.id
+      );
+      const cleaned: LandingPageConfig = {
+        ...finalConfig,
+        slug: uniqueSlug,
+        active: true,
+      };
+      const exists = landingPages.some((lp) => lp.id === cleaned.id);
+      const nextPages = exists
+        ? landingPages.map((lp) => (lp.id === cleaned.id ? cleaned : lp))
+        : [cleaned, ...landingPages];
+
+      const status = await saveLandingPagesAsync(nextPages, authToken);
+
+      if (syncSizesToProduct && cleaned.productId) {
+        const linked = products.find((p) => p.id === cleaned.productId);
+        if (linked) {
+          const updatedProd: Product = {
+            ...linked,
+            variants:
+              Array.isArray(cleaned.customVariants) && cleaned.customVariants.length > 0
+                ? cleaned.customVariants
+                : undefined,
+          };
+          await upsertProductOnServer(updatedProd, authToken);
+        }
+      }
+
+      setCustomizingLp(null);
+      showToast(
+        status.cloudSynced || status.serverSynced
+          ? `কাস্টমাইজ করা ল্যান্ডিং পেজ LIVE সেভ হয়েছে! /?lp=${uniqueSlug}`
+          : 'লোকালি সেভ হয়েছে — সব ডিভাইসে সিঙ্ক করতে Live Cloud সংযোগ দিন।'
+      );
+    } finally {
+      setSavingCustomLp(false);
+    }
   };
 
   const handleCreateLandingPage = async (e: FormEvent) => {
@@ -3104,6 +3188,15 @@ export function VendorDashboardModal({
                               <Copy className="w-3 h-3" />
                             )}
                             <span>{copiedProdId === p.id ? 'COPIED' : 'COPY LANDING'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openLpCustomizerForProduct(p)}
+                            title="OPEN VISUAL CUSTOMIZER (COLOR, IMAGE, SIZE)"
+                            className="px-2 py-1 border border-[#7C3AED] bg-[#F5F3FF] text-[#6D28D9] hover:bg-[#7C3AED] hover:text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Palette className="w-3 h-3" />
+                            <span>CUSTOMIZE LP</span>
                           </button>
                           <button
                             type="button"
@@ -5322,6 +5415,15 @@ export function VendorDashboardModal({
                               <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                                 <button
                                   type="button"
+                                  onClick={() => openLpCustomizerForConfig(lp)}
+                                  title="CUSTOMIZE COLORS, IMAGE, SIZE & PREVIEW LIVE"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[11px] font-extrabold rounded-xs cursor-pointer"
+                                >
+                                  <Palette className="w-3 h-3" />
+                                  <span>CUSTOMIZE</span>
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => handleEditLandingPage(lp)}
                                   title="EDIT IMAGE, TEXT & 8 PRODUCTS"
                                   className="inline-flex items-center gap-1 px-2 py-1.5 border border-[#0B1E40] bg-white text-[#0B1E40] hover:bg-[#0B1E40] hover:text-white text-[11px] font-extrabold rounded-xs cursor-pointer"
@@ -5400,6 +5502,83 @@ export function VendorDashboardModal({
                       />
                     </div>
                   </WpMetaBox>
+
+                  <div className="mt-4">
+                    <WpMetaBox
+                      title={`AUTO-GENERATED PRODUCT LANDING PAGES (${products.length})`}
+                      noPadding
+                      headerRight={
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={autoLpSearch}
+                            onChange={(e) => setAutoLpSearch(e.target.value)}
+                            placeholder="SEARCH PRODUCT..."
+                            className="h-7 w-40 sm:w-48 pl-7 pr-2 border border-[#94A3B8] rounded-xs bg-white text-[11px] font-bold"
+                          />
+                        </div>
+                      }
+                    >
+                      <div className="divide-y divide-[#DCDCDE] max-h-[380px] overflow-y-auto">
+                        {products
+                          .filter((p) => {
+                            const q = autoLpSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            return (
+                              (p.name || '').toLowerCase().includes(q) ||
+                              (p.nameEn || '').toLowerCase().includes(q) ||
+                              (p.sku || '').toLowerCase().includes(q)
+                            );
+                          })
+                          .slice(0, 40)
+                          .map((p) => {
+                            const customLp = landingPages.find(
+                              (lp) => lp.productId === p.id && lp.active !== false
+                            );
+                            return (
+                              <div
+                                key={p.id}
+                                className="p-2.5 flex items-center justify-between gap-2.5 hover:bg-[#F6F7F7]"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <img
+                                    src={customLp?.mainImage || p.image}
+                                    alt={p.name}
+                                    className="w-10 h-10 object-cover rounded-xs border border-[#CBD5E1] bg-white shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="text-[12px] font-extrabold text-[#0F172A] truncate flex items-center gap-1.5">
+                                      <span className="truncate">{p.name}</span>
+                                      <span
+                                        className={`px-1 py-0.5 text-[9px] font-black rounded-xs shrink-0 ${
+                                          customLp
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : 'bg-amber-100 text-amber-800'
+                                        }`}
+                                      >
+                                        {customLp ? 'CUSTOMIZED' : 'AUTO'}
+                                      </span>
+                                    </div>
+                                    <div className="text-[10.5px] font-mono text-[#64748B] truncate">
+                                      SKU: {p.sku} · {formatBDT(getDiscountedPrice(p.price, p.discountPercent, p.salePrice))}
+                                    </div>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openLpCustomizerForProduct(p)}
+                                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[10.5px] font-extrabold rounded-xs cursor-pointer"
+                                >
+                                  <Palette className="w-3 h-3" />
+                                  <span>CUSTOMIZE</span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </WpMetaBox>
+                  </div>
                 </div>
               </div>
             )}
@@ -5415,6 +5594,20 @@ export function VendorDashboardModal({
         authToken={authToken}
         onClose={() => setFbPostTarget(null)}
       />
+
+      {customizingLp && (
+        <LandingPageCustomizer
+          open={Boolean(customizingLp)}
+          initialConfig={customizingLp.config}
+          isAutoNew={customizingLp.isAutoNew}
+          product={products.find((p) => p.id === customizingLp.config.productId)}
+          allProducts={products}
+          settings={settings}
+          saving={savingCustomLp}
+          onClose={() => setCustomizingLp(null)}
+          onSave={handleSaveCustomizedLp}
+        />
+      )}
     </div>
   );
 }

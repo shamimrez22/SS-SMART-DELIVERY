@@ -83,6 +83,10 @@ service cloud.firestore {
       );
     }
 
+    function isSafeOptionalHexColor(data, field, maxLen) {
+      return !(field in data) || isSafeHexColor(data[field], maxLen);
+    }
+
     function isValidOrderItem(item) {
       return item is map
         && item.keys().hasAll(['productId', 'sku', 'name', 'price', 'quantity'])
@@ -142,7 +146,12 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'slug', 'headline', 'subheadline', 'productId', 'mainImage',
           'relatedCategory', 'relatedProductIds', 'offerPrice', 'regularPrice',
-          'badgeText', 'highlights', 'ctaText', 'active', 'createdAt', 'updatedAt'
+          'badgeText', 'highlights', 'ctaText', 'active',
+          'customVariants',
+          'headerBgColor', 'headerTextColor', 'topBarBgColor', 'topBarTextColor',
+          'pageBgColor', 'cardBgColor', 'cardBorderColor', 'formBgColor',
+          'formBorderColor', 'buttonBgColor', 'buttonTextColor', 'accentColor',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 100 && data.slug.matches('^[a-z0-9\\-]+$')
@@ -158,6 +167,19 @@ service cloud.firestore {
         && isOptionalStringList(data, 'highlights', 16)
         && isOptionalString(data, 'ctaText', 120)
         && data.active is bool
+        && isOptionalStringList(data, 'customVariants', 24)
+        && isSafeOptionalHexColor(data, 'headerBgColor', 20)
+        && isSafeOptionalHexColor(data, 'headerTextColor', 20)
+        && isSafeOptionalHexColor(data, 'topBarBgColor', 20)
+        && isSafeOptionalHexColor(data, 'topBarTextColor', 20)
+        && isSafeOptionalHexColor(data, 'pageBgColor', 20)
+        && isSafeOptionalHexColor(data, 'cardBgColor', 20)
+        && isSafeOptionalHexColor(data, 'cardBorderColor', 20)
+        && isSafeOptionalHexColor(data, 'formBgColor', 20)
+        && isSafeOptionalHexColor(data, 'formBorderColor', 20)
+        && isSafeOptionalHexColor(data, 'buttonBgColor', 20)
+        && isSafeOptionalHexColor(data, 'buttonTextColor', 20)
+        && isSafeOptionalHexColor(data, 'accentColor', 20)
         && isOptionalString(data, 'createdAt', 60)
         && data.updatedAt == request.time;
     }
@@ -396,7 +418,12 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'slug', 'headline', 'subheadline', 'productId', 'mainImage',
           'relatedCategory', 'relatedProductIds', 'offerPrice', 'regularPrice',
-          'badgeText', 'highlights', 'ctaText', 'active', 'updatedAt'
+          'badgeText', 'highlights', 'ctaText', 'active',
+          'customVariants',
+          'headerBgColor', 'headerTextColor', 'topBarBgColor', 'topBarTextColor',
+          'pageBgColor', 'cardBgColor', 'cardBorderColor', 'formBgColor',
+          'formBorderColor', 'buttonBgColor', 'buttonTextColor', 'accentColor',
+          'updatedAt'
         ])
         && isAdmin();
       allow delete: if isSignedIn() && isValidId(landingPageId) && isAdmin();

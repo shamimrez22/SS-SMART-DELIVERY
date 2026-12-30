@@ -226,6 +226,19 @@ export interface LandingPageConfig {
   relatedProductIds?: string[];
   active: boolean;
   createdAt: string;
+  customVariants?: string[];
+  headerBgColor?: string;
+  headerTextColor?: string;
+  topBarBgColor?: string;
+  topBarTextColor?: string;
+  pageBgColor?: string;
+  cardBgColor?: string;
+  cardBorderColor?: string;
+  formBgColor?: string;
+  formBorderColor?: string;
+  buttonBgColor?: string;
+  buttonTextColor?: string;
+  accentColor?: string;
 }
 
 export type PaymentMessageStatus = 'Unread' | 'Verified';

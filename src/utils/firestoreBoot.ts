@@ -250,6 +250,13 @@ function mapRawToCoupon(data: Record<string, unknown>): CouponDefinition {
   };
 }
 
+function sanitizeBootHexColor(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  if (!trimmed) return undefined;
+  return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : undefined;
+}
+
 function mapRawToLandingPage(data: Record<string, unknown>, fallbackId: string): LandingPageConfig {
   return {
     id: String(data.id || fallbackId),
@@ -269,6 +276,21 @@ function mapRawToLandingPage(data: Record<string, unknown>, fallbackId: string):
     ctaText: String(data.ctaText || 'ORDER NOW'),
     active: data.active !== false,
     createdAt: typeof data.createdAt === 'string' ? data.createdAt : new Date().toISOString(),
+    customVariants: Array.isArray(data.customVariants)
+      ? data.customVariants.map(String).filter(Boolean)
+      : undefined,
+    headerBgColor: sanitizeBootHexColor(data.headerBgColor),
+    headerTextColor: sanitizeBootHexColor(data.headerTextColor),
+    topBarBgColor: sanitizeBootHexColor(data.topBarBgColor),
+    topBarTextColor: sanitizeBootHexColor(data.topBarTextColor),
+    pageBgColor: sanitizeBootHexColor(data.pageBgColor),
+    cardBgColor: sanitizeBootHexColor(data.cardBgColor),
+    cardBorderColor: sanitizeBootHexColor(data.cardBorderColor),
+    formBgColor: sanitizeBootHexColor(data.formBgColor),
+    formBorderColor: sanitizeBootHexColor(data.formBorderColor),
+    buttonBgColor: sanitizeBootHexColor(data.buttonBgColor),
+    buttonTextColor: sanitizeBootHexColor(data.buttonTextColor),
+    accentColor: sanitizeBootHexColor(data.accentColor),
   };
 }
 

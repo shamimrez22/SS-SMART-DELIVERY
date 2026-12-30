@@ -184,6 +184,9 @@ function getCurrentPageKey(): string {
 export function setFacebookPixelSuppressed(suppressed: boolean): void {
   if (typeof window === 'undefined') return;
   window.__btFbPixelSuppressed = suppressed;
+  if (suppressed) {
+    pendingEvents = [];
+  }
 }
 
 /**

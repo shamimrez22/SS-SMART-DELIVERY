@@ -176,6 +176,57 @@
         "active": {
           "type": "boolean"
         },
+        "customVariants": {
+          "type": "array"
+        },
+        "headerBgColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "headerTextColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "topBarBgColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "topBarTextColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "pageBgColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "cardBgColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "cardBorderColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "formBgColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "formBorderColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "buttonBgColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "buttonTextColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "accentColor": {
+          "type": "string",
+          "maxLength": 20
+        },
         "createdAt": {
           "type": "string",
           "maxLength": 60

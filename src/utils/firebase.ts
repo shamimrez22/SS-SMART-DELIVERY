@@ -559,6 +559,13 @@ export async function deleteProductFromFirestore(productId: string): Promise<boo
   }
 }
 
+function sanitizeHexColor(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  if (!trimmed) return undefined;
+  return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : undefined;
+}
+
 export async function saveLandingPageToFirestore(lp: LandingPageConfig): Promise<boolean> {
   if (!isVerifiedFirebaseAdmin(auth.currentUser)) return false;
   const docId = sanitizeFirestoreId(lp.id);
@@ -594,6 +601,27 @@ export async function saveLandingPageToFirestore(lp: LandingPageConfig): Promise
   if (lp.badgeText) payload.badgeText = clampString(lp.badgeText, 120);
   if (lp.highlights?.length) payload.highlights = sanitizeStringList(lp.highlights, 16, 200);
   if (lp.ctaText) payload.ctaText = clampString(lp.ctaText, 120);
+  if (lp.customVariants?.length) {
+    payload.customVariants = sanitizeStringList(lp.customVariants, 24, 80);
+  }
+  const colorFields = [
+    'headerBgColor',
+    'headerTextColor',
+    'topBarBgColor',
+    'topBarTextColor',
+    'pageBgColor',
+    'cardBgColor',
+    'cardBorderColor',
+    'formBgColor',
+    'formBorderColor',
+    'buttonBgColor',
+    'buttonTextColor',
+    'accentColor',
+  ] as const;
+  for (const field of colorFields) {
+    const safe = sanitizeHexColor(lp[field]);
+    if (safe) payload[field] = safe;
+  }
   if (lp.createdAt) payload.createdAt = clampString(lp.createdAt, 60);
 
   try {
@@ -1337,6 +1365,21 @@ function mapDocToLandingPage(data: Record<string, unknown>): LandingPageConfig {
     ctaText: String(data.ctaText || 'ORDER NOW'),
     active: data.active !== false,
     createdAt: typeof data.createdAt === 'string' ? data.createdAt : new Date().toISOString(),
+    customVariants: Array.isArray(data.customVariants)
+      ? data.customVariants.map(String).filter(Boolean)
+      : undefined,
+    headerBgColor: sanitizeHexColor(data.headerBgColor),
+    headerTextColor: sanitizeHexColor(data.headerTextColor),
+    topBarBgColor: sanitizeHexColor(data.topBarBgColor),
+    topBarTextColor: sanitizeHexColor(data.topBarTextColor),
+    pageBgColor: sanitizeHexColor(data.pageBgColor),
+    cardBgColor: sanitizeHexColor(data.cardBgColor),
+    cardBorderColor: sanitizeHexColor(data.cardBorderColor),
+    formBgColor: sanitizeHexColor(data.formBgColor),
+    formBorderColor: sanitizeHexColor(data.formBorderColor),
+    buttonBgColor: sanitizeHexColor(data.buttonBgColor),
+    buttonTextColor: sanitizeHexColor(data.buttonTextColor),
+    accentColor: sanitizeHexColor(data.accentColor),
   };
 }
 

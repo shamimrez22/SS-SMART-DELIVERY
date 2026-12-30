@@ -537,8 +537,9 @@ export default function App() {
     document.documentElement.style.setProperty('--color-market-orange', brandColor);
   }, [settings.primaryColor]);
 
-  // Suppress passive Meta Pixel tracking while the owner is working inside the Admin Panel
-  const isPixelAdminSuppressed = Boolean(adminOpen && !adminPreviewHidden);
+  // Suppress all passive Meta Pixel tracking while the owner is working inside the Admin Panel
+  // (including landing page previews opened from inside Admin).
+  const isPixelAdminSuppressed = Boolean(adminOpen);
   useEffect(() => {
     setFacebookPixelSuppressed(isPixelAdminSuppressed);
   }, [isPixelAdminSuppressed]);

@@ -49,9 +49,33 @@ interface LandingPageViewProps {
   settings: SiteSettings;
   customerToken?: string | null;
   standalone?: boolean;
+  previewMode?: boolean;
   onBack: () => void;
   onOpenInvoice: (order: Order) => void;
   onSelectProduct?: (product: Product) => void;
+}
+
+function safeHex(val: string | undefined, fallback: string): string {
+  if (!val) return fallback;
+  const trimmed = val.trim();
+  return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : fallback;
+}
+
+function isDarkHexColor(hex: string): boolean {
+  const clean = hex.replace('#', '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.slice(0, 6);
+  if (full.length !== 6) return false;
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  if (![r, g, b].every((n) => Number.isFinite(n))) return false;
+  return (r * 299 + g * 587 + b * 114) / 1000 < 140;
 }
 
 function WhatsAppIcon({ className = 'w-4 h-4' }: { className?: string }) {
@@ -86,6 +110,7 @@ export function LandingPageView({
   settings,
   customerToken,
   standalone = false,
+  previewMode = false,
   onBack,
   onOpenInvoice,
 }: LandingPageViewProps) {
@@ -125,6 +150,10 @@ export function LandingPageView({
     activeProductOverride && activeProductOverride.id !== effectiveMainProduct?.id
   );
   const displayVariants = useMemo(() => {
+    if (!isUsingOverride && Array.isArray(config.customVariants) && config.customVariants.length > 0) {
+      const custom = parseProductVariants(config.customVariants);
+      if (custom.length > 0) return custom;
+    }
     const direct = parseProductVariants(displayProduct?.variants);
     if (direct.length > 0) return direct;
     const normTitle = (displayProduct?.name || '').trim().toLowerCase();
@@ -136,9 +165,19 @@ export function LandingPageView({
       if (siblingSizes.length > 0) return siblingSizes;
     }
     return [];
-  }, [displayProduct?.id, displayProduct?.name, displayProduct?.variants, allProducts]);
+  }, [
+    isUsingOverride,
+    config.customVariants,
+    displayProduct?.id,
+    displayProduct?.name,
+    displayProduct?.variants,
+    allProducts,
+  ]);
   const [selectedVariant, setSelectedVariant] = useState(
-    () => parseProductVariants(displayProduct?.variants)[0] || ''
+    () =>
+      parseProductVariants(config.customVariants)[0] ||
+      parseProductVariants(displayProduct?.variants)[0] ||
+      ''
   );
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [cardVariants, setCardVariants] = useState<Record<string, string>>({});
@@ -170,6 +209,7 @@ export function LandingPageView({
 
   // Track real landing page visits & exits (tab close / leaving without ordering)
   useEffect(() => {
+    if (previewMode) return;
     orderedRef.current = false;
     exitLoggedRef.current = false;
     if (visitLoggedSlugRef.current !== config.slug) {
@@ -198,12 +238,12 @@ export function LandingPageView({
     return () => {
       window.removeEventListener('pagehide', handlePageHide);
     };
-  }, [config.slug, config.headline]);
+  }, [config.slug, config.headline, previewMode]);
 
   const handleExitLanding = (e?: { preventDefault?: () => void; stopPropagation?: () => void }) => {
     e?.preventDefault?.();
     e?.stopPropagation?.();
-    if (!orderedRef.current && !exitLoggedRef.current) {
+    if (!previewMode && !orderedRef.current && !exitLoggedRef.current) {
       exitLoggedRef.current = true;
       trackLandingEvent({
         slug: config.slug,
@@ -460,6 +500,7 @@ export function LandingPageView({
   const activeViewName = displayProduct?.name || config.headline;
   const activeViewCategory = displayProduct?.category;
   useEffect(() => {
+    if (previewMode) return;
     const viewKey = `${config.slug}:${activeViewId}`;
     if (!activeViewId || trackedViewKeyRef.current === viewKey) return;
     if (!displayProduct && unitPrice <= 0) return;
@@ -470,11 +511,12 @@ export function LandingPageView({
       price: unitPrice,
       category: activeViewCategory,
     });
-  }, [config.slug, activeViewId, activeViewName, activeViewCategory, unitPrice, displayProduct]);
+  }, [config.slug, activeViewId, activeViewName, activeViewCategory, unitPrice, displayProduct, previewMode]);
 
   const triggerInitiateCheckout = (
     override?: { productId: string; price: number; quantity: number }
   ) => {
+    if (previewMode) return;
     if (initiateCheckoutLoggedRef.current) return;
     initiateCheckoutLoggedRef.current = true;
     const itemId = override?.productId || displayProduct?.id || config.productId;
@@ -601,6 +643,10 @@ export function LandingPageView({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (previewMode) {
+      setFormError('প্রিভিউ মোড — এখানে অর্ডার সাবমিট বা Facebook-এ ডেটা যাবে না।');
+      return;
+    }
     if (submittingRef.current || confirmed) return;
     setFormError('');
     setInvalidField(null);
@@ -698,10 +744,41 @@ export function LandingPageView({
     setTimeout(() => nameInputRef.current?.focus(), 80);
   };
 
+  const themePageBg = safeHex(config.pageBgColor, '#F7F7F7');
+  const themeHeaderBg = safeHex(config.headerBgColor, '#FFFFFF');
+  const themeHeaderText = safeHex(config.headerTextColor, '#0B1E40');
+  const themeHeaderIsDark = isDarkHexColor(themeHeaderBg);
+  const themeTopBarBg = safeHex(config.topBarBgColor, '#008000');
+  const themeTopBarText = safeHex(config.topBarTextColor, '#FFFFFF');
+  const themeCardBg = safeHex(config.cardBgColor, '#FFFFFF');
+  const themeCardBorder = safeHex(config.cardBorderColor, '#F59E0B');
+  const themeFormBg = safeHex(config.formBgColor, '#FAFAFA');
+  const themeFormBorder = safeHex(config.formBorderColor, '#008000');
+  const themeButtonBg = safeHex(config.buttonBgColor, '#FF9800');
+  const themeButtonText = safeHex(config.buttonTextColor, '#FFFFFF');
+  const themeAccent = safeHex(config.accentColor, '#E65100');
+  const rawCta = (config.ctaText || '').trim();
+  const isDefaultGenericCta =
+    !rawCta ||
+    rawCta === 'ORDER NOW' ||
+    rawCta === 'ORDER NOW — CASH ON DELIVERY' ||
+    rawCta === 'অর্ডার করুন — CASH ON DELIVERY';
+  const submitButtonLabel = isDefaultGenericCta ? 'অর্ডার কনফার্ম করুন' : rawCta;
+
   return (
-    <div className="w-full min-h-screen bg-[#F7F7F7] pb-20 md:pb-8">
+    <div
+      className={`w-full ${previewMode ? 'min-h-full pb-8' : 'min-h-screen pb-20 md:pb-8'}`}
+      style={{ backgroundColor: themePageBg }}
+    >
       {/* Top Brand Header — Always shows website name & logo (both standalone and storefront mode) */}
-      <header className="w-full bg-white border-b border-gray-200 px-3 sm:px-6 py-2.5 shadow-2xs">
+      <header
+        className="w-full border-b px-3 sm:px-6 py-2.5 shadow-2xs"
+        style={{
+          backgroundColor: themeHeaderBg,
+          borderColor: themeHeaderIsDark ? 'rgba(255,255,255,0.16)' : '#E5E7EB',
+          color: themeHeaderText,
+        }}
+      >
         <div className="w-full max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
@@ -714,7 +791,7 @@ export function LandingPageView({
               name={settings.siteName}
               logoUrl={settings.logoUrl}
               tagline={settings.tagline}
-              variant="dark"
+              variant={themeHeaderIsDark ? 'light' : 'dark'}
               size="md"
             />
           </button>
@@ -725,7 +802,11 @@ export function LandingPageView({
                 type="button"
                 data-landing-back="true"
                 onClick={handleExitLanding}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-300 rounded-xs text-[11px] font-extrabold text-[#0B1E40] hover:border-[#008000] hover:text-[#008000] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 border rounded-xs text-[11px] font-extrabold cursor-pointer transition-colors"
+                style={{
+                  color: themeHeaderText,
+                  borderColor: themeHeaderIsDark ? 'rgba(255,255,255,0.35)' : '#D1D5DB',
+                }}
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>BACK TO STORE</span>
@@ -733,7 +814,11 @@ export function LandingPageView({
               <button
                 type="button"
                 onClick={handleCopyShareLink}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-300 rounded-xs text-[11px] font-extrabold text-[#008000] hover:bg-[#008000] hover:text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 border rounded-xs text-[11px] font-extrabold transition-colors cursor-pointer"
+                style={{
+                  color: themeHeaderIsDark ? themeHeaderText : themeTopBarBg,
+                  borderColor: themeHeaderIsDark ? 'rgba(255,255,255,0.35)' : '#D1D5DB',
+                }}
               >
                 {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
                 <span>{copiedLink ? 'LINK COPIED!' : 'COPY OFFER LINK'}</span>
@@ -745,7 +830,12 @@ export function LandingPageView({
                 type="button"
                 data-landing-back="true"
                 onClick={handleExitLanding}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xs border border-gray-300 bg-white text-[11px] font-extrabold text-[#0B1E40] hover:border-[#008000] hover:text-[#008000] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xs border text-[11px] font-extrabold cursor-pointer transition-colors"
+                style={{
+                  backgroundColor: themeHeaderIsDark ? 'rgba(255,255,255,0.1)' : '#FFFFFF',
+                  color: themeHeaderText,
+                  borderColor: themeHeaderIsDark ? 'rgba(255,255,255,0.35)' : '#D1D5DB',
+                }}
                 aria-label="Back to store"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
@@ -753,6 +843,9 @@ export function LandingPageView({
               </button>
               <a
                 href={`tel:${sanitizePhoneForLink(settings.phone)}`}
+                onClick={() => {
+                  if (!previewMode) trackFbContact('PhoneLandingHeader');
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs bg-[#ECFDF5] border border-[#008000]/30 text-[11px] font-mono font-black text-[#008000] hover:bg-[#008000] hover:text-white transition-colors"
               >
                 <span>HELPLINE: {settings.phone}</span>
@@ -762,17 +855,23 @@ export function LandingPageView({
         </div>
       </header>
 
-      {/* COMPACT GREEN CAMPAIGN BAR — Keeps Product Front & Center Above the Fold */}
-      <section className="w-full bg-[#008000] text-white shadow-sm">
+      {/* COMPACT CAMPAIGN BAR — Keeps Product Front & Center Above the Fold */}
+      <section
+        className="w-full shadow-sm"
+        style={{ backgroundColor: themeTopBarBg, color: themeTopBarText }}
+      >
         <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-col sm:flex-row items-center justify-between gap-1.5 sm:gap-4">
           {/* Headline + Price */}
           <div className="min-w-0 text-center sm:text-left">
-            <h1 className="text-[15px] sm:text-xl font-black leading-tight tracking-tight text-white line-clamp-1">
+            <h1
+              className="text-[15px] sm:text-xl font-black leading-tight tracking-tight line-clamp-1"
+              style={{ color: themeTopBarText }}
+            >
               {config.headline}
             </h1>
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2.5 gap-y-0.5 text-[11px] sm:text-xs font-bold mt-0.5">
               {effectiveRegularPrice > unitPrice && (
-                <span className="text-white/75 line-through tabular-nums">
+                <span className="opacity-75 line-through tabular-nums">
                   {formatBDT(effectiveRegularPrice)}
                 </span>
               )}
@@ -799,15 +898,18 @@ export function LandingPageView({
                 { value: pad2(seconds), label: 'S' },
               ].map((unit, idx) => (
                 <div key={unit.label} className="flex items-center gap-1">
-                  <div className="w-9 h-8 sm:w-11 sm:h-10 bg-[#1B8E1B] border border-white/30 rounded-xs flex flex-col items-center justify-center leading-none">
+                  <div
+                    className="w-9 h-8 sm:w-11 sm:h-10 bg-white/15 border border-white/30 rounded-xs flex flex-col items-center justify-center leading-none"
+                    style={{ color: themeTopBarText }}
+                  >
                     <span className="text-xs sm:text-base font-black tabular-nums">
                       {unit.value}
                     </span>
-                    <span className="text-[7px] sm:text-[8px] font-bold text-white/85 mt-0.5">
+                    <span className="text-[7px] sm:text-[8px] font-bold opacity-85 mt-0.5">
                       {unit.label}
                     </span>
                   </div>
-                  {idx < 2 && <span className="text-xs sm:text-sm font-black text-white/80">:</span>}
+                  {idx < 2 && <span className="text-xs sm:text-sm font-black opacity-80">:</span>}
                 </div>
               ))}
             </div>
@@ -815,7 +917,8 @@ export function LandingPageView({
             <button
               type="button"
               onClick={focusOrderForm}
-              className="px-3.5 sm:px-5 h-8 sm:h-10 bg-[#FF9800] hover:bg-[#E68900] text-white font-black text-xs sm:text-sm rounded-xs shadow-md transition-colors whitespace-nowrap cursor-pointer"
+              className="px-3.5 sm:px-5 h-8 sm:h-10 font-black text-xs sm:text-sm rounded-xs shadow-md hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"
+              style={{ backgroundColor: themeButtonBg, color: themeButtonText }}
             >
               অর্ডার করুন
             </button>
@@ -826,7 +929,8 @@ export function LandingPageView({
               onClick={handleExitLanding}
               aria-label="মূল ওয়েবসাইটে ফিরুন"
               title="মূল ওয়েবসাইটে ফিরুন"
-              className="w-8 h-8 sm:w-10 sm:h-10 bg-white/15 hover:bg-red-600 border border-white/40 text-white rounded-xs flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              className="w-8 h-8 sm:w-10 sm:h-10 bg-white/15 hover:bg-red-600 border border-white/40 rounded-xs flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              style={{ color: themeTopBarText }}
             >
               <X className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={2.8} />
             </button>
@@ -837,7 +941,10 @@ export function LandingPageView({
       {/* MAIN ABOVE-THE-FOLD SHOWCASE: Compact Mobile Product + Instant 1-Page Fast Order Form */}
       <section ref={showcaseRef} className="w-full px-2.5 sm:px-6 lg:px-8 pt-4 sm:pt-7 pb-4 scroll-mt-2">
         <div className="w-full max-w-6xl mx-auto">
-          <div className="relative bg-white border-[3px] border-[#F59E0B] rounded-xs p-2.5 sm:p-5 shadow-sm">
+          <div
+            className="relative border-[3px] rounded-xs p-2.5 sm:p-5 shadow-sm"
+            style={{ backgroundColor: themeCardBg, borderColor: themeCardBorder }}
+          >
             {/* Compact Overlapping Green WhatsApp Support Button */}
             <div className="flex justify-center -mt-5 sm:-mt-7 mb-2 sm:mb-3 relative z-10">
               <a
@@ -855,7 +962,9 @@ export function LandingPageView({
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => trackFbContact('WhatsAppLandingTop')}
+                onClick={() => {
+                  if (!previewMode) trackFbContact('WhatsAppLandingTop');
+                }}
                 className="inline-flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-1 sm:py-1.5 bg-[#008A00] hover:bg-[#007000] text-white font-black text-[11px] sm:text-xs rounded-xs shadow-md transition-colors"
               >
                 <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
@@ -900,7 +1009,7 @@ export function LandingPageView({
                       {displayProduct?.name || config.headline}
                     </h2>
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 lg:hidden">
-                      <span className="text-base sm:text-lg font-black text-[#E65100] tabular-nums">
+                      <span className="text-base sm:text-lg font-black tabular-nums" style={{ color: themeAccent }}>
                         {formatBDT(unitPrice)}
                       </span>
                       {effectiveRegularPrice > unitPrice && (
@@ -950,7 +1059,8 @@ export function LandingPageView({
               {/* RIGHT: Instant Fast-Track Cash on Delivery Order Form */}
               <div
                 ref={formRef}
-                className="lg:col-span-6 bg-[#FAFAFA] border-2 border-[#008000] rounded-xs p-3 sm:p-5 scroll-mt-16"
+                className="lg:col-span-6 border-2 rounded-xs p-3 sm:p-5 scroll-mt-16"
+                style={{ backgroundColor: themeFormBg, borderColor: themeFormBorder }}
               >
                 {confirmed ? (
                   <div className="text-center py-8 space-y-4">
@@ -1026,7 +1136,9 @@ export function LandingPageView({
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        onClick={() => trackFbContact('WhatsAppLandingForm')}
+                        onClick={() => {
+                          if (!previewMode) trackFbContact('WhatsAppLandingForm');
+                        }}
                         className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#16A34A] bg-[#16A34A] hover:bg-[#15803D] text-white rounded-xs text-[11px] font-black transition-colors shadow-2xs"
                       >
                         <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
@@ -1267,9 +1379,14 @@ export function LandingPageView({
                               onClick={() => setSelectedVariant(v)}
                               className={`normal-case min-w-[44px] h-10 px-3.5 text-xs font-black border-2 rounded-xs cursor-pointer transition-colors ${
                                 selectedVariant === v
-                                  ? 'bg-[#008000] text-white border-[#008000] shadow-xs'
+                                  ? 'text-white shadow-xs'
                                   : 'bg-white text-[#0B1E40] border-gray-300 hover:border-[#FF9800]'
                               }`}
+                              style={
+                                selectedVariant === v
+                                  ? { backgroundColor: themeFormBorder, borderColor: themeFormBorder }
+                                  : undefined
+                              }
                             >
                               {v}
                             </button>
@@ -1362,7 +1479,10 @@ export function LandingPageView({
                           {deliveryCharge === 0 ? 'ফ্রি' : formatBDT(deliveryCharge)}
                         </span>
                       </div>
-                      <div className="flex justify-between items-baseline text-sm sm:text-base font-black pt-1.5 border-t border-gray-200 text-[#E65100]">
+                      <div
+                        className="flex justify-between items-baseline text-sm sm:text-base font-black pt-1.5 border-t border-gray-200"
+                        style={{ color: themeAccent }}
+                      >
                         <span>মোট পরিশোধযোগ্য</span>
                         <span className="tabular-nums">{formatBDT(total)}</span>
                       </div>
@@ -1376,9 +1496,10 @@ export function LandingPageView({
 
                     <button
                       type="submit"
-                      className="w-full py-3.5 bg-[#FF9800] hover:bg-[#E68900] text-white font-black text-sm sm:text-base rounded-xs shadow-md transition-colors cursor-pointer"
+                      className="w-full py-3.5 font-black text-sm sm:text-base rounded-xs shadow-md hover:opacity-90 transition-opacity cursor-pointer"
+                      style={{ backgroundColor: themeButtonBg, color: themeButtonText }}
                     >
-                      অর্ডার কনফার্ম করুন · {formatBDT(total)}
+                      {submitButtonLabel} · {formatBDT(total)}
                     </button>
                   </form>
                 )}
@@ -1626,7 +1747,9 @@ export function LandingPageView({
               )}`}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => trackFbContact('WhatsAppLandingFooter')}
+              onClick={() => {
+                if (!previewMode) trackFbContact('WhatsAppLandingFooter');
+              }}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#25D366] hover:bg-[#1EB857] text-white text-xs sm:text-sm font-extrabold shadow-md transition-colors normal-case"
             >
               <WhatsAppIcon className="w-4 h-4 shrink-0" />
@@ -1638,7 +1761,9 @@ export function LandingPageView({
           © {new Date().getFullYear()} {settings.siteName} · HELPLINE:{' '}
           <a
             href={`tel:${sanitizePhoneForLink(settings.phone)}`}
-            onClick={() => trackFbContact('PhoneLandingFooter')}
+            onClick={() => {
+              if (!previewMode) trackFbContact('PhoneLandingFooter');
+            }}
             className="font-mono font-bold text-[#008000] hover:underline"
           >
             {settings.phone}
@@ -1647,11 +1772,16 @@ export function LandingPageView({
       </footer>
 
       {/* Sticky Mobile Bottom Order CTA */}
-      {!confirmed && (
-        <div className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t-2 border-[#008000] px-3 py-2 shadow-lg flex items-center justify-between gap-2 transform-gpu">
+      {!confirmed && !previewMode && (
+        <div
+          className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t-2 px-3 py-2 shadow-lg flex items-center justify-between gap-2 transform-gpu"
+          style={{ borderTopColor: themeFormBorder }}
+        >
           <div className="leading-tight shrink-0">
             <div className="text-[10px] font-bold text-gray-500">মোট মূল্য</div>
-            <div className="text-base font-black text-[#E65100] tabular-nums">{formatBDT(total)}</div>
+            <div className="text-base font-black tabular-nums" style={{ color: themeAccent }}>
+              {formatBDT(total)}
+            </div>
           </div>
           {sanitizePhoneForWhatsApp(
             settings.whatsapp || settings.phone || DEFAULT_SITE_SETTINGS.whatsapp
@@ -1673,7 +1803,9 @@ export function LandingPageView({
               )}`}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => trackFbContact('WhatsAppLandingSticky')}
+              onClick={() => {
+                if (!previewMode) trackFbContact('WhatsAppLandingSticky');
+              }}
               aria-label="WhatsApp-এ অর্ডার করুন"
               className="h-10 w-10 shrink-0 rounded-xs bg-[#25D366] hover:bg-[#1EB857] text-white flex items-center justify-center shadow-md"
             >
@@ -1683,7 +1815,8 @@ export function LandingPageView({
           <button
             type="button"
             onClick={focusOrderForm}
-            className="flex-1 max-w-[190px] h-10 bg-[#FF9800] hover:bg-[#E68900] text-white text-xs font-black rounded-xs shadow-md cursor-pointer"
+            className="flex-1 max-w-[190px] h-10 text-xs font-black rounded-xs shadow-md hover:opacity-90 cursor-pointer"
+            style={{ backgroundColor: themeButtonBg, color: themeButtonText }}
           >
             অর্ডার করতে চাই (COD)
           </button>
