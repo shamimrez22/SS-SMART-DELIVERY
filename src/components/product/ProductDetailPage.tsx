@@ -80,7 +80,7 @@ export function ProductDetailPage({
   const [reviewComment, setReviewComment] = useState('');
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
 
-  const trackedProductIdRef = useRef<string | null>(null);
+  const trackedProductIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setActiveThumbIdx(0);
@@ -89,8 +89,8 @@ export function ProductDetailPage({
     setReviewSubmitted(false);
     setReviewsOpen(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
-    if (trackedProductIdRef.current !== product.id) {
-      trackedProductIdRef.current = product.id;
+    if (!trackedProductIdsRef.current.has(product.id)) {
+      trackedProductIdsRef.current.add(product.id);
       trackFbViewContent({
         id: product.id,
         name: product.name,

@@ -77,7 +77,6 @@ import {
   setFacebookPixelSuppressed,
   syncFacebookPixel,
   trackFbAddToCart,
-  trackFbPageView,
   trackFbSearch,
 } from './utils/facebookPixel';
 import {
@@ -545,26 +544,14 @@ export default function App() {
   }, [isPixelAdminSuppressed]);
 
   // Dynamically load/initialize Meta (Facebook) Pixel when activated in Admin Settings
+  // Fires exactly ONE PageView per visit inside syncFacebookPixel (no duplicate SPA PageViews).
   useEffect(() => {
     syncFacebookPixel(
       Boolean(settings.metaPixelEnabled),
       settings.metaPixelId,
       isSiteSettingsAuthoritative()
     );
-  }, [settings]);
-
-  const firstPageViewRef = useRef(true);
-  useEffect(() => {
-    if (firstPageViewRef.current) {
-      firstPageViewRef.current = false;
-      return;
-    }
-    if (isPixelAdminSuppressed) return;
-    const timer = window.setTimeout(() => {
-      trackFbPageView();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [activePage, activeProductId, activeLandingId, autoLandingProductId, isPixelAdminSuppressed]);
+  }, [settings, adminOpen]);
 
   useEffect(() => {
     try {
@@ -1883,6 +1870,7 @@ export default function App() {
               settings={settings}
               customerToken={customerToken}
               standalone
+              disableTracking={Boolean(adminOpen)}
               onBack={handleLandingBack}
               onOpenInvoice={setInvoiceOrder}
               onSelectProduct={handleOpenProduct}

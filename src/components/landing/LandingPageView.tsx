@@ -51,6 +51,7 @@ interface LandingPageViewProps {
   customerToken?: string | null;
   standalone?: boolean;
   previewMode?: boolean;
+  disableTracking?: boolean;
   onBack: () => void;
   onOpenInvoice: (order: Order) => void;
   onSelectProduct?: (product: Product) => void;
@@ -112,9 +113,11 @@ export function LandingPageView({
   customerToken,
   standalone = false,
   previewMode = false,
+  disableTracking = false,
   onBack,
   onOpenInvoice,
 }: LandingPageViewProps) {
+  const isTrackingBlocked = Boolean(previewMode || disableTracking);
   const showcaseRef = useRef<HTMLElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -127,7 +130,7 @@ export function LandingPageView({
   const orderedRef = useRef(false);
   const exitLoggedRef = useRef(false);
   const initiateCheckoutLoggedRef = useRef(false);
-  const trackedViewKeyRef = useRef('');
+  const trackedViewKeysRef = useRef<Set<string>>(new Set());
   const submittingRef = useRef(false);
   const [formError, setFormError] = useState('');
   const [invalidField, setInvalidField] = useState<
@@ -210,7 +213,7 @@ export function LandingPageView({
 
   // Track real landing page visits & exits (tab close / leaving without ordering)
   useEffect(() => {
-    if (previewMode) return;
+    if (isTrackingBlocked) return;
     orderedRef.current = false;
     exitLoggedRef.current = false;
     if (visitLoggedSlugRef.current !== config.slug) {
@@ -239,12 +242,12 @@ export function LandingPageView({
     return () => {
       window.removeEventListener('pagehide', handlePageHide);
     };
-  }, [config.slug, config.headline, previewMode]);
+  }, [config.slug, config.headline, isTrackingBlocked]);
 
   const handleExitLanding = (e?: { preventDefault?: () => void; stopPropagation?: () => void }) => {
     e?.preventDefault?.();
     e?.stopPropagation?.();
-    if (!previewMode && !orderedRef.current && !exitLoggedRef.current) {
+    if (!isTrackingBlocked && !orderedRef.current && !exitLoggedRef.current) {
       exitLoggedRef.current = true;
       trackLandingEvent({
         slug: config.slug,
@@ -472,9 +475,6 @@ export function LandingPageView({
         }
       }
       pendingVariantRef.current = refSizes[0] || null;
-      if (!displayProduct || refProd.id !== displayProduct.id) {
-        initiateCheckoutLoggedRef.current = false;
-      }
       setActiveProductOverride(isBackToMain ? null : refProd);
       setSelectedVariant(refSizes[0] || '');
     }
@@ -502,28 +502,29 @@ export function LandingPageView({
   const activeViewName = displayProduct?.name || config.headline;
   const activeViewCategory = displayProduct?.category;
   useEffect(() => {
-    if (previewMode) return;
+    if (isTrackingBlocked) return;
     const viewKey = `${config.slug}:${activeViewId}`;
-    if (!activeViewId || trackedViewKeyRef.current === viewKey) return;
-    if (!displayProduct && unitPrice <= 0) return;
-    trackedViewKeyRef.current = viewKey;
+    if (!activeViewId || trackedViewKeysRef.current.has(viewKey)) return;
+    if (unitPrice <= 0) return;
+    trackedViewKeysRef.current.add(viewKey);
     trackFbViewContent({
       id: activeViewId,
       name: activeViewName,
       price: unitPrice,
       category: activeViewCategory,
     });
-  }, [config.slug, activeViewId, activeViewName, activeViewCategory, unitPrice, displayProduct, previewMode]);
+  }, [config.slug, activeViewId, activeViewName, activeViewCategory, unitPrice, isTrackingBlocked]);
 
   const triggerInitiateCheckout = (
     override?: { productId: string; price: number; quantity: number }
   ) => {
-    if (previewMode) return;
+    if (isTrackingBlocked) return;
     if (initiateCheckoutLoggedRef.current) return;
-    initiateCheckoutLoggedRef.current = true;
     const itemId = override?.productId || displayProduct?.id || config.productId;
     const itemQty = Math.max(1, override?.quantity ?? qty);
     const itemPrice = Math.max(0, Math.round(override?.price ?? unitPrice));
+    if (!itemId || itemPrice <= 0) return;
+    initiateCheckoutLoggedRef.current = true;
     trackFbInitiateCheckout({
       total: itemPrice * itemQty,
       items: [
@@ -715,25 +716,27 @@ export function LandingPageView({
       ],
     }, customerToken);
     orderedRef.current = true;
-    trackLandingEvent({
-      slug: config.slug,
-      headline: config.headline,
-      type: 'order',
-      amount: total,
-      sessionId: sessionIdRef.current,
-    });
-    trackFbPurchase({
-      orderId: created.id,
-      total: created.total,
-      customerPhone: created.customerPhone,
-      contentName: created.items[0]?.name || config.headline,
-      contentCategory: displayProduct?.category,
-      items: created.items.map((item) => ({
-        productId: item.productId,
-        quantity: item.quantity,
-        price: item.price,
-      })),
-    });
+    if (!isTrackingBlocked) {
+      trackLandingEvent({
+        slug: config.slug,
+        headline: config.headline,
+        type: 'order',
+        amount: total,
+        sessionId: sessionIdRef.current,
+      });
+      trackFbPurchase({
+        orderId: created.id,
+        total: created.total,
+        customerPhone: created.customerPhone,
+        contentName: created.items[0]?.name || config.headline,
+        contentCategory: displayProduct?.category,
+        items: created.items.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+          price: item.price,
+        })),
+      });
+    }
     setConfirmed(created);
   };
 
@@ -846,7 +849,7 @@ export function LandingPageView({
               <a
                 href={`tel:${sanitizePhoneForLink(settings.phone)}`}
                 onClick={() => {
-                  if (!previewMode) trackFbContact('PhoneLandingHeader');
+                  if (!isTrackingBlocked) trackFbContact('PhoneLandingHeader');
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs bg-[#ECFDF5] border border-[#008000]/30 text-[11px] font-mono font-black text-[#008000] hover:bg-[#008000] hover:text-white transition-colors"
               >
@@ -965,7 +968,7 @@ export function LandingPageView({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => {
-                  if (!previewMode) trackFbContact('WhatsAppLandingTop');
+                  if (!isTrackingBlocked) trackFbContact('WhatsAppLandingTop');
                 }}
                 className="inline-flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-1 sm:py-1.5 bg-[#008A00] hover:bg-[#007000] text-white font-black text-[11px] sm:text-xs rounded-xs shadow-md transition-colors"
               >
@@ -1108,7 +1111,19 @@ export function LandingPageView({
                 ) : (
                   <form
                     onSubmit={handleSubmit}
-                    onFocus={() => triggerInitiateCheckout()}
+                    onFocus={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      if (!target) return;
+                      const tag = target.tagName;
+                      if (tag === 'TEXTAREA' || tag === 'SELECT') {
+                        triggerInitiateCheckout();
+                      } else if (tag === 'INPUT') {
+                        const inputType = ((target as HTMLInputElement).type || 'text').toLowerCase();
+                        if (inputType !== 'button' && inputType !== 'submit' && inputType !== 'reset' && inputType !== 'hidden') {
+                          triggerInitiateCheckout();
+                        }
+                      }
+                    }}
                     noValidate
                     autoComplete="off"
                     data-form-type="other"
@@ -1139,7 +1154,7 @@ export function LandingPageView({
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => {
-                          if (!previewMode) trackFbContact('WhatsAppLandingForm');
+                          if (!isTrackingBlocked) trackFbContact('WhatsAppLandingForm');
                         }}
                         className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#16A34A] bg-[#16A34A] hover:bg-[#15803D] text-white rounded-xs text-[11px] font-black transition-colors shadow-2xs"
                       >
@@ -1752,7 +1767,7 @@ export function LandingPageView({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => {
-                if (!previewMode) trackFbContact('WhatsAppLandingFooter');
+                if (!isTrackingBlocked) trackFbContact('WhatsAppLandingFooter');
               }}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#25D366] hover:bg-[#1EB857] text-white text-xs sm:text-sm font-extrabold shadow-md transition-colors normal-case"
             >
@@ -1766,7 +1781,7 @@ export function LandingPageView({
           <a
             href={`tel:${sanitizePhoneForLink(settings.phone)}`}
             onClick={() => {
-              if (!previewMode) trackFbContact('PhoneLandingFooter');
+              if (!isTrackingBlocked) trackFbContact('PhoneLandingFooter');
             }}
             className="font-mono font-bold text-[#008000] hover:underline"
           >
@@ -1808,7 +1823,7 @@ export function LandingPageView({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => {
-                if (!previewMode) trackFbContact('WhatsAppLandingSticky');
+                if (!isTrackingBlocked) trackFbContact('WhatsAppLandingSticky');
               }}
               aria-label="WhatsApp-এ অর্ডার করুন"
               className="h-10 w-10 shrink-0 rounded-xs bg-[#25D366] hover:bg-[#1EB857] text-white flex items-center justify-center shadow-md"

@@ -15,6 +15,7 @@ type FbqFn = ((...args: unknown[]) => void) & {
   push?: (...args: unknown[]) => void;
   loaded?: boolean;
   version?: string;
+  disablePushState?: boolean;
 };
 
 interface PendingPixelEvent {
@@ -288,6 +289,9 @@ function ensureFbqBootstrap(): void {
     fbq.loaded = true;
     fbq.version = '2.0';
     fbq.queue = [];
+    // Prevent Meta fbevents.js from firing automatic duplicate PageView events (with empty Event ID)
+    // whenever the SPA updates the URL via history.pushState / replaceState.
+    fbq.disablePushState = true;
     window.fbq = fbq;
     if (!window._fbq) window._fbq = fbq;
   }
@@ -341,6 +345,9 @@ export function syncFacebookPixel(
     window.__btActiveFbPixelId = pixelId;
 
     if (!window.__btInitializedFbPixelIds[pixelId]) {
+      if (window.fbq) {
+        window.fbq.disablePushState = true;
+      }
       // Disable Meta's automatic button-click detection (prevents unwanted SubscribedButtonClick
       // on buttons like BACK TO STORE) while keeping all explicit manual events & cookies active.
       window.fbq?.('set', 'autoConfig', false, pixelId);
@@ -389,6 +396,7 @@ export function trackFbViewContent(params: {
   const id = String(params.id || '').trim();
   if (!id) return;
   const price = Math.max(0, Math.round(toSafeNumber(params.price, 0)));
+  if (price <= 0) return;
   if (isDuplicateWithin(`vc:${id}`, VIEW_CONTENT_DEDUP_MS)) return;
 
   const payload: Record<string, unknown> = {
@@ -416,6 +424,7 @@ export function trackFbAddToCart(params: {
   if (!id) return;
   const qty = Math.max(1, Math.round(toSafeNumber(params.quantity, 1)));
   const unitPrice = Math.max(0, Math.round(toSafeNumber(params.price, 0)));
+  if (unitPrice <= 0) return;
   const totalValue = unitPrice * qty;
   if (isDuplicateWithin(`atc:${id}:${qty}:${unitPrice}`, ADD_TO_CART_DEDUP_MS)) return;
 
@@ -449,6 +458,7 @@ export function trackFbInitiateCheckout(params: {
   if (!validItems.length) return;
 
   const value = Math.max(0, Math.round(toSafeNumber(params.total, 0)));
+  if (value <= 0) return;
   const sig = `${validItems.map((i) => `${i.id}x${i.quantity}`).join(',')}:${value}`;
   if (isDuplicateWithin(`ic:${sig}`, CHECKOUT_DEDUP_MS)) return;
 
