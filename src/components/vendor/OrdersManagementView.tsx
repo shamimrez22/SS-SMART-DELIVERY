@@ -31,6 +31,7 @@ import {
   formatBDT,
   getDiscountedPrice,
   isSafeUrl,
+  parseProductVariants,
   sanitizePhoneForLink,
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
@@ -486,7 +487,7 @@ export function OrdersManagementView({
           productId: chosen.id,
           sku: chosen.sku,
           name: chosen.name,
-          variant: chosen.variants?.[0],
+          variant: parseProductVariants(chosen.variants)[0],
           price: unitPrice,
           quantity: qty,
           image: chosen.image,

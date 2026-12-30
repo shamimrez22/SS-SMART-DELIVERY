@@ -19,6 +19,7 @@ import type { Product, SiteSettings } from '../../types';
 import {
   formatBDT,
   getDiscountedPrice,
+  parseProductVariants,
   sanitizePhoneForLink,
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
@@ -60,8 +61,14 @@ export function ProductDetailPage({
   onDirectOrder,
   onAddReview,
 }: ProductDetailPageProps) {
+  const availableVariants = useMemo(
+    () => parseProductVariants(product.variants),
+    [product.variants]
+  );
   const [activeThumbIdx, setActiveThumbIdx] = useState(0);
-  const [selectedVariant, setSelectedVariant] = useState(product.variants?.[0] || '');
+  const [selectedVariant, setSelectedVariant] = useState(
+    () => parseProductVariants(product.variants)[0] || ''
+  );
   const [quantity, setQuantity] = useState(1);
   const [zoomOrigin, setZoomOrigin] = useState('50% 50%');
   const [isZooming, setIsZooming] = useState(false);
@@ -77,7 +84,7 @@ export function ProductDetailPage({
 
   useEffect(() => {
     setActiveThumbIdx(0);
-    setSelectedVariant(product.variants?.[0] || '');
+    setSelectedVariant(parseProductVariants(product.variants)[0] || '');
     setQuantity(1);
     setReviewSubmitted(false);
     setReviewsOpen(false);
@@ -93,17 +100,42 @@ export function ProductDetailPage({
     }
   }, [product.id, product.image, product.variants, product.name, product.price, product.discountPercent, product.salePrice, product.category]);
 
-  const galleryImages = useMemo(() => {
-    const imgs: string[] = [];
-    if (product.image) imgs.push(product.image);
+  const gallerySlides = useMemo(() => {
+    const slides: { src: string; alt: string; productRef?: Product }[] = [];
+    const seen = new Set<string>();
+    const addSlide = (rawSrc: string | undefined, alt: string, productRef?: Product) => {
+      const src = (rawSrc || '').trim();
+      if (!src || seen.has(src)) return;
+      seen.add(src);
+      slides.push({ src, alt, productRef });
+    };
+
+    addSlide(product.image, product.name, product);
     if (Array.isArray(product.gallery)) {
-      product.gallery.forEach((url) => {
-        if (url && !imgs.includes(url)) imgs.push(url);
+      product.gallery.forEach((url, idx) => {
+        if (url && url !== product.image) {
+          addSlide(url, `${product.name} (${idx + 2})`);
+        }
       });
     }
-    if (imgs.length === 1) return [imgs[0], imgs[0], imgs[0], imgs[0]];
-    return imgs.slice(0, 6);
-  }, [product.gallery, product.image]);
+
+    const normMainTitle = (product.name || '').trim().toLowerCase();
+    if (normMainTitle) {
+      allProducts.forEach((rp) => {
+        if (slides.length >= 24) return;
+        if (rp.id === product.id) return;
+        if ((rp.name || '').trim().toLowerCase() !== normMainTitle) return;
+        addSlide(rp.image, rp.name, rp);
+      });
+    }
+
+    return slides;
+  }, [product, allProducts]);
+
+  const galleryImages = useMemo(
+    () => gallerySlides.map((s) => s.src),
+    [gallerySlides]
+  );
 
   const relatedProducts = useMemo(() => {
     const sameCat = allProducts.filter(
@@ -206,32 +238,41 @@ export function ProductDetailPage({
 
         {/* Main 2-Column Product Hero — Zero Image Cropping + Elevated Purchase Panel */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-start pb-10">
-          {/* Left Gallery: Vertical 4-Thumbnail Strip + Full Uncropped Square Viewer */}
+          {/* Left Gallery: Distinct Gallery Photos + Same-Name Color Variants (Zero Duplicate Padding) */}
           <div className="lg:col-span-6 flex flex-col-reverse sm:flex-row gap-3.5">
-            <div className="flex sm:flex-col gap-3 overflow-x-auto sm:overflow-visible shrink-0">
-              {galleryImages.map((img, idx) => {
-                const active = idx === activeThumbIdx;
-                return (
-                  <button
-                    key={`${idx}-${img.slice(-16)}`}
-                    type="button"
-                    onClick={() => setActiveThumbIdx(idx)}
-                    className={`w-20 h-20 sm:w-[108px] sm:h-[108px] lg:w-[114px] lg:h-[114px] rounded-md overflow-hidden border-2 shrink-0 cursor-pointer transition-all bg-white p-1 ${
-                      active
-                        ? 'border-[#F26522] shadow-sm ring-2 ring-[#F26522]/20'
-                        : 'border-gray-200 hover:border-[#F26522]/70 opacity-85 hover:opacity-100'
-                    }`}
-                  >
-                    <SafeImage
-                      src={img}
-                      alt={`${product.name} ${idx + 1}`}
-                      eager
-                      className="w-full h-full object-contain"
-                    />
-                  </button>
-                );
-              })}
-            </div>
+            {gallerySlides.length > 1 && (
+              <div className="flex sm:flex-col gap-3 overflow-x-auto sm:overflow-y-auto sm:max-h-[520px] shrink-0 pb-1 sm:pb-0 sm:pr-0.5">
+                {gallerySlides.map((slide, idx) => {
+                  const active = idx === activeThumbIdx;
+                  return (
+                    <button
+                      key={`${idx}-${slide.productRef?.id || 'img'}-${slide.src.slice(-14)}`}
+                      type="button"
+                      onClick={() => {
+                        if (slide.productRef && slide.productRef.id !== product.id) {
+                          onSelectProduct(slide.productRef);
+                        } else {
+                          setActiveThumbIdx(idx);
+                        }
+                      }}
+                      aria-label={slide.alt}
+                      className={`w-20 h-20 sm:w-[108px] sm:h-[108px] lg:w-[114px] lg:h-[114px] rounded-md overflow-hidden border-2 shrink-0 cursor-pointer transition-all bg-white p-1 ${
+                        active
+                          ? 'border-[#F26522] shadow-sm ring-2 ring-[#F26522]/20'
+                          : 'border-gray-200 hover:border-[#F26522]/70 opacity-85 hover:opacity-100'
+                      }`}
+                    >
+                      <SafeImage
+                        src={slide.src}
+                        alt={slide.alt}
+                        eager={idx < 4}
+                        className="w-full h-full object-contain"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div
               className="flex-1 aspect-square max-h-[520px] bg-white border border-gray-200 rounded-md overflow-hidden relative cursor-zoom-in shadow-xs flex items-center justify-center p-2 sm:p-4"
@@ -365,14 +406,14 @@ export function ProductDetailPage({
             </div>
 
             {/* Tactile Pill-Style Size / Variant Selector */}
-            {product.variants && product.variants.length > 0 && (
+            {availableVariants.length > 0 && (
               <div className="space-y-2">
                 <div className="text-xs font-black text-[#0B1E40]">
                   সাইজ নির্বাচন করুন:{' '}
                   <span className="text-[#EA580C]">{selectedVariant}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  {product.variants.map((variant) => {
+                  {availableVariants.map((variant) => {
                     const active = selectedVariant === variant;
                     return (
                       <button

@@ -29,6 +29,7 @@ import {
   formatBDT,
   getBangladeshPhoneValidationError,
   getDiscountedPrice,
+  isSetProductItem,
   normalizeBangladeshPhone,
   parseProductVariants,
   sanitizePhoneForLink,
@@ -1471,7 +1472,9 @@ export function LandingPageView({
 
                     <div className="bg-white border border-gray-200 rounded-xs px-3.5 py-2.5 space-y-1 text-xs">
                       <div className="flex justify-between">
-                        <span className="text-gray-600 font-bold">মূল্য ({qty} পিস)</span>
+                        <span className="text-gray-600 font-bold">
+                          মূল্য ({qty} {isSetProductItem(displayProduct || { name: config.headline }) ? 'সেট' : 'পিস'})
+                        </span>
                         <span className="font-extrabold tabular-nums">{formatBDT(subtotal)}</span>
                       </div>
                       <div className="flex justify-between">

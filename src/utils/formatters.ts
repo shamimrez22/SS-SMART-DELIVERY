@@ -154,22 +154,80 @@ export function getBangladeshPhoneValidationError(phone: string, label = 'মো
   return null;
 }
 
+const SIZE_SINGLE_TOKEN_RE =
+  /^(?:XXS|XS|S|M|L|XL|XXL|XXXL|XXXXL|[2-6]XL|FREE|ONE|[\d\u09E6-\u09EF]+(?:\.\d+)?(?:[-–—][\d\u09E6-\u09EF]+(?:\.\d+)?)?(?:Y|YR|YRS|M|MO|MOS|CM|IN|INCH|KG|GM|G|ML|L|PCS|["”′'])?)$/i;
+
+const SIZE_WORD_UNIT_RE =
+  /^(?:YEARS?|MONTHS?|YRS?|MOS?|INCH(?:ES)?|SIZE|CM|KG|GM|ML|PCS|বছর|মাস|ইঞ্চি|সাইজ)$/i;
+
+function splitSizeChunk(rawChunk: string): string[] {
+  const chunk = rawChunk.trim();
+  if (!chunk) return [];
+  const words = chunk.split(/\s+/).filter(Boolean);
+  if (words.length <= 1) return [chunk];
+
+  // Keep pairs like "Free Size", "One Size", "2-3 Years", "6-12 Months", "42 Inch" together.
+  const grouped: string[] = [];
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i];
+    const next = words[i + 1];
+    if (
+      next &&
+      SIZE_WORD_UNIT_RE.test(next) &&
+      (SIZE_SINGLE_TOKEN_RE.test(w) || /^(?:free|one)$/i.test(w))
+    ) {
+      grouped.push(`${w} ${next}`);
+      i += 1;
+      continue;
+    }
+    grouped.push(w);
+  }
+
+  if (grouped.length <= 1) return [chunk];
+
+  const allSizeLike = grouped.every((token) =>
+    SIZE_SINGLE_TOKEN_RE.test(token.split(/\s+/)[0])
+  );
+  return allSizeLike ? grouped : [chunk];
+}
+
 export function parseProductVariants(
   variants?: readonly string[] | string,
   fallbackVariant?: string
 ): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
+  const pushClean = (raw: string | undefined | null) => {
+    const clean = (raw || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(clean);
+  };
   const pushValue = (raw: string | undefined | null) => {
     if (!raw) return;
-    const parts = String(raw).split(/[,|]+/);
-    for (const part of parts) {
-      const clean = part.trim();
-      if (!clean) continue;
-      const key = clean.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      result.push(clean);
+    const majorParts = String(raw).split(/[,،;|\n\r\t]+/);
+    for (const part of majorParts) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      if (trimmed.includes('/')) {
+        const slashParts = trimmed
+          .split(/\s*\/\s*/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const expandedSlash = slashParts.flatMap(splitSizeChunk);
+        const slashAllSizes =
+          expandedSlash.length > 1 &&
+          expandedSlash.every((tok) => SIZE_SINGLE_TOKEN_RE.test(tok.split(/\s+/)[0]));
+        if (slashAllSizes) {
+          for (const tok of expandedSlash) pushClean(tok);
+          continue;
+        }
+      }
+      for (const tok of splitSizeChunk(trimmed)) {
+        pushClean(tok);
+      }
     }
   };
   if (Array.isArray(variants)) {
@@ -178,13 +236,38 @@ export function parseProductVariants(
     pushValue(variants);
   }
   if (fallbackVariant && fallbackVariant.trim()) {
-    const clean = fallbackVariant.trim();
-    const key = clean.toLowerCase();
-    if (!seen.has(key)) {
-      result.unshift(clean);
+    const expandedFallback = parseProductVariants(fallbackVariant);
+    if (expandedFallback.length === 1) {
+      const clean = expandedFallback[0];
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        result.unshift(clean);
+      }
+    } else {
+      for (const tok of expandedFallback) pushClean(tok);
     }
   }
   return result;
+}
+
+export function isSetProductItem(
+  item?: { name?: string; nameEn?: string; unit?: string } | null
+): boolean {
+  if (!item) return false;
+  const unit = (item.unit || '').trim().toLowerCase();
+  if (unit && (/\bset\b/.test(unit) || /সেট/.test(unit))) return true;
+  const title = `${item.name || ''} ${item.nameEn || ''}`.toLowerCase();
+  return /\bset\b/.test(title) || /সেট/.test(title);
+}
+
+export function formatOrderQtyUnit(
+  items: ReadonlyArray<{ quantity: number; name?: string; nameEn?: string; unit?: string }>,
+  lang: 'en' | 'bn' = 'en'
+): string {
+  const totalQty = items.reduce((s, i) => s + i.quantity, 0);
+  const allSets = items.length > 0 && items.every((i) => isSetProductItem(i));
+  const label = allSets ? (lang === 'bn' ? 'সেট' : 'SET') : lang === 'bn' ? 'পিস' : 'PCS';
+  return `${totalQty} ${label}`;
 }
 
 export function generateOrderId(): string {

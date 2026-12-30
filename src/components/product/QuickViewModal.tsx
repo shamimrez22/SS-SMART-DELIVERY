@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, type MouseEvent, type FormEvent } from 're
 import { Check, Heart, Minus, Plus, Share2, ShoppingBag, Star, X, Zap } from 'lucide-react';
 import type { Product } from '../../types';
 import { trackFbViewContent } from '../../utils/facebookPixel';
-import { formatBDT, getDiscountedPrice } from '../../utils/formatters';
+import { formatBDT, getDiscountedPrice, parseProductVariants } from '../../utils/formatters';
 import { getProductShareUrl } from '../../utils/scaledStore';
 import { SafeImage } from '../common/SafeImage';
 
@@ -41,7 +41,7 @@ export function QuickViewModal({
   useEffect(() => {
     if (product) {
       setSelectedImage(product.image);
-      setSelectedVariant(product.variants?.[0] || '');
+      setSelectedVariant(parseProductVariants(product.variants)[0] || '');
       setQuantity(1);
       setReviewSubmitted(false);
       setLinkCopied(false);
@@ -237,27 +237,31 @@ export function QuickViewModal({
                   </div>
                 </div>
 
-                {product.variants && product.variants.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="text-xs font-extrabold text-[#0B1E40]">SELECT VARIANT</div>
-                    <div className="flex flex-wrap gap-2">
-                      {product.variants.map((variant) => (
-                        <button
-                          key={variant}
-                          type="button"
-                          onClick={() => setSelectedVariant(variant)}
-                          className={`px-3 py-1.5 text-xs font-bold border rounded-sm transition-colors cursor-pointer ${
-                            selectedVariant === variant
-                              ? 'border-[#F26522] bg-[#F26522] text-white'
-                              : 'border-gray-300 bg-gray-50 text-[#0B1E40] hover:border-[#F26522]'
-                          }`}
-                        >
-                          {variant}
-                        </button>
-                      ))}
+                {(() => {
+                  const availableVariants = parseProductVariants(product.variants);
+                  if (availableVariants.length === 0) return null;
+                  return (
+                    <div className="space-y-2">
+                      <div className="text-xs font-extrabold text-[#0B1E40]">SELECT VARIANT</div>
+                      <div className="flex flex-wrap gap-2">
+                        {availableVariants.map((variant) => (
+                          <button
+                            key={variant}
+                            type="button"
+                            onClick={() => setSelectedVariant(variant)}
+                            className={`px-3 py-1.5 text-xs font-bold border rounded-sm transition-colors cursor-pointer ${
+                              selectedVariant === variant
+                                ? 'border-[#F26522] bg-[#F26522] text-white'
+                                : 'border-gray-300 bg-gray-50 text-[#0B1E40] hover:border-[#F26522]'
+                            }`}
+                          >
+                            {variant}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {product.careInstructions && (
                   <p className="text-xs text-gray-600 bg-gray-50 p-3 border border-gray-200 rounded-sm">

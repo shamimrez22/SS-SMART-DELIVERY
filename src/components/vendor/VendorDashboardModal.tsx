@@ -54,7 +54,7 @@ import { getAdminAuthBearerToken } from '../../utils/adminAuthToken';
 import { exportFullStoreBackup, restoreFullStoreBackup } from '../../utils/backupManager';
 import { getCategories, saveCategoriesAsync } from '../../utils/categoryManager';
 import { saveCouponsAsync } from '../../utils/couponsManager';
-import { formatBDT, getDiscountedPrice } from '../../utils/formatters';
+import { formatBDT, getDiscountedPrice, parseProductVariants } from '../../utils/formatters';
 import { optimizeImageFile } from '../../utils/imageOptimizer';
 import {
   buildAutoLandingPageForProduct,
@@ -1179,10 +1179,7 @@ export function VendorDashboardModal({
     const promotedExtra = !mainImageInput && validExtraColors.length > 0 ? validExtraColors[0] : null;
     const finalImage = mainImageInput || promotedExtra!.image.trim();
 
-    const variants = prodDraft.variantsText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const variants = parseProductVariants(prodDraft.variantsText).slice(0, 24);
 
     const dhakaDelNum =
       enableCustomDelivery &&
@@ -1677,11 +1674,7 @@ export function VendorDashboardModal({
   };
 
   const handleSaveBottomProductSizes = async (prod: Product, rawSizes: string) => {
-    const cleanVariants = rawSizes
-      .split(/[,،]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 24);
+    const cleanVariants = parseProductVariants(rawSizes).slice(0, 24);
     const updatedProduct: Product = {
       ...prod,
       variants: cleanVariants.length > 0 ? cleanVariants : undefined,
@@ -2854,10 +2847,7 @@ export function VendorDashboardModal({
                             '44',
                             'FREE SIZE',
                           ];
-                          const parsedSizes = prodDraft.variantsText
-                            .split(',')
-                            .map((s) => s.trim())
-                            .filter(Boolean);
+                          const parsedSizes = parseProductVariants(prodDraft.variantsText);
                           const selectedLower = new Set(parsedSizes.map((s) => s.toLowerCase()));
                           const toggleSize = (size: string) => {
                             const lower = size.toLowerCase();

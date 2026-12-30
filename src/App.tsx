@@ -57,7 +57,7 @@ import {
   subscribeCategories,
 } from './utils/categoryManager';
 import { getCoupons, subscribeCoupons } from './utils/couponsManager';
-import { getDiscountedPrice } from './utils/formatters';
+import { getDiscountedPrice, parseProductVariants } from './utils/formatters';
 import {
   buildAutoLandingPageForProduct,
   getLandingPages,
@@ -1336,7 +1336,7 @@ export default function App() {
   const handleAddToCart = useCallback(
     (product: Product, quantity = 1, variant?: string) => {
       const finalPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
-      const chosenVariant = variant || product.variants?.[0];
+      const chosenVariant = variant || parseProductVariants(product.variants)[0];
       setCart((prev) => {
         const existingIdx = prev.findIndex(
           (item) => item.productId === product.id && item.variant === chosenVariant
@@ -1407,7 +1407,7 @@ export default function App() {
         return;
       }
       const finalPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
-      const chosenVariant = variant || product.variants?.[0];
+      const chosenVariant = variant || parseProductVariants(product.variants)[0];
       setDirectOrderItems([
         {
           productId: product.id,

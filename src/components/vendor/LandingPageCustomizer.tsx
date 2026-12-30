@@ -199,7 +199,7 @@ export function LandingPageCustomizer({
     if (!open) return;
     const baseSizes =
       Array.isArray(initialConfig.customVariants) && initialConfig.customVariants.length > 0
-        ? initialConfig.customVariants
+        ? parseProductVariants(initialConfig.customVariants)
         : parseProductVariants(product?.variants);
     setDraft({
       ...initialConfig,
@@ -256,10 +256,7 @@ export function LandingPageCustomizer({
   const currentSizes = draft.customVariants || [];
 
   const handleAddSize = () => {
-    const parts = newSizeInput
-      .split(/[,،]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const parts = parseProductVariants(newSizeInput);
     if (parts.length === 0) return;
     applySizesList([...currentSizes, ...parts]);
     setNewSizeInput('');
@@ -271,11 +268,7 @@ export function LandingPageCustomizer({
 
   const handleSizeTextChange = (val: string) => {
     setSizeText(val);
-    const parsed = val
-      .split(/[,،]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 24);
+    const parsed = parseProductVariants(val).slice(0, 24);
     setDraft((prev) => ({
       ...prev,
       customVariants: parsed.length > 0 ? parsed : undefined,

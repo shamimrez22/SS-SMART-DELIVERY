@@ -18,6 +18,7 @@ import {
 } from '../../utils/facebookPixel';
 import {
   formatBDT,
+  formatOrderQtyUnit,
   getBangladeshPhoneValidationError,
   normalizeBangladeshPhone,
   parseProductVariants,
@@ -185,8 +186,19 @@ export function CheckoutModal({
       return selectedVariants[key];
     }
     const sizes = getAvailableSizesForItem(item);
-    return item.variant || sizes[0] || '';
+    if (item.variant && sizes.includes(item.variant)) return item.variant;
+    return sizes[0] || item.variant || '';
   };
+
+  const orderQtySummaryLabel = formatOrderQtyUnit(
+    items.map((i) => ({
+      quantity: i.quantity,
+      name: i.name,
+      nameEn: i.nameEn,
+      unit: findProductForItem(i)?.unit,
+    })),
+    'en'
+  );
 
   const descriptionItems = items.reduce<{ id: string; name: string; desc: string; descEn: string }[]>(
     (acc, item) => {
@@ -551,7 +563,7 @@ export function CheckoutModal({
               <div className="lg:hidden bg-[#F8FAFC] border border-gray-200 rounded-sm p-3 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-black text-[#0B1E40] tracking-wide">
-                    অর্ডারের পণ্য ({items.reduce((s, i) => s + i.quantity, 0)} PCS)
+                    অর্ডারের পণ্য ({orderQtySummaryLabel})
                   </span>
                   <span className="text-xs font-black text-[#F26522] tabular-nums">
                     {formatBDT(subtotal)}
@@ -1123,7 +1135,7 @@ export function CheckoutModal({
               <div className="flex items-center justify-between pb-3 border-b border-gray-200">
                 <h3 className="text-sm font-black text-[#0B1E40]">ORDER SUMMARY</h3>
                 <span className="text-[11px] font-extrabold text-[#007562]">
-                  {items.reduce((s, i) => s + i.quantity, 0)} PCS
+                  {orderQtySummaryLabel}
                 </span>
               </div>
 
