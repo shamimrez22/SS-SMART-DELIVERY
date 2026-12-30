@@ -1197,6 +1197,21 @@ export function VendorDashboardModal({
         ? Math.max(0, Math.round(Number(prodDraft.outsideDeliveryCharge)))
         : undefined;
 
+    // Block duplicate non-empty SKU (blank SKU is allowed and auto-generated uniquely).
+    const trimmedInputSku = prodDraft.sku.trim();
+    if (trimmedInputSku) {
+      const normalizedInputSku = trimmedInputSku.toLowerCase();
+      const duplicateBySku = products.find(
+        (p) => p.id !== editingProdId && (p.sku || '').trim().toLowerCase() === normalizedInputSku
+      );
+      if (duplicateBySku) {
+        const msg = `এই SKU (${trimmedInputSku}) দিয়ে আগেই "${duplicateBySku.name}" প্রোডাক্ট আছে! ডাবল SKU অ্যাড করা যাবে না।`;
+        setAiDescError(msg);
+        showToast(msg);
+        return null;
+      }
+    }
+
     if (editingProdId) {
       let updatedProduct: Product | null = null;
       const nextList = products.map((p) => {
@@ -1251,7 +1266,22 @@ export function VendorDashboardModal({
       return null;
     }
 
-    const baseSku = prodDraft.sku.trim() || `SS-${Math.floor(1000 + Math.random() * 9000)}`;
+    const existingSkuSet = new Set(
+      products.map((p) => (p.sku || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const generateUniqueAutoSku = (): string => {
+      let candidate = `SS-${Math.floor(1000 + Math.random() * 9000)}`;
+      let attempts = 0;
+      while (existingSkuSet.has(candidate.toLowerCase()) && attempts < 200) {
+        candidate = `SS-${Math.floor(1000 + Math.random() * 9000)}`;
+        attempts += 1;
+      }
+      if (existingSkuSet.has(candidate.toLowerCase())) {
+        candidate = `SS-${Date.now().toString().slice(-6)}`;
+      }
+      return candidate;
+    };
+    const baseSku = trimmedInputSku || generateUniqueAutoSku();
     const baseName = prodDraft.name.trim();
     const baseNameEn = prodDraft.nameEn.trim() || baseName;
     const remainingExtras = promotedExtra ? validExtraColors.slice(1) : validExtraColors;
@@ -1266,9 +1296,18 @@ export function VendorDashboardModal({
     const createdProducts: Product[] = entries.map((entry, idx) => {
       const displayName = entry.colorLabel ? `${baseName} - ${entry.colorLabel}` : baseName;
       const displayNameEn = entry.colorLabel ? `${baseNameEn} - ${entry.colorLabel}` : baseNameEn;
+      let entrySku = idx === 0 ? baseSku : `${baseSku}-${idx + 1}`;
+      if (idx > 0) {
+        let suffix = idx + 1;
+        while (existingSkuSet.has(entrySku.toLowerCase())) {
+          suffix += 1;
+          entrySku = `${baseSku}-${suffix}`;
+        }
+      }
+      existingSkuSet.add(entrySku.toLowerCase());
       return {
         id: `ss-${nowTs + idx}-${Math.floor(Math.random() * 1000)}`,
-        sku: idx === 0 ? baseSku : `${baseSku}-${idx + 1}`,
+        sku: entrySku,
         postId: prodDraft.postId.trim() || undefined,
         name: displayName,
         nameEn: displayNameEn,
@@ -2447,13 +2486,41 @@ export function VendorDashboardModal({
                         <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">
                           SKU (কোড)
                         </label>
-                        <input
-                          type="text"
-                          value={prodDraft.sku}
-                          onChange={(e) => setProdDraft((p) => ({ ...p, sku: e.target.value }))}
-                          placeholder="E.G. 35226"
-                          className="w-full h-10 px-3 bg-[#E5E7EB] border border-[#0F172A] text-xs sm:text-sm font-bold font-mono text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:border-[#007562] focus:outline-none"
-                        />
+                        {(() => {
+                          const typedSku = prodDraft.sku.trim().toLowerCase();
+                          const dup = typedSku
+                            ? products.find(
+                                (p) =>
+                                  p.id !== editingProdId &&
+                                  (p.sku || '').trim().toLowerCase() === typedSku
+                              )
+                            : undefined;
+                          return (
+                            <>
+                              <input
+                                type="text"
+                                value={prodDraft.sku}
+                                onChange={(e) => {
+                                  setProdDraft((p) => ({ ...p, sku: e.target.value }));
+                                  if (aiDescError && aiDescError.includes('SKU')) {
+                                    setAiDescError('');
+                                  }
+                                }}
+                                placeholder="E.G. 35226"
+                                className={`w-full h-10 px-3 border text-xs sm:text-sm font-bold font-mono text-[#0F172A] placeholder:text-[#6B7280] focus:bg-white focus:outline-none ${
+                                  dup
+                                    ? 'bg-red-50 border-red-600 focus:border-red-600'
+                                    : 'bg-[#E5E7EB] border-[#0F172A] focus:border-[#007562]'
+                                }`}
+                              />
+                              {dup && (
+                                <p className="mt-1 text-[10.5px] font-bold text-red-600">
+                                  এই SKU দিয়ে আগেই &ldquo;{dup.name}&rdquo; আছে!
+                                </p>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                       <div>
                         <label className="block text-[11px] sm:text-xs font-black text-[#0F172A] mb-1.5">

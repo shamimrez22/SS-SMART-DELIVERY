@@ -404,8 +404,9 @@ export function LandingPageView({
     }
 
     if (normMainTitle) {
-      relatedProducts.forEach((rp) => {
-        if (slides.length >= 10) return;
+      allProducts.forEach((rp) => {
+        if (slides.length >= 24) return;
+        if (effectiveMainProduct && rp.id === effectiveMainProduct.id) return;
         const rpTitle = (rp.name || '').trim().toLowerCase();
         if (rpTitle !== normMainTitle) return;
         addSlide(rp.image, rp.name, rp);
@@ -434,7 +435,7 @@ export function LandingPageView({
     }
 
     return slides;
-  }, [effectiveMainProduct, config.mainImage, config.headline, relatedProducts, isUsingOverride, displayProduct]);
+  }, [effectiveMainProduct, config.mainImage, config.headline, allProducts, isUsingOverride, displayProduct]);
 
   const safeActiveImageIdx = useMemo(() => {
     if (showcaseSlides.length === 0) return 0;
