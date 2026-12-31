@@ -588,7 +588,7 @@ export async function saveLandingPageToFirestore(lp: LandingPageConfig): Promise
     updatedAt: serverTimestamp(),
   };
 
-  if (lp.subheadline) payload.subheadline = clampString(lp.subheadline, 600);
+  if (lp.subheadline) payload.subheadline = clampString(lp.subheadline, 4000);
   if (lp.mainImage) {
     const offloadedLpImg = await offloadImageToCloudSql(lp.mainImage, 'landing', auth.currentUser);
     const safeImg = sanitizeImageForFirestore(offloadedLpImg);
@@ -2038,7 +2038,7 @@ async function executeQueuedCloudItem(item: CloudSyncQueueItem): Promise<CloudSy
           active: lp.active !== false,
           updatedAt: serverTimestamp(),
         };
-        if (lp.subheadline) payload.subheadline = clampString(lp.subheadline, 600);
+        if (lp.subheadline) payload.subheadline = clampString(lp.subheadline, 4000);
         if (lp.mainImage) {
           const safeImg = sanitizeImageForFirestore(lp.mainImage);
           if (safeImg) payload.mainImage = safeImg;

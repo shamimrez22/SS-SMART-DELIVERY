@@ -156,7 +156,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 100 && data.slug.matches('^[a-z0-9\\-]+$')
         && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 260
-        && isOptionalString(data, 'subheadline', 600)
+        && isOptionalString(data, 'subheadline', 4000)
         && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
         && isSafeOptionalImage(data, 'mainImage', 600000)
         && isOptionalString(data, 'relatedCategory', 100)

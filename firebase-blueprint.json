@@ -138,7 +138,7 @@
         },
         "subheadline": {
           "type": "string",
-          "maxLength": 600
+          "maxLength": 4000
         },
         "productId": {
           "type": "string",

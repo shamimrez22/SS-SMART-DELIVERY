@@ -19,6 +19,7 @@ import type {
   Product,
   SiteSettings,
 } from '../../types';
+import { detectDeliveryAreaFromLocation } from '../../utils/deliveryArea';
 import {
   trackFbContact,
   trackFbInitiateCheckout,
@@ -1359,8 +1360,14 @@ export function LandingPageView({
                             {...NO_AUTOFILL_INPUT_PROPS}
                             value={thana}
                             onChange={(e) => {
-                              setThana(e.target.value);
+                              const nextThana = e.target.value;
+                              setThana(nextThana);
                               clearFieldError('thana');
+                              const detected = detectDeliveryAreaFromLocation({
+                                district,
+                                thana: nextThana,
+                              });
+                              if (detected) setArea(detected);
                             }}
                             placeholder="থানার নাম"
                             className={`normal-case w-full h-9 px-2.5 rounded-xs text-xs font-semibold focus:outline-none transition-colors border ${
@@ -1389,6 +1396,11 @@ export function LandingPageView({
                             onChange={(val) => {
                               setDistrict(val);
                               clearFieldError('district');
+                              const detected = detectDeliveryAreaFromLocation({
+                                district: val,
+                                thana,
+                              });
+                              if (detected) setArea(detected);
                             }}
                             placeholder="জেলা সিলেক্ট / লিখুন"
                             className={

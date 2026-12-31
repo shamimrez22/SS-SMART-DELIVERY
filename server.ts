@@ -292,7 +292,7 @@ function sanitizeLandingPage(raw: unknown): StoredLandingPage | null {
     id: String(o.id || `lp-${Date.now()}`).slice(0, 80),
     slug,
     headline,
-    subheadline: String(o.subheadline || '').trim().slice(0, 500),
+    subheadline: String(o.subheadline || '').trim().slice(0, 1300),
     productId: String(o.productId || '').slice(0, 80),
     mainImage:
       typeof o.mainImage === 'string' && o.mainImage.trim()

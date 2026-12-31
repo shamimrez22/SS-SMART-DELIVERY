@@ -23,6 +23,7 @@ import type {
   Product,
   SiteSettings,
 } from '../../types';
+import { detectDeliveryAreaFromText } from '../../utils/deliveryArea';
 import {
   deleteOrderFromFirestore,
   updateOrderInFirestore,
@@ -1297,7 +1298,15 @@ export function OrdersManagementView({
                   type="text"
                   required
                   value={manualForm.address}
-                  onChange={(e) => setManualForm((f) => ({ ...f, address: e.target.value }))}
+                  onChange={(e) => {
+                    const nextAddress = e.target.value;
+                    const detected = detectDeliveryAreaFromText(nextAddress);
+                    setManualForm((f) => ({
+                      ...f,
+                      address: nextAddress,
+                      ...(detected ? { deliveryArea: detected } : {}),
+                    }));
+                  }}
                   placeholder="HOUSE, ROAD, AREA, DISTRICT..."
                   className="w-full h-9 px-2.5 border border-[#94A3B8] rounded-xs font-bold"
                 />

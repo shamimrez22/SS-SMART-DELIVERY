@@ -11,6 +11,7 @@ import type {
   UserProfile,
 } from '../../types';
 import { DEFAULT_SITE_SETTINGS } from '../../defaults/mockData';
+import { detectDeliveryAreaFromLocation } from '../../utils/deliveryArea';
 import {
   trackFbContact,
   trackFbInitiateCheckout,
@@ -78,7 +79,13 @@ export function CheckoutModal({
   const [thana, setThana] = useState('');
   const [city, setCity] = useState(user.city || '');
   const [address, setAddress] = useState(user.address);
-  const [deliveryArea, setDeliveryArea] = useState<DeliveryArea>('dhaka');
+  const [deliveryArea, setDeliveryArea] = useState<DeliveryArea>(
+    () =>
+      detectDeliveryAreaFromLocation({
+        district: user.city,
+        address: user.address,
+      }) || 'dhaka'
+  );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [paymentSenderNumber, setPaymentSenderNumber] = useState('');
   const [transactionId, setTransactionId] = useState('');
@@ -773,8 +780,14 @@ export function CheckoutModal({
                       {...NO_AUTOFILL_INPUT_PROPS}
                       value={thana}
                       onChange={(e) => {
-                        setThana(e.target.value);
+                        const nextThana = e.target.value;
+                        setThana(nextThana);
                         clearFieldError('thana');
+                        const detected = detectDeliveryAreaFromLocation({
+                          district: city,
+                          thana: nextThana,
+                        });
+                        if (detected) setDeliveryArea(detected);
                       }}
                       placeholder="থানা বা উপজেলার নাম"
                       className={`normal-case w-full h-10 px-3 rounded-xs text-sm focus:outline-none transition-colors border ${
@@ -800,6 +813,11 @@ export function CheckoutModal({
                       onChange={(val) => {
                         setCity(val);
                         clearFieldError('city');
+                        const detected = detectDeliveryAreaFromLocation({
+                          district: val,
+                          thana,
+                        });
+                        if (detected) setDeliveryArea(detected);
                       }}
                       placeholder="জেলা সিলেক্ট / লিখুন"
                       className={
@@ -1288,7 +1306,7 @@ export function CheckoutModal({
                   <div className="text-[11px] font-black text-[#0B1E40] tracking-wide">
                     পণ্যের বিবরণ / DESCRIPTION
                   </div>
-                  <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1">
+                  <div className="space-y-2.5">
                     {descriptionItems.map((entry) => (
                       <div
                         key={entry.id}
