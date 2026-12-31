@@ -1587,8 +1587,14 @@ export function LandingPageView({
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3.5">
               {relatedProducts.map((rp) => {
-                const disc = rp.discountPercent && rp.discountPercent > 0 ? rp.discountPercent : 0;
-                const finalP = disc > 0 ? Math.round(rp.price * (1 - disc / 100)) : rp.price;
+                const finalP = getDiscountedPrice(rp.price, rp.discountPercent, rp.salePrice);
+                const hasDiscount = finalP < rp.price;
+                const disc =
+                  rp.discountPercent && rp.discountPercent > 0
+                    ? rp.discountPercent
+                    : hasDiscount && rp.price > 0
+                      ? Math.round(((rp.price - finalP) / rp.price) * 100)
+                      : 0;
                 const isSelected = activeProductOverride?.id === rp.id;
                 const sizes = parseProductVariants(rp.variants);
                 const pickedSize =
@@ -1647,7 +1653,7 @@ export function LandingPageView({
                           <span className="text-[14px] sm:text-[15.5px] font-black text-[#6B1D2C] tabular-nums">
                             TK. {finalP.toLocaleString('en-US')}
                           </span>
-                          {disc > 0 && (
+                          {hasDiscount && (
                             <span className="text-[10.5px] font-bold text-gray-400 line-through tabular-nums">
                               TK. {rp.price.toLocaleString('en-US')}
                             </span>
