@@ -485,16 +485,63 @@ export function LandingPageView({
   const minutes = Math.floor((remainingSeconds % 3600) / 60);
   const seconds = remainingSeconds % 60;
 
-  const effectiveRegularPrice = isUsingOverride
-    ? displayProduct?.price || 0
-    : config.regularPrice;
-  const unitPrice = isUsingOverride && displayProduct
-    ? getDiscountedPrice(
-        displayProduct.price,
-        displayProduct.discountPercent,
-        displayProduct.salePrice
-      )
-    : config.offerPrice || product?.price || 0;
+  const hasManualLpCustomization = Boolean(
+    config.headerBgColor ||
+      config.headerTextColor ||
+      config.topBarBgColor ||
+      config.topBarTextColor ||
+      config.pageBgColor ||
+      config.cardBgColor ||
+      config.cardBorderColor ||
+      config.formBgColor ||
+      config.formBorderColor ||
+      config.buttonBgColor ||
+      config.buttonTextColor ||
+      config.accentColor ||
+      (Array.isArray(config.customVariants) && config.customVariants.length > 0)
+  );
+  const useLiveProductPrice = Boolean(
+    displayProduct &&
+      displayProduct.price > 0 &&
+      (isUsingOverride ||
+        config.id.startsWith('auto-lp-') ||
+        config.offerPrice <= 0 ||
+        !hasManualLpCustomization)
+  );
+  const effectiveRegularPrice =
+    useLiveProductPrice && displayProduct
+      ? displayProduct.price
+      : config.regularPrice || displayProduct?.price || 0;
+  const unitPrice =
+    useLiveProductPrice && displayProduct
+      ? getDiscountedPrice(
+          displayProduct.price,
+          displayProduct.discountPercent,
+          displayProduct.salePrice
+        )
+      : config.offerPrice || product?.price || 0;
+  const effectiveDiscountPercent =
+    effectiveRegularPrice > unitPrice && effectiveRegularPrice > 0
+      ? Math.max(
+          1,
+          Math.min(
+            90,
+            Math.round(((effectiveRegularPrice - unitPrice) / effectiveRegularPrice) * 100)
+          )
+        )
+      : 0;
+  const effectiveBadgeText = (() => {
+    const raw = (config.badgeText || '').trim();
+    if (!raw) return effectiveDiscountPercent > 0 ? `${effectiveDiscountPercent}% SPECIAL DISCOUNT` : '';
+    const isAutoDiscountBadge =
+      /^\d+%\s*SPECIAL\s*DISCOUNT$/i.test(raw) || /^SPECIAL\s*OFFER$/i.test(raw);
+    if (isAutoDiscountBadge) {
+      return effectiveDiscountPercent > 0
+        ? `${effectiveDiscountPercent}% SPECIAL DISCOUNT`
+        : 'SPECIAL OFFER';
+    }
+    return raw;
+  })();
   const subtotal = unitPrice * qty;
 
   // Fire ViewContent accurately for the active landing page product (including switched related products)
@@ -883,9 +930,9 @@ export function LandingPageView({
               <span className="text-[#FFE600] font-black text-sm sm:text-base tabular-nums">
                 অফার মূল্য: {formatBDT(unitPrice)}
               </span>
-              {config.badgeText && (
+              {effectiveBadgeText && (
                 <span className="hidden md:inline-block px-2 py-0.5 bg-white/15 border border-white/25 rounded-xs text-[10px] font-extrabold text-[#FFF3B0]">
-                  {config.badgeText}
+                  {effectiveBadgeText}
                 </span>
               )}
             </div>

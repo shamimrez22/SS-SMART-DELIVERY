@@ -149,10 +149,10 @@ export function ProductDetailPage({
 
   const finalPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
   const saveAmount = Math.max(0, product.price - finalPrice);
-  const hasDiscount = Boolean(
-    (typeof product.salePrice === 'number' && product.salePrice > 0 && product.salePrice < product.price) ||
-      (product.discountPercent && product.discountPercent > 0)
-  );
+  const hasDiscount = saveAmount > 0 && product.price > 0;
+  const displayDiscountPercent = hasDiscount
+    ? Math.max(1, Math.min(90, Math.round((saveAmount / product.price) * 100)))
+    : 0;
   const outOfStock = product.stock <= 0;
   const whatsappNumber = sanitizePhoneForWhatsApp(settings?.whatsapp || settings?.phone || '01711004422');
   const callNumber = sanitizePhoneForLink(settings?.phone || settings?.whatsapp || '+8801711004422');
@@ -295,9 +295,9 @@ export function ProductDetailPage({
                 />
               </div>
 
-              {hasDiscount && !outOfStock && (
+              {hasDiscount && !outOfStock && displayDiscountPercent > 0 && (
                 <span className="absolute top-3 left-3 bg-[#EA580C] text-white text-[11px] font-black px-2.5 py-1 rounded-xs shadow-sm tabular-nums">
-                  {product.discountPercent}% OFF
+                  {displayDiscountPercent}% OFF
                 </span>
               )}
               {outOfStock && (
@@ -368,9 +368,9 @@ export function ProductDetailPage({
                     </span>
                   )}
                 </div>
-                {hasDiscount && saveAmount > 0 && (
+                {hasDiscount && saveAmount > 0 && displayDiscountPercent > 0 && (
                   <div className="inline-block px-2 py-0.5 rounded-xs bg-emerald-100 text-emerald-800 text-[10px] font-black tabular-nums">
-                    SAVE {formatBDT(saveAmount * quantity)} ({product.discountPercent}% OFF)
+                    SAVE {formatBDT(saveAmount * quantity)} ({displayDiscountPercent}% OFF)
                   </div>
                 )}
               </div>

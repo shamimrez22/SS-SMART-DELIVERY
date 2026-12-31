@@ -779,8 +779,10 @@ export function VendorDashboardModal({
     mainImage: '',
     relatedCategory: '',
     relatedProductIds: [] as string[],
-    offerPrice: products[0]?.price || 1500,
-    regularPrice: (products[0]?.price || 1500) + 500,
+    offerPrice: products[0]
+      ? getDiscountedPrice(products[0].price, products[0].discountPercent, products[0].salePrice)
+      : 1500,
+    regularPrice: products[0]?.price || 1500,
     badgeText: 'LIMITED TIME SPECIAL OFFER',
     highlightsText: '100% AUTHENTIC PREMIUM QUALITY\nINSPECT BEFORE PAYMENT ON DELIVERY\nFAST NATIONWIDE DELIVERY',
     ctaText: 'ORDER NOW — CASH ON DELIVERY',
@@ -1250,15 +1252,64 @@ export function VendorDashboardModal({
         return updatedProduct;
       });
       if (updatedProduct) {
+        const savedProd: Product = updatedProduct;
         saveProducts(nextList, authToken, { skipServerPush: true });
-        void upsertProductOnServer(updatedProduct, authToken).then((res) => {
+        // Keep linked landing page prices & auto discount badges synced with the updated product price
+        const linkedLps = landingPages.filter((lp) => lp.productId === savedProd.id);
+        if (linkedLps.length > 0) {
+          const syncedOffer = getDiscountedPrice(
+            savedProd.price,
+            savedProd.discountPercent,
+            savedProd.salePrice
+          );
+          const syncedDisc =
+            savedProd.price > syncedOffer && savedProd.price > 0
+              ? Math.max(
+                  1,
+                  Math.min(90, Math.round(((savedProd.price - syncedOffer) / savedProd.price) * 100))
+                )
+              : 0;
+          let lpChanged = false;
+          const nextLandingPages = landingPages.map((lp) => {
+            if (lp.productId !== savedProd.id) return lp;
+            const rawBadge = (lp.badgeText || '').trim();
+            const isAutoBadge =
+              !rawBadge ||
+              /^\d+%\s*SPECIAL\s*DISCOUNT$/i.test(rawBadge) ||
+              /^SPECIAL\s*OFFER$/i.test(rawBadge);
+            const nextBadge = isAutoBadge
+              ? syncedDisc > 0
+                ? `${syncedDisc}% SPECIAL DISCOUNT`
+                : 'SPECIAL OFFER'
+              : lp.badgeText;
+            const nextRegular = Math.max(syncedOffer, savedProd.price);
+            if (
+              lp.offerPrice !== syncedOffer ||
+              lp.regularPrice !== nextRegular ||
+              lp.badgeText !== nextBadge
+            ) {
+              lpChanged = true;
+              return {
+                ...lp,
+                offerPrice: Math.max(0, syncedOffer),
+                regularPrice: nextRegular,
+                badgeText: nextBadge,
+              };
+            }
+            return lp;
+          });
+          if (lpChanged) {
+            void saveLandingPagesAsync(nextLandingPages, authToken);
+          }
+        }
+        void upsertProductOnServer(savedProd, authToken).then((res) => {
           showToast(
             res.cloudSynced
               ? 'Product updated LIVE on ALL devices & browsers!'
               : 'Cloud sync failed. Product was not published to other devices.'
           );
         });
-        return { saved: updatedProduct, nextList };
+        return { saved: savedProd, nextList };
       }
       return null;
     }
@@ -1704,8 +1755,10 @@ export function VendorDashboardModal({
       mainImage: '',
       relatedCategory: '',
       relatedProductIds: [],
-      offerPrice: products[0]?.price || 1500,
-      regularPrice: (products[0]?.price || 1500) + 500,
+      offerPrice: products[0]
+        ? getDiscountedPrice(products[0].price, products[0].discountPercent, products[0].salePrice)
+        : 1500,
+      regularPrice: products[0]?.price || 1500,
       badgeText: 'LIMITED TIME SPECIAL OFFER',
       highlightsText:
         '100% AUTHENTIC PREMIUM QUALITY\nINSPECT BEFORE PAYMENT ON DELIVERY\nFAST NATIONWIDE DELIVERY',

@@ -78,10 +78,10 @@ export function ensureUniqueLandingSlug(
 
 export function buildAutoLandingPageForProduct(product: Product): LandingPageConfig {
   const offerPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
-  const hasDiscount = Boolean(
-    (typeof product.salePrice === 'number' && product.salePrice > 0 && product.salePrice < product.price) ||
-      (product.discountPercent && product.discountPercent > 0)
-  );
+  const hasDiscount = offerPrice < product.price && product.price > 0;
+  const computedDisc = hasDiscount
+    ? Math.max(1, Math.min(90, Math.round(((product.price - offerPrice) / product.price) * 100)))
+    : 0;
   return {
     id: `auto-lp-${product.id}`,
     slug: slugifyText(product.sku || product.nameEn || product.name || product.id) || product.id,
@@ -92,7 +92,7 @@ export function buildAutoLandingPageForProduct(product: Product): LandingPageCon
     relatedCategory: product.category,
     offerPrice,
     regularPrice: product.price,
-    badgeText: hasDiscount ? `${product.discountPercent}% SPECIAL DISCOUNT` : 'SPECIAL OFFER',
+    badgeText: computedDisc > 0 ? `${computedDisc}% SPECIAL DISCOUNT` : 'SPECIAL OFFER',
     highlights: [],
     ctaText: 'অর্ডার কনফার্ম করুন',
     active: true,

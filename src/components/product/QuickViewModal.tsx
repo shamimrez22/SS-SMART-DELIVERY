@@ -78,10 +78,10 @@ export function QuickViewModal({
       : []),
   ];
   const finalPrice = getDiscountedPrice(product.price, product.discountPercent, product.salePrice);
-  const hasDiscount = Boolean(
-    (typeof product.salePrice === 'number' && product.salePrice > 0 && product.salePrice < product.price) ||
-      (product.discountPercent && product.discountPercent > 0)
-  );
+  const hasDiscount = finalPrice < product.price && product.price > 0;
+  const displayDiscountPercent = hasDiscount
+    ? Math.max(1, Math.min(90, Math.round(((product.price - finalPrice) / product.price) * 100)))
+    : 0;
   const outOfStock = product.stock <= 0;
 
   const handleMouseMove = (e: MouseEvent<HTMLDivElement>) => {
@@ -197,9 +197,11 @@ export function QuickViewModal({
                       <span className="text-base text-gray-400 line-through tabular-nums">
                         {formatBDT(product.price)}
                       </span>
-                      <span className="px-1.5 py-0.5 bg-[#F26522] text-white rounded-xs text-[11px] font-extrabold">
-                        -{product.discountPercent}%
-                      </span>
+                      {displayDiscountPercent > 0 && (
+                        <span className="px-1.5 py-0.5 bg-[#F26522] text-white rounded-xs text-[11px] font-extrabold">
+                          -{displayDiscountPercent}%
+                        </span>
+                      )}
                     </>
                   )}
                 </div>
