@@ -48,52 +48,9 @@ const OUTSIDE_DISTRICT_TOKENS: readonly string[] = BANGLADESH_DISTRICTS.filter(
   (d) => d.en !== 'Dhaka'
 ).flatMap((d) => [d.en, d.bn, ...(d.aliases || [])]);
 
-// Sub-urban / outer upazilas inside Dhaka district & immediate neighboring towns
-// that Bangladesh couriers charge at the Outside Dhaka rate.
+// Immediate neighboring outside-Dhaka cities/towns (Gazipur, Narayanganj, etc.)
+// that are outside Dhaka district.
 const OUTSIDE_DHAKA_SUBURB_TOKENS: readonly string[] = [
-  // Dhaka district outer upazilas
-  'savar',
-  'sabar',
-  'সাভার',
-  'ashulia',
-  'asulia',
-  'আশুলিয়া',
-  'আশুলিয়া',
-  'ziranibazar',
-  'zirani',
-  'জিরানী',
-  'জিরানি',
-  'hemayetpur',
-  'hemaetpur',
-  'হেমায়েতপুর',
-  'হেমায়েতপুর',
-  'aminbazar',
-  'amin bazar',
-  'আমিনবাজার',
-  'আমিন বাজার',
-  'birulia',
-  'বিরুলিয়া',
-  'বিরুলিয়া',
-  'dhamrai',
-  'damrai',
-  'ধামরাই',
-  'keraniganj',
-  'keranigonj',
-  'কেরানীগঞ্জ',
-  'কেরানিগঞ্জ',
-  'zinzira',
-  'jinjira',
-  'জিঞ্জিরা',
-  'kalatia',
-  'কলাতিয়া',
-  'কলাতিয়া',
-  'dohar',
-  'দোহার',
-  'nawabganj',
-  'nobabganj',
-  'নবাবগঞ্জ',
-  'নববগঞ্জ',
-  // Neighboring outside-Dhaka cities/upazilas commonly typed under Dhaka
   'tongi',
   'টঙ্গী',
   'টঙ্গি',
@@ -177,9 +134,46 @@ const OUTSIDE_DHAKA_SUBURB_TOKENS: readonly string[] = [
   'চন্দ্রা',
 ];
 
-// Dhaka Metro / City Corporation thanas and well-known Dhaka city areas
+// Dhaka Metro / City Corporation thanas and Dhaka district upazilas
 // (intentionally excludes ambiguous names like "kotwali" or "sadar")
 const DHAKA_METRO_THANA_TOKENS: readonly string[] = [
+  'savar',
+  'sabar',
+  'সাভার',
+  'ashulia',
+  'asulia',
+  'আশুলিয়া',
+  'আশুলিয়া',
+  'ziranibazar',
+  'zirani',
+  'জিরানী',
+  'জিরানি',
+  'hemayetpur',
+  'hemaetpur',
+  'হেমায়েতপুর',
+  'হেমায়েতপুর',
+  'aminbazar',
+  'amin bazar',
+  'আমিনবাজার',
+  'আমিন বাজার',
+  'birulia',
+  'বিরুলিয়া',
+  'বিরুলিয়া',
+  'dhamrai',
+  'damrai',
+  'ধামরাই',
+  'keraniganj',
+  'keranigonj',
+  'কেরানীগঞ্জ',
+  'কেরানিগঞ্জ',
+  'zinzira',
+  'jinjira',
+  'জিঞ্জিরা',
+  'kalatia',
+  'কলাতিয়া',
+  'কলাতিয়া',
+  'dohar',
+  'দোহার',
   'adabor',
   'আদাবর',
   'aftabnagar',
@@ -436,14 +430,6 @@ export function detectDeliveryAreaFromLocation(input: {
   }
 
   if (districtMatch === 'dhaka') {
-    // Inside Dhaka district, outer upazilas (Savar, Dhamrai, Keraniganj, Ashulia, Dohar, Nawabganj, etc.)
-    // and neighboring city suburbs typed under Dhaka count as Outside Dhaka.
-    if (containsAny(thana, OUTSIDE_DHAKA_SUBURB_TOKENS)) {
-      return 'outside';
-    }
-    if (!thana && containsAny(address, OUTSIDE_DHAKA_SUBURB_TOKENS)) {
-      return 'outside';
-    }
     return 'dhaka';
   }
 
