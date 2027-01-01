@@ -446,6 +446,7 @@ service cloud.firestore {
           'facebookUrl', 'instagramUrl', 'youtubeUrl', 'tiktokUrl', 'messengerUrl', 'websiteUrl',
           'privacyUrl', 'termsUrl', 'refundPolicyUrl', 'shippingPolicyUrl',
           'bkashNumber', 'nagadNumber', 'metaPixelEnabled', 'metaPixelId',
+          'orderEmailEnabled', 'orderNotificationEmail',
           'seoTitle', 'seoKeywords', 'seoDescription',
           'primaryColor', 'gridCols', 'showLiveSupport', 'showCategoryStrip', 'courierName',
           'freeDeliveryThreshold', 'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
