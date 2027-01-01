@@ -195,6 +195,7 @@ service cloud.firestore {
           'facebookUrl', 'instagramUrl', 'youtubeUrl', 'tiktokUrl', 'messengerUrl', 'websiteUrl',
           'privacyUrl', 'termsUrl', 'refundPolicyUrl', 'shippingPolicyUrl',
           'bkashNumber', 'nagadNumber', 'metaPixelEnabled', 'metaPixelId',
+          'orderEmailEnabled', 'orderNotificationEmail',
           'seoTitle', 'seoKeywords', 'seoDescription',
           'primaryColor', 'gridCols', 'showLiveSupport', 'showCategoryStrip', 'courierName',
           'freeDeliveryThreshold', 'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
@@ -233,6 +234,8 @@ service cloud.firestore {
         && data.nagadNumber is string && data.nagadNumber.size() <= 40
         && isOptionalBool(data, 'metaPixelEnabled')
         && data.metaPixelId is string && data.metaPixelId.size() <= 80
+        && isOptionalBool(data, 'orderEmailEnabled')
+        && isOptionalString(data, 'orderNotificationEmail', 160)
         && isOptionalString(data, 'seoTitle', 160)
         && isOptionalString(data, 'seoKeywords', 600)
         && isOptionalString(data, 'seoDescription', 500)

@@ -10,6 +10,7 @@ import { readJsonSafe } from './http';
 import { getAdminAuthBearerToken } from './adminAuthToken';
 import { extractLocalCustomerUserId, isLocalCustomerToken } from './localAuth';
 import { isBackendApiUnavailable, markBackendApiUnavailable } from './mediaUpload';
+import { sendOrderEmailNotification } from './orderEmailNotification';
 import { idbGet, idbSet, safeLocalSet } from './scaledStore';
 
 export const ORDERS_STORAGE_KEY = 'bt-orders-v2';
@@ -176,6 +177,7 @@ export function addOrderFromCheckout(
       ? null
       : customerToken;
   void postOrderToServer(newOrder, serverToken);
+  void sendOrderEmailNotification(newOrder);
   return newOrder;
 }
 

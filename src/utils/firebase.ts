@@ -731,6 +731,8 @@ export async function saveSiteSettingsToFirestore(
     nagadNumber: clampString(settings.nagadNumber, 40),
     metaPixelEnabled: Boolean(settings.metaPixelEnabled),
     metaPixelId: clampString(String(settings.metaPixelId || '').replace(/[^\d]/g, ''), 80),
+    orderEmailEnabled: Boolean(settings.orderEmailEnabled),
+    orderNotificationEmail: clampString(settings.orderNotificationEmail, 160),
     seoTitle: clampString(settings.seoTitle, 160),
     seoKeywords: clampString(settings.seoKeywords, 600),
     seoDescription: clampString(settings.seoDescription, 500),

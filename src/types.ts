@@ -168,6 +168,8 @@ export interface SiteSettings {
   nagadNumber?: string;
   metaPixelEnabled?: boolean;
   metaPixelId?: string;
+  orderEmailEnabled?: boolean;
+  orderNotificationEmail?: string;
   seoTitle?: string;
   seoKeywords?: string;
   seoDescription?: string;

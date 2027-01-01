@@ -54,6 +54,8 @@ const BLANK_INITIAL_SITE_SETTINGS: SiteSettings = {
   shippingPolicyUrl: '',
   metaPixelEnabled: false,
   metaPixelId: '',
+  orderEmailEnabled: false,
+  orderNotificationEmail: '',
   gridCols: 5,
   showLiveSupport: false,
   seoTitle: DEFAULT_SITE_SETTINGS.seoTitle,
@@ -82,6 +84,8 @@ function normalizeSettings(parsed: Partial<SiteSettings>): SiteSettings {
       : 0,
     metaPixelEnabled: Boolean(parsed.metaPixelEnabled),
     metaPixelId: String(parsed.metaPixelId || '').replace(/[^\d]/g, '').slice(0, 80),
+    orderEmailEnabled: Boolean(parsed.orderEmailEnabled),
+    orderNotificationEmail: String(parsed.orderNotificationEmail || '').trim().slice(0, 160),
     seoTitle:
       typeof parsed.seoTitle === 'string' && parsed.seoTitle.trim()
         ? parsed.seoTitle

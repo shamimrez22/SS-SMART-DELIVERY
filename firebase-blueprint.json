@@ -333,6 +333,8 @@
         "nagadNumber": { "type": "string", "maxLength": 40 },
         "metaPixelEnabled": { "type": "boolean" },
         "metaPixelId": { "type": "string", "maxLength": 80 },
+        "orderEmailEnabled": { "type": "boolean" },
+        "orderNotificationEmail": { "type": "string", "maxLength": 160 },
         "seoTitle": { "type": "string", "maxLength": 160 },
         "seoKeywords": { "type": "string", "maxLength": 600 },
         "seoDescription": { "type": "string", "maxLength": 500 },

@@ -19,6 +19,7 @@ import {
   Link2,
   Lock,
   LogOut,
+  Mail,
   Megaphone,
   Menu,
   MessageSquare,
@@ -69,6 +70,11 @@ import {
   syncLocalAdminFromServerLogin,
   updateLocalAdminAccount,
 } from '../../utils/localAuth';
+import {
+  cleanOrderEmailTarget,
+  isValidOrderEmailTarget,
+  sendTestOrderEmail,
+} from '../../utils/orderEmailNotification';
 import {
   applyAuthoritativeOrders,
   hasAuthoritativeOrdersSnapshot,
@@ -300,6 +306,7 @@ export function VendorDashboardModal({
   const [copiedLpId, setCopiedLpId] = useState<string | null>(null);
 
   const [settingsDraft, setSettingsDraft] = useState<SiteSettings>(settings);
+  const [sendingTestOrderEmail, setSendingTestOrderEmail] = useState(false);
   const [categoriesDraft, setCategoriesDraft] = useState<Category[]>(categories);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryImage, setNewCategoryImage] = useState('');
@@ -4720,6 +4727,164 @@ export function VendorDashboardModal({
                             <li>নাম দিয়ে নতুন <strong>Meta Pixel / Dataset</strong> তৈরি করুন এবং <strong>Settings</strong> থেকে শুধু সংখ্যার <strong>Dataset / Pixel ID</strong> কপি করুন।</li>
                             <li>উপরের ঘরে Pixel ID (অথবা পুরো Pixel Code) পেস্ট করুন — চালু না থাকলে অটো <strong>ON</strong> হবে।</li>
                             <li><strong>SAVE PIXEL LIVE</strong> ক্লিক করুন — সব ব্রাউজারে সাথে সাথে লাইভ হয়ে যাবে।</li>
+                          </ol>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Automatic Unlimited Order Email Notification (Gmail) Card */}
+                    <div className="bg-white border border-[#DCDCDE] rounded-sm p-4 sm:p-5 space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E8F0] pb-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Mail className="w-4 h-4 text-[#007562] shrink-0" />
+                            <h3 className="text-base font-extrabold text-[#0F172A] normal-case leading-tight">
+                              Order Email Alert (Gmail — Unlimited)
+                            </h3>
+                            <span
+                              className={`text-[10px] font-black px-2 py-0.5 rounded-xs ${
+                                settingsDraft.orderEmailEnabled &&
+                                isValidOrderEmailTarget(settingsDraft.orderNotificationEmail)
+                                  ? 'bg-[#DCFCE7] text-[#166534] border border-[#86EFAC]'
+                                  : 'bg-[#F1F5F9] text-[#475569] border border-[#CBD5E1]'
+                              }`}
+                            >
+                              {settingsDraft.orderEmailEnabled &&
+                              isValidOrderEmailTarget(settingsDraft.orderNotificationEmail)
+                                ? 'LIVE'
+                                : 'OFF'}
+                            </span>
+                          </div>
+                          <p className="text-xs font-medium text-[#64748B] normal-case mt-0.5 leading-relaxed">
+                            নতুন যেকোনো অর্ডার আসা মাত্রই সাথে সাথে আপনার যুক্ত করা Gmail-এ অর্ডারের সম্পূর্ণ তথ্য চলে যাবে — সম্পূর্ণ ফ্রি ও আনলিমিটেড।
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={Boolean(settingsDraft.orderEmailEnabled)}
+                          aria-label="Enable Order Email Notification"
+                          onClick={() =>
+                            setSettingsDraft((s) => ({
+                              ...s,
+                              orderEmailEnabled: !s.orderEmailEnabled,
+                            }))
+                          }
+                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                            settingsDraft.orderEmailEnabled ? 'bg-[#007562]' : 'bg-[#CBD5E1]'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                              settingsDraft.orderEmailEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      <div className="space-y-3 text-xs">
+                        <div>
+                          <label className="block font-extrabold text-[#1D2327] mb-1.5">
+                            NOTIFICATION GMAIL (অথবা FormSubmit Alias Token)
+                          </label>
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="text"
+                              value={settingsDraft.orderNotificationEmail || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSettingsDraft((s) => ({
+                                  ...s,
+                                  orderNotificationEmail: val,
+                                  orderEmailEnabled:
+                                    !s.orderEmailEnabled &&
+                                    !s.orderNotificationEmail &&
+                                    isValidOrderEmailTarget(val)
+                                      ? true
+                                      : s.orderEmailEnabled,
+                                }));
+                              }}
+                              placeholder="shamimrez22@gmail.com"
+                              className="normal-case w-full sm:max-w-sm h-9 px-3 border border-[#8C8F94] rounded-xs bg-white font-mono text-sm focus:border-[#007562] focus:outline-none"
+                            />
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const cleanTarget = cleanOrderEmailTarget(
+                                    settingsDraft.orderNotificationEmail
+                                  );
+                                  if (
+                                    settingsDraft.orderEmailEnabled &&
+                                    !isValidOrderEmailTarget(cleanTarget)
+                                  ) {
+                                    showToast('সঠিক Gmail অ্যাড্রেস দিন (যেমন: shamimrez22@gmail.com)');
+                                    return;
+                                  }
+                                  const nextSettings = {
+                                    ...settingsDraft,
+                                    orderNotificationEmail: cleanTarget,
+                                  };
+                                  setSettingsDraft(nextSettings);
+                                  const status = await saveSiteSettingsAsync(
+                                    nextSettings,
+                                    authToken
+                                  );
+                                  showToast(
+                                    status.cloudSynced || status.serverSynced
+                                      ? nextSettings.orderEmailEnabled
+                                        ? `অর্ডার ইমেইল (${cleanTarget}) LIVE সেভ হয়েছে!`
+                                        : 'অর্ডার ইমেইল অ্যালার্ট বন্ধ করে সেভ করা হয়েছে।'
+                                      : status.error
+                                        ? `সেভ ব্যর্থ: ${formatFirestoreErrorForToast(status.error)}`
+                                        : 'লোকাল সেভ হয়েছে — লাইভ সিঙ্কের জন্য Admin Gmail লগইন করুন।'
+                                  );
+                                }}
+                                className="h-9 px-3.5 bg-[#007562] hover:bg-[#005C4D] text-white text-xs font-extrabold rounded-xs cursor-pointer shrink-0"
+                              >
+                                SAVE EMAIL LIVE
+                              </button>
+                              <button
+                                type="button"
+                                disabled={sendingTestOrderEmail}
+                                onClick={async () => {
+                                  const cleanTarget = cleanOrderEmailTarget(
+                                    settingsDraft.orderNotificationEmail
+                                  );
+                                  if (!isValidOrderEmailTarget(cleanTarget)) {
+                                    showToast('টেস্ট করার আগে একটি সঠিক Gmail অ্যাড্রেস দিন');
+                                    return;
+                                  }
+                                  setSendingTestOrderEmail(true);
+                                  try {
+                                    const result = await sendTestOrderEmail(
+                                      cleanTarget,
+                                      settingsDraft.siteName
+                                    );
+                                    showToast(result.message);
+                                  } finally {
+                                    setSendingTestOrderEmail(false);
+                                  }
+                                }}
+                                className="h-9 px-3 border border-[#007562] text-[#007562] bg-white hover:bg-[#ECFDF5] text-xs font-extrabold rounded-xs cursor-pointer shrink-0 disabled:opacity-60"
+                              >
+                                {sendingTestOrderEmail ? 'SENDING...' : 'SEND TEST EMAIL'}
+                              </button>
+                            </div>
+                          </div>
+                          <p className="mt-1.5 text-[11px] font-medium text-[#64748B] normal-case">
+                            চেকআউট, ল্যান্ডিং পেজ এবং ম্যানুয়াল অর্ডার — সব অর্ডারই অটোমেটিক এই Gmail-এ যাবে। (পাবলিক Footer / Contact ইমেইল অপরিবর্তিত থাকবে।)
+                          </p>
+                        </div>
+
+                        <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xs p-3 text-[11px] text-[#334155] normal-case space-y-1.5">
+                          <div className="font-extrabold text-[#0F172A]">
+                            ১ বার চালু করার সহজ নিয়ম (ফ্রি ও আনলিমিটেড):
+                          </div>
+                          <ol className="list-decimal list-inside space-y-1 leading-relaxed text-[#475569]">
+                            <li>উপরের ঘরে আপনার Gmail লিখুন (যেমন: <strong>shamimrez22@gmail.com</strong>) এবং সুইচ <strong>ON</strong> করে <strong>SAVE EMAIL LIVE</strong> চাপুন।</li>
+                            <li><strong>SEND TEST EMAIL</strong> বাটনে ক্লিক করুন — প্রথমবার আপনার Gmail ইনবক্সে (বা Spam ফোল্ডারে) একটি Activation ইমেইল যাবে।</li>
+                            <li>ওই ইমেইলের <strong>Activate Form</strong> বাটনে ১ বার ক্লিক করুন — ব্যস! এরপর থেকে প্রতিটি নতুন অর্ডার আনলিমিটেডভাবে সাথে সাথেই আপনার Gmail-এ চলে যাবে।</li>
                           </ol>
                         </div>
                       </div>
