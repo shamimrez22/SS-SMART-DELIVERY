@@ -696,6 +696,25 @@ export async function saveSiteSettingsToFirestore(
     return '';
   };
 
+  const safeRuleUrl = (val: unknown, maxLen: number): string => {
+    const s = clampString(val, maxLen);
+    if (!s) return '';
+    if (
+      /^https?:\/\//i.test(s) ||
+      /^\/[^/]/.test(s) ||
+      /^[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,}(\/.*)?$/.test(s)
+    ) {
+      return s;
+    }
+    return '';
+  };
+
+  const safeRuleHex = (val: unknown, maxLen: number): string => {
+    const s = clampString(val, maxLen);
+    if (!s) return '';
+    return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : '';
+  };
+
   const payload: Record<string, unknown> = {
     siteName: clampString(settings.siteName, 120) || 'SS SMART DELIVERY',
     siteNameEn: clampString(settings.siteNameEn, 120),
@@ -717,16 +736,16 @@ export async function saveSiteSettingsToFirestore(
     announcementMiddleText: clampString(settings.announcementMiddleText, 600),
     announcementBottomEnabled: Boolean(settings.announcementBottomEnabled),
     announcementBottomText: clampString(settings.announcementBottomText, 600),
-    facebookUrl: clampString(settings.facebookUrl, 300),
-    instagramUrl: clampString(settings.instagramUrl, 300),
-    youtubeUrl: clampString(settings.youtubeUrl, 300),
-    tiktokUrl: clampString(settings.tiktokUrl, 300),
-    messengerUrl: clampString(settings.messengerUrl, 300),
-    websiteUrl: clampString(settings.websiteUrl, 300),
-    privacyUrl: clampString(settings.privacyUrl, 300),
-    termsUrl: clampString(settings.termsUrl, 300),
-    refundPolicyUrl: clampString(settings.refundPolicyUrl, 300),
-    shippingPolicyUrl: clampString(settings.shippingPolicyUrl, 300),
+    facebookUrl: safeRuleUrl(settings.facebookUrl, 300),
+    instagramUrl: safeRuleUrl(settings.instagramUrl, 300),
+    youtubeUrl: safeRuleUrl(settings.youtubeUrl, 300),
+    tiktokUrl: safeRuleUrl(settings.tiktokUrl, 300),
+    messengerUrl: safeRuleUrl(settings.messengerUrl, 300),
+    websiteUrl: safeRuleUrl(settings.websiteUrl, 300),
+    privacyUrl: safeRuleUrl(settings.privacyUrl, 300),
+    termsUrl: safeRuleUrl(settings.termsUrl, 300),
+    refundPolicyUrl: safeRuleUrl(settings.refundPolicyUrl, 300),
+    shippingPolicyUrl: safeRuleUrl(settings.shippingPolicyUrl, 300),
     bkashNumber: clampString(settings.bkashNumber, 40),
     nagadNumber: clampString(settings.nagadNumber, 40),
     metaPixelEnabled: Boolean(settings.metaPixelEnabled),
@@ -736,7 +755,7 @@ export async function saveSiteSettingsToFirestore(
     seoTitle: clampString(settings.seoTitle, 160),
     seoKeywords: clampString(settings.seoKeywords, 600),
     seoDescription: clampString(settings.seoDescription, 500),
-    primaryColor: clampString(settings.primaryColor, 30),
+    primaryColor: safeRuleHex(settings.primaryColor, 30),
     gridCols: Math.max(2, Math.min(6, Math.round(Number(settings.gridCols) || 6))),
     showLiveSupport: settings.showLiveSupport !== false,
     showCategoryStrip: settings.showCategoryStrip !== false,
@@ -747,10 +766,23 @@ export async function saveSiteSettingsToFirestore(
     updatedAt: serverTimestamp(),
   };
 
+  const settingsRef = doc(db, 'siteSettings', 'global');
   try {
-    await setDoc(doc(db, 'siteSettings', 'global'), payload, { merge: false });
+    await setDoc(settingsRef, payload, { merge: false });
     return true;
   } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+    if (code === 'permission-denied' && auth.currentUser) {
+      try {
+        await auth.currentUser.getIdToken(true);
+        await setDoc(settingsRef, payload, { merge: false });
+        return true;
+      } catch (retryError) {
+        error = retryError;
+      }
+    }
     if (skipQueue) {
       throw error;
     }
