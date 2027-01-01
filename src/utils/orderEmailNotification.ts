@@ -131,6 +131,14 @@ function buildOrderEmailPayload(order: Order, settings: SiteSettings): Record<st
   return payload;
 }
 
+function toFormData(payload: Record<string, string>): FormData {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(payload)) {
+    fd.append(k, v);
+  }
+  return fd;
+}
+
 /**
  * Automatically sends an unlimited, free order alert email via FormSubmit.co
  * whenever a new order is placed (works on static hosting & full-stack alike).
@@ -154,15 +162,14 @@ export async function sendOrderEmailNotification(
 
   try {
     const payload = buildOrderEmailPayload(order, settings);
-    const body = JSON.stringify(payload);
+    const body = toFormData(payload);
     const res = await fetch(buildFormSubmitAjaxUrl(target), {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
         Accept: 'application/json',
       },
       body,
-      keepalive: body.length < 60_000,
+      keepalive: true,
     });
     if (!res.ok) {
       sentSet.delete(order.id);
@@ -198,26 +205,26 @@ export async function sendTestOrderEmail(
 
   try {
     const name = (storeName || 'SS SMART DELIVERY').trim();
+    const payload: Record<string, string> = {
+      _subject: `[TEST] ${name} — নতুন অর্ডার ইমেইল অ্যালার্ট চালু হয়েছে!`,
+      _template: 'table',
+      _captcha: 'false',
+      'Store Name': name,
+      Status: 'TEST ORDER EMAIL — অটোমেটিক অর্ডার ইমেইল সিস্টেম সচল আছে।',
+      'Order ID': 'TEST-ORDER-001',
+      'Customer Name': 'Test Customer',
+      'Mobile Number': '01700000000',
+      'Delivery Area': 'ঢাকার ভিতরে (Inside Dhaka)',
+      'Ordered Items': '1. Sample Product (Size: M) — 1 PCS x ৳500 = ৳500',
+      Total: '৳580',
+      'Time (BD)': formatOrderTimeBD(new Date().toISOString()),
+    };
     const res = await fetch(buildFormSubmitAjaxUrl(target), {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      body: JSON.stringify({
-        _subject: `[TEST] ${name} — নতুন অর্ডার ইমেইল অ্যালার্ট চালু হয়েছে!`,
-        _template: 'table',
-        _captcha: 'false',
-        'Store Name': name,
-        Status: 'TEST ORDER EMAIL — অটোমেটিক অর্ডার ইমেইল সিস্টেম সচল আছে।',
-        'Order ID': 'TEST-ORDER-001',
-        'Customer Name': 'Test Customer',
-        'Mobile Number': '01700000000',
-        'Delivery Area': 'ঢাকার ভিতরে (Inside Dhaka)',
-        'Ordered Items': '1. Sample Product (Size: M) — 1 PCS x ৳500 = ৳500',
-        Total: '৳580',
-        'Time (BD)': formatOrderTimeBD(new Date().toISOString()),
-      }),
+      body: toFormData(payload),
     });
 
     const data = (await res.json().catch(() => ({}))) as {
@@ -249,7 +256,7 @@ export async function sendTestOrderEmail(
   } catch {
     return {
       ok: false,
-      message: 'নেটওয়ার্ক বা অ্যাড-ব্লকারের কারণে ইমেইল পাঠানো যায়নি। আবার চেষ্টা করুন।',
+      message: 'নেটওয়ার্ক বা অ্যাড-ব্লকারের কারণে ইমেইল পাঠানো যায়নি। অ্যাড-ব্লকার বন্ধ করে (বা অন্য ব্রাউজারে) আবার চেষ্টা করুন।',
     };
   }
 }
