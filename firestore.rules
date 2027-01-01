@@ -435,8 +435,8 @@ service cloud.firestore {
     match /siteSettings/{settingId} {
       allow get: if isValidId(settingId) && settingId == 'global';
       allow list: if false;
-      allow create: if isSignedIn() && isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming()) && isAdmin();
-      allow update: if isSignedIn() && isValidId(settingId) && settingId == 'global' && isValidSiteSettings(incoming())
+      allow create: if isSignedIn() && isValidId(settingId) && settingId == 'global' && isAdmin() && isValidSiteSettings(incoming());
+      allow update: if isSignedIn() && isValidId(settingId) && settingId == 'global' && isAdmin() && isValidSiteSettings(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'siteName', 'siteNameEn', 'logoUrl', 'faviconUrl', 'tagline', 'ownerName', 'phone', 'whatsapp', 'email', 'address',
           'description', 'noticeBarText', 'showNoticeBar', 'announcementBadge',
@@ -450,8 +450,7 @@ service cloud.firestore {
           'seoTitle', 'seoKeywords', 'seoDescription',
           'primaryColor', 'gridCols', 'showLiveSupport', 'showCategoryStrip', 'courierName',
           'freeDeliveryThreshold', 'dhakaDeliveryCharge', 'outsideDeliveryCharge', 'updatedAt'
-        ])
-        && isAdmin();
+        ]);
       allow delete: if false;
     }
 
