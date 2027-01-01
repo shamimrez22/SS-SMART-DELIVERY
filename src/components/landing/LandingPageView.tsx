@@ -32,6 +32,7 @@ import {
   getDiscountedPrice,
   isSetProductItem,
   normalizeBangladeshPhone,
+  normalizeExternalUrl,
   parseProductVariants,
   sanitizePhoneForLink,
   sanitizePhoneForWhatsApp,
@@ -41,6 +42,7 @@ import { getLandingPageUrl, getProductAutoLandingUrl } from '../../utils/scaledS
 import { trackLandingEvent } from '../../utils/trackingManager';
 import { BrandLogo } from '../common/BrandLogo';
 import { DistrictSelect } from '../common/DistrictSelect';
+import { PolicyPageModal, type PolicyKey } from '../common/PolicyPageModal';
 import { SafeImage } from '../common/SafeImage';
 import { buildProductWhatsAppMessage } from '../common/WhatsAppButton';
 
@@ -191,6 +193,7 @@ export function LandingPageView({
   const [zoomOpen, setZoomOpen] = useState(false);
   const [confirmed, setConfirmed] = useState<Order | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [activePolicy, setActivePolicy] = useState<PolicyKey | null>(null);
 
   const [remainingSeconds, setRemainingSeconds] = useState(() => {
     try {
@@ -1852,7 +1855,57 @@ export function LandingPageView({
           >
             {settings.phone}
           </a>
+          {(settings.email || '').trim() && (
+            <>
+              {' '}·{' '}
+              <a
+                href={`mailto:${settings.email.trim()}`}
+                onClick={() => {
+                  if (!isTrackingBlocked) trackFbContact('EmailLandingFooter');
+                }}
+                className="font-semibold text-gray-600 hover:underline break-all"
+              >
+                {settings.email.trim()}
+              </a>
+            </>
+          )}
         </p>
+        {(settings.address || '').trim() && (
+          <p className="text-[10px] text-gray-500 max-w-2xl mx-auto">
+            {settings.address.trim()}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-semibold text-gray-500 pt-0.5">
+          {(
+            [
+              { key: 'privacy', label: 'Privacy Policy', url: normalizeExternalUrl(settings.privacyUrl) },
+              { key: 'terms', label: 'Terms & Conditions', url: normalizeExternalUrl(settings.termsUrl) },
+              { key: 'refund', label: 'Refund Policy', url: normalizeExternalUrl(settings.refundPolicyUrl) },
+              { key: 'shipping', label: 'Shipping Policy', url: normalizeExternalUrl(settings.shippingPolicyUrl) },
+            ] as { key: PolicyKey; label: string; url: string }[]
+          ).map((pl) =>
+            pl.url ? (
+              <a
+                key={pl.key}
+                href={pl.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-[#007562] hover:underline"
+              >
+                {pl.label}
+              </a>
+            ) : (
+              <button
+                key={pl.key}
+                type="button"
+                onClick={() => setActivePolicy(pl.key)}
+                className="hover:text-[#007562] hover:underline cursor-pointer"
+              >
+                {pl.label}
+              </button>
+            )
+          )}
+        </div>
       </footer>
 
       {/* Sticky Mobile Bottom Order CTA */}
@@ -1960,6 +2013,12 @@ export function LandingPageView({
           )}
         </div>
       )}
+      <PolicyPageModal
+        activePolicy={activePolicy}
+        settings={settings}
+        onChangePolicy={setActivePolicy}
+        onClose={() => setActivePolicy(null)}
+      />
     </div>
   );
 }

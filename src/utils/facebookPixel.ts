@@ -60,16 +60,29 @@ let pendingEvents: PendingPixelEvent[] = [];
 const memoryTrackedOrderIds = new Set<string>();
 const memoryDedupTimestamps = new Map<string, number>();
 
-function isLocalDevHost(): boolean {
+function isNonProductionPreviewHost(): boolean {
   if (typeof window === 'undefined') return false;
   const host = (window.location.hostname || '').toLowerCase();
-  return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '[::1]';
+  if (!host) return true;
+  if (host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '[::1]') {
+    return true;
+  }
+  if (
+    host.endsWith('.run.app') ||
+    host.endsWith('.googleusercontent.com') ||
+    host.endsWith('.local') ||
+    host.startsWith('ais-dev-') ||
+    host.startsWith('ais-pre-')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function shouldSuppressAutoEvent(): boolean {
   if (typeof window === 'undefined') return true;
   if (window.__btFbPixelSuppressed) return true;
-  if (isLocalDevHost()) return true;
+  if (isNonProductionPreviewHost()) return true;
   return false;
 }
 
@@ -324,7 +337,7 @@ export function syncFacebookPixel(
   if (!authoritative) return;
 
   const pixelId = enabled ? extractFacebookPixelId(rawPixelId) : '';
-  if (!pixelId) {
+  if (!pixelId || isNonProductionPreviewHost()) {
     window.__btActiveFbPixelId = undefined;
     pendingEvents = [];
     return;

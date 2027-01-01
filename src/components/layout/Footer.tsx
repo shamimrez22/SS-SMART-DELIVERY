@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Award,
   Clock,
@@ -24,6 +25,7 @@ import {
   sanitizePhoneForWhatsApp,
 } from '../../utils/formatters';
 import { BrandLogo } from '../common/BrandLogo';
+import { PolicyPageModal, type PolicyKey } from '../common/PolicyPageModal';
 import { buildWhatsAppWelcomeMessage, WhatsAppIcon } from '../common/WhatsAppButton';
 
 interface FooterProps {
@@ -42,6 +44,7 @@ export function Footer({
   onOpenNagad,
 }: FooterProps) {
   const year = new Date().getFullYear();
+  const [activePolicy, setActivePolicy] = useState<PolicyKey | null>(null);
 
   const socialItems = [
     { label: 'Facebook', url: normalizeExternalUrl(settings.facebookUrl), icon: Facebook },
@@ -52,12 +55,12 @@ export function Footer({
     { label: 'Website', url: normalizeExternalUrl(settings.websiteUrl), icon: Globe },
   ].filter((item) => Boolean(item.url));
 
-  const policyLinks = [
-    { label: 'Privacy Policy', url: normalizeExternalUrl(settings.privacyUrl) },
-    { label: 'Terms & Conditions', url: normalizeExternalUrl(settings.termsUrl) },
-    { label: 'Refund Policy', url: normalizeExternalUrl(settings.refundPolicyUrl) },
-    { label: 'Shipping Policy', url: normalizeExternalUrl(settings.shippingPolicyUrl) },
-  ].filter((item) => Boolean(item.url));
+  const policyLinks: { key: PolicyKey; label: string; url: string }[] = [
+    { key: 'privacy', label: 'Privacy Policy', url: normalizeExternalUrl(settings.privacyUrl) },
+    { key: 'terms', label: 'Terms & Conditions', url: normalizeExternalUrl(settings.termsUrl) },
+    { key: 'refund', label: 'Refund Policy', url: normalizeExternalUrl(settings.refundPolicyUrl) },
+    { key: 'shipping', label: 'Shipping Policy', url: normalizeExternalUrl(settings.shippingPolicyUrl) },
+  ];
 
   const safeEmail = (settings.email || '').trim();
   const safePhoneHref = sanitizePhoneForLink(settings.phone || '');
@@ -254,16 +257,26 @@ export function Footer({
                 </button>
               </li>
               {policyLinks.map((pl) => (
-                <li key={pl.label}>
-                  <a
-                    href={pl.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 hover:text-emerald-400 transition-colors"
-                  >
-                    <span>{pl.label}</span>
-                    <ExternalLink className="w-3 h-3 opacity-70" />
-                  </a>
+                <li key={pl.key}>
+                  {pl.url ? (
+                    <a
+                      href={pl.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 hover:text-emerald-400 transition-colors"
+                    >
+                      <span>{pl.label}</span>
+                      <ExternalLink className="w-3 h-3 opacity-70" />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setActivePolicy(pl.key)}
+                      className="hover:text-emerald-400 transition-colors cursor-pointer text-left"
+                    >
+                      {pl.label}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -309,9 +322,6 @@ export function Footer({
                 >
                   Nagad
                 </button>
-                <span className="px-2.5 py-1 rounded-xs bg-[#0D7A5F] text-white text-[10px] font-extrabold tracking-wide">
-                  SSLCommerz
-                </span>
                 <span className="px-2.5 py-1 rounded-xs bg-[#334155] border border-white/15 text-white text-[10px] font-extrabold tracking-wide">
                   COD
                 </span>
@@ -325,6 +335,12 @@ export function Footer({
           <p>Cash on Delivery · bKash · Nagad · 100% Genuine Products</p>
         </div>
       </div>
+      <PolicyPageModal
+        activePolicy={activePolicy}
+        settings={settings}
+        onChangePolicy={setActivePolicy}
+        onClose={() => setActivePolicy(null)}
+      />
     </footer>
   );
 }
