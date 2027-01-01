@@ -47,7 +47,7 @@ const PENDING_TTL_MS = 20_000;
 const TRACKED_ORDERS_KEY = 'ss-fb-tracked-orders-v1';
 const TRACKED_ORDERS_MAX = 200;
 const PURCHASE_FP_KEY = 'ss-fb-purchase-fp-v1';
-const PURCHASE_FP_WINDOW_MS = 60_000;
+const PURCHASE_FP_WINDOW_MS = 10_000;
 const MAX_REASONABLE_ORDER_VALUE = 50_000_000;
 
 const PAGE_VIEW_DEDUP_MS = 1_500;

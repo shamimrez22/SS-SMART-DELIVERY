@@ -536,9 +536,11 @@ export default function App() {
     document.documentElement.style.setProperty('--color-market-orange', brandColor);
   }, [settings.primaryColor]);
 
-  // Suppress all passive Meta Pixel tracking while the owner is working inside the Admin Panel
-  // (including landing page previews opened from inside Admin).
-  const isPixelAdminSuppressed = Boolean(adminOpen);
+  // Suppress passive Meta Pixel tracking while the Admin Panel UI is open on screen.
+  // When minimized to view a live standalone landing page (adminPreviewHidden), allow tracking
+  // so test orders placed from live landing pages fire ViewContent / InitiateCheckout / Purchase.
+  // Draft previews inside LandingPageCustomizer still block tracking via previewMode={true}.
+  const isPixelAdminSuppressed = Boolean(adminOpen && !adminPreviewHidden);
   useEffect(() => {
     setFacebookPixelSuppressed(isPixelAdminSuppressed);
   }, [isPixelAdminSuppressed]);
@@ -551,7 +553,7 @@ export default function App() {
       settings.metaPixelId,
       isSiteSettingsAuthoritative()
     );
-  }, [settings, adminOpen]);
+  }, [settings, adminOpen, adminPreviewHidden]);
 
   useEffect(() => {
     try {
@@ -1870,7 +1872,7 @@ export default function App() {
               settings={settings}
               customerToken={customerToken}
               standalone
-              disableTracking={Boolean(adminOpen)}
+              disableTracking={Boolean(adminOpen && !adminPreviewHidden)}
               onBack={handleLandingBack}
               onOpenInvoice={setInvoiceOrder}
               onSelectProduct={handleOpenProduct}
