@@ -779,6 +779,8 @@ export function LandingPageView({
         orderId: created.id,
         total: created.total,
         customerPhone: created.customerPhone,
+        customerName: created.customerName,
+        customerCity: created.city,
         contentName: created.items[0]?.name || config.headline,
         contentCategory: displayProduct?.category,
         items: created.items.map((item) => ({

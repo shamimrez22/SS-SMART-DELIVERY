@@ -43,7 +43,7 @@ declare global {
 }
 
 const PENDING_MAX = 30;
-const PENDING_TTL_MS = 20_000;
+const PENDING_TTL_MS = 120_000;
 const TRACKED_ORDERS_KEY = 'ss-fb-tracked-orders-v1';
 const TRACKED_ORDERS_MAX = 200;
 const PURCHASE_FP_KEY = 'ss-fb-purchase-fp-v1';
@@ -59,6 +59,104 @@ const CONTACT_DEDUP_MS = 3_000;
 let pendingEvents: PendingPixelEvent[] = [];
 const memoryTrackedOrderIds = new Set<string>();
 const memoryDedupTimestamps = new Map<string, number>();
+let capiUnavailable = false;
+
+function getCookieValue(name: string): string {
+  if (typeof document === 'undefined' || !document.cookie) return '';
+  const prefix = `${name}=`;
+  const parts = document.cookie.split(';');
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      try {
+        return decodeURIComponent(trimmed.slice(prefix.length)).trim();
+      } catch {
+        return trimmed.slice(prefix.length).trim();
+      }
+    }
+  }
+  return '';
+}
+
+function getFbcValue(): string {
+  const fromCookie = getCookieValue('_fbc');
+  if (fromCookie) return fromCookie;
+  if (typeof window === 'undefined') return '';
+  try {
+    const fbclid = new URLSearchParams(window.location.search).get('fbclid')?.trim();
+    if (fbclid && /^[A-Za-z0-9._-]{5,200}$/.test(fbclid)) {
+      return `fb.1.${Date.now()}.${fbclid}`;
+    }
+  } catch {
+    // Ignore malformed query string
+  }
+  return '';
+}
+
+function getCapiEndpoint(): string {
+  const configured = String(import.meta.env.VITE_META_CAPI_URL || '').trim();
+  if (configured) {
+    if (configured.startsWith('/')) return configured;
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === 'https:') return configured;
+    } catch {
+      return '/api/meta-capi/event';
+    }
+  }
+  return '/api/meta-capi/event';
+}
+
+function sendCapiEvent(params: {
+  eventName: string;
+  eventId: string;
+  customData?: Record<string, unknown>;
+  userData?: {
+    phone?: string;
+    name?: string;
+    city?: string;
+    email?: string;
+  };
+}): void {
+  if (typeof window === 'undefined' || capiUnavailable) return;
+  if (shouldSuppressAutoEvent()) return;
+  const endpoint = getCapiEndpoint();
+  const fbp = getCookieValue('_fbp');
+  const fbc = getFbcValue();
+  const payload = {
+    event_name: params.eventName,
+    event_id: params.eventId,
+    event_source_url: window.location.href,
+    custom_data: params.customData || {},
+    user_data: {
+      ...(fbp ? { fbp } : {}),
+      ...(fbc ? { fbc } : {}),
+      ...(params.userData?.phone ? { phone: params.userData.phone } : {}),
+      ...(params.userData?.name ? { name: params.userData.name } : {}),
+      ...(params.userData?.city ? { city: params.userData.city } : {}),
+      ...(params.userData?.email ? { email: params.userData.email } : {}),
+    },
+  };
+  try {
+    void fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    })
+      .then((res) => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.status === 404 || res.status === 405 || res.status === 503 || ct.includes('text/html')) {
+          capiUnavailable = true;
+        }
+      })
+      .catch(() => {
+        // Silent — browser Pixel continues normally
+      });
+  } catch {
+    // Ignore fetch errors
+  }
+}
 
 function isNonProductionPreviewHost(): boolean {
   if (typeof window === 'undefined') return false;
@@ -269,10 +367,20 @@ function flushPendingEvents(pixelId: string, skipPageView = false): void {
 function trackSingleEvent(
   eventName: string,
   params?: Record<string, unknown>,
-  options?: { eventID?: string }
+  options?: { eventID?: string },
+  capiUserData?: { phone?: string; name?: string; city?: string; email?: string }
 ): boolean {
   if (typeof window === 'undefined') return false;
   if (shouldSuppressAutoEvent()) return false;
+
+  if (options?.eventID) {
+    sendCapiEvent({
+      eventName,
+      eventId: options.eventID,
+      customData: params,
+      userData: capiUserData,
+    });
+  }
 
   if (!isFacebookPixelActive() || !window.__btActiveFbPixelId) {
     // Buffer early events (e.g. direct landing page ViewContent) until cloud settings arrive
@@ -497,6 +605,8 @@ export function trackFbPurchase(params: {
   orderId: string;
   total: number;
   customerPhone?: string;
+  customerName?: string;
+  customerCity?: string;
   contentName?: string;
   contentCategory?: string;
   items: { productId: string; quantity: number; price?: number }[];
@@ -562,7 +672,13 @@ export function trackFbPurchase(params: {
     payload.content_category = params.contentCategory.trim();
   }
 
-  trackSingleEvent('Purchase', payload, { eventID: orderId });
+  // Pass customer info strictly to first-party server CAPI (hashed with SHA-256 server-side),
+  // NEVER into window.fbq browser payload.
+  trackSingleEvent('Purchase', payload, { eventID: orderId }, {
+    phone: normPhone || undefined,
+    name: params.customerName?.trim() || undefined,
+    city: params.customerCity?.trim() || undefined,
+  });
 }
 
 export function trackFbSearch(query: string): void {

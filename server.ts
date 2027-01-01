@@ -1244,6 +1244,217 @@ async function createServer(): Promise<void> {
     res.status(201).json({ ok: true, order: sanitized });
   });
 
+  // 3b. Meta Conversions API (CAPI) Server-Side Event Route
+  // Receives website events with matching event_id for deduplication against Browser Pixel.
+  // Secret token stays strictly in process.env.META_CAPI_ACCESS_TOKEN (never exposed to browsers).
+  const capiEventLimiter = createRateLimiter(60, 60 * 1000);
+  const CAPI_ALLOWED_EVENTS = new Set([
+    'PageView',
+    'ViewContent',
+    'AddToCart',
+    'InitiateCheckout',
+    'Purchase',
+    'Search',
+    'Contact',
+  ]);
+  const isDisallowedCapiSourceHost = (urlStr: string): boolean => {
+    try {
+      const parsed = new URL(urlStr);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return true;
+      const host = parsed.hostname.toLowerCase();
+      return (
+        !host ||
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '0.0.0.0' ||
+        host === '[::1]' ||
+        host.endsWith('.run.app') ||
+        host.endsWith('.googleusercontent.com') ||
+        host.endsWith('.local') ||
+        host.startsWith('ais-dev-') ||
+        host.startsWith('ais-pre-')
+      );
+    } catch {
+      return true;
+    }
+  };
+  const sha256Hex = (value: string): string =>
+    crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+
+  app.post('/api/meta-capi/event', capiEventLimiter, standardJson, async (req, res) => {
+    const pixelId = String(process.env.META_PIXEL_ID || '').replace(/\D/g, '');
+    const accessToken = String(process.env.META_CAPI_ACCESS_TOKEN || '').trim();
+    if (!/^\d{5,25}$/.test(pixelId) || !accessToken) {
+      res.status(503).json({ ok: false, configured: false });
+      return;
+    }
+
+    const reqOrigin = String(req.headers.origin || '').replace(/\/+$/, '');
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const extraAllowed = String(process.env.META_CAPI_ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim().replace(/\/+$/, ''))
+      .filter(Boolean);
+    const allowedSet = new Set([
+      ...(hostHeader ? [`https://${hostHeader}`, `http://${hostHeader}`] : []),
+      ...extraAllowed,
+    ]);
+    if (reqOrigin && !allowedSet.has(reqOrigin)) {
+      res.status(403).json({ ok: false, error: 'Origin not allowed' });
+      return;
+    }
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const eventName = String((body as Record<string, unknown>).event_name || '').trim();
+    const eventId = String((body as Record<string, unknown>).event_id || '').trim().slice(0, 120);
+    const sourceUrl = String((body as Record<string, unknown>).event_source_url || '').trim().slice(0, 1000);
+    if (!CAPI_ALLOWED_EVENTS.has(eventName) || !eventId || !sourceUrl || isDisallowedCapiSourceHost(sourceUrl)) {
+      res.status(400).json({ ok: false, error: 'Invalid event payload' });
+      return;
+    }
+
+    const rawCustom =
+      (body as Record<string, unknown>).custom_data && typeof (body as Record<string, unknown>).custom_data === 'object'
+        ? ((body as Record<string, unknown>).custom_data as Record<string, unknown>)
+        : {};
+    const customData: Record<string, unknown> = {};
+    if (
+      eventName === 'Purchase' ||
+      eventName === 'InitiateCheckout' ||
+      eventName === 'AddToCart' ||
+      eventName === 'ViewContent'
+    ) {
+      const value = Math.round(Number(rawCustom.value || 0));
+      if (!Number.isFinite(value) || value <= 0 || value > 50_000_000) {
+        res.status(400).json({ ok: false, error: 'Invalid value' });
+        return;
+      }
+      customData.value = value;
+      customData.currency = 'BDT';
+      customData.content_type = 'product';
+      if (Array.isArray(rawCustom.content_ids)) {
+        const ids = rawCustom.content_ids
+          .map((x) => String(x || '').trim().slice(0, 80))
+          .filter(Boolean)
+          .slice(0, 50);
+        if (ids.length) customData.content_ids = ids;
+      }
+      if (Array.isArray(rawCustom.contents)) {
+        const contents = rawCustom.contents
+          .slice(0, 50)
+          .map((item) => {
+            const rec = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+            const id = String(rec.id || '').trim().slice(0, 80);
+            const qty = Math.max(1, Math.min(999, Math.round(Number(rec.quantity || 1))));
+            const price = rec.item_price !== undefined ? Math.max(0, Math.round(Number(rec.item_price || 0))) : undefined;
+            if (!id) return null;
+            return price !== undefined ? { id, quantity: qty, item_price: price } : { id, quantity: qty };
+          })
+          .filter(Boolean);
+        if (contents.length) customData.contents = contents;
+      }
+      if (eventName === 'Purchase') {
+        if (!Array.isArray(customData.content_ids) || customData.content_ids.length === 0) {
+          res.status(400).json({ ok: false, error: 'Missing order items' });
+          return;
+        }
+        customData.order_id = String(rawCustom.order_id || eventId).trim().slice(0, 120);
+      }
+      if (typeof rawCustom.num_items === 'number' && Number.isFinite(rawCustom.num_items)) {
+        customData.num_items = Math.max(1, Math.min(999, Math.round(rawCustom.num_items)));
+      }
+      if (typeof rawCustom.content_name === 'string' && rawCustom.content_name.trim()) {
+        customData.content_name = rawCustom.content_name.trim().slice(0, 180);
+      }
+      if (typeof rawCustom.content_category === 'string' && rawCustom.content_category.trim()) {
+        customData.content_category = rawCustom.content_category.trim().slice(0, 120);
+      }
+    } else if (eventName === 'Search' && typeof rawCustom.search_string === 'string') {
+      customData.search_string = rawCustom.search_string.trim().slice(0, 120);
+    } else if (typeof rawCustom.content_name === 'string' && rawCustom.content_name.trim()) {
+      customData.content_name = rawCustom.content_name.trim().slice(0, 120);
+    }
+
+    const rawUser =
+      (body as Record<string, unknown>).user_data && typeof (body as Record<string, unknown>).user_data === 'object'
+        ? ((body as Record<string, unknown>).user_data as Record<string, unknown>)
+        : {};
+    const userData: Record<string, unknown> = {};
+    const clientIp =
+      String(req.headers['cf-connecting-ip'] || '').trim() ||
+      String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+      req.socket.remoteAddress ||
+      '';
+    if (clientIp) userData.client_ip_address = clientIp;
+    const ua = String(req.headers['user-agent'] || '').slice(0, 500);
+    if (ua) userData.client_user_agent = ua;
+    if (typeof rawUser.fbp === 'string' && /^fb\.\d+\.\d+\.[A-Za-z0-9._-]+$/.test(rawUser.fbp.trim())) {
+      userData.fbp = rawUser.fbp.trim().slice(0, 200);
+    }
+    if (typeof rawUser.fbc === 'string' && /^fb\.\d+\.\d+\.[A-Za-z0-9._-]+$/.test(rawUser.fbc.trim())) {
+      userData.fbc = rawUser.fbc.trim().slice(0, 250);
+    }
+    const bnMap: Record<string, string> = { '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9' };
+    const phoneDigits = String(rawUser.phone || '')
+      .replace(/[০-৯]/g, (c) => bnMap[c] || c)
+      .replace(/\D/g, '');
+    const localPhone =
+      phoneDigits.startsWith('8801') && phoneDigits.length === 13
+        ? phoneDigits.slice(2)
+        : phoneDigits.startsWith('008801') && phoneDigits.length === 15
+          ? phoneDigits.slice(4)
+          : phoneDigits;
+    if (/^01[3-9]\d{8}$/.test(localPhone) && !/^(\d)\1{7}$/.test(localPhone.slice(3))) {
+      userData.ph = [sha256Hex(`88${localPhone}`)];
+    }
+    const emailNorm = String(rawUser.email || '').trim().toLowerCase();
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNorm)) {
+      userData.em = [sha256Hex(emailNorm)];
+    }
+    const fullName = String(rawUser.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (fullName) {
+      const parts = fullName.split(' ');
+      if (parts[0]) userData.fn = [sha256Hex(parts[0])];
+      if (parts.length > 1) userData.ln = [sha256Hex(parts.slice(1).join(' '))];
+    }
+    const cityNorm = String(rawUser.city || '').trim().toLowerCase().replace(/[^a-z\u0980-\u09ff]/g, '');
+    if (cityNorm) userData.ct = [sha256Hex(cityNorm)];
+    userData.country = [sha256Hex('bd')];
+
+    const metaBody: Record<string, unknown> = {
+      data: [
+        {
+          event_name: eventName,
+          event_time: Math.floor(Date.now() / 1000),
+          event_id: eventId,
+          event_source_url: sourceUrl,
+          action_source: 'website',
+          user_data: userData,
+          custom_data: customData,
+        },
+      ],
+    };
+    const testCode = String(process.env.META_CAPI_TEST_EVENT_CODE || '').trim();
+    if (testCode) metaBody.test_event_code = testCode;
+
+    try {
+      const endpoint = `https://graph.facebook.com/v21.0/${pixelId}/events?access_token=${encodeURIComponent(accessToken)}`;
+      const metaRes = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(metaBody),
+      });
+      if (!metaRes.ok) {
+        res.status(502).json({ ok: false, status: metaRes.status });
+        return;
+      }
+      const metaJson = (await metaRes.json().catch(() => ({}))) as { events_received?: number };
+      res.status(200).json({ ok: true, events_received: metaJson.events_received ?? 1 });
+    } catch {
+      res.status(502).json({ ok: false, error: 'Upstream error' });
+    }
+  });
+
   // Customer self-tracking route (strict exact ID or full 10-digit phone match)
   app.post('/api/orders/track', trackOrderLimiter, standardJson, (req, res) => {
     const raw = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
