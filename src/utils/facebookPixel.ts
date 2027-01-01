@@ -104,6 +104,12 @@ function getCapiEndpoint(): string {
       return '/api/meta-capi/event';
     }
   }
+  if (
+    typeof window !== 'undefined' &&
+    window.location.hostname.toLowerCase().endsWith('shopbd.workers.dev')
+  ) {
+    return 'https://ss-meta-capi.shopbd.workers.dev/api/meta-capi/event';
+  }
   return '/api/meta-capi/event';
 }
 
