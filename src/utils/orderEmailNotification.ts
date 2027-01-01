@@ -37,16 +37,65 @@ export function cleanOrderEmailTarget(raw?: string | null): string {
   return String(raw || '').trim();
 }
 
+export function isGoogleAppsScriptUrl(raw?: string | null): boolean {
+  const target = cleanOrderEmailTarget(raw);
+  return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/i.test(target);
+}
+
 /**
- * Validates either a standard email address (e.g. shamimrez22@gmail.com)
- * or a FormSubmit activated hash token (e.g. 32-char hex string from FormSubmit).
+ * Validates a Google Apps Script Web App URL (recommended — never blocked),
+ * a standard email address, or a FormSubmit activated hash token.
  */
 export function isValidOrderEmailTarget(raw?: string | null): boolean {
   const target = cleanOrderEmailTarget(raw);
   if (!target) return false;
+  if (isGoogleAppsScriptUrl(target)) return true;
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
   const formSubmitHashRegex = /^[a-f0-9]{16,64}$/i;
   return emailRegex.test(target) || formSubmitHashRegex.test(target);
+}
+
+export function buildGoogleAppsScriptCode(recipientEmail = 'info.sssmartdelivery@gmail.com'): string {
+  const safeRecipient = String(recipientEmail || 'info.sssmartdelivery@gmail.com')
+    .trim()
+    .replace(/['"\\\r\n]/g, '');
+  return `function doPost(e) {
+  try {
+    var data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var to = '${safeRecipient}';
+    var subject = data._subject || 'নতুন অর্ডার — SS SMART DELIVERY';
+    var esc = function(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\\n/g, '<br>');
+    };
+    var textLines = [];
+    var rows = '';
+    for (var key in data) {
+      if (key.indexOf('_') === 0 || key === 'to') continue;
+      var val = String(data[key] == null ? '' : data[key]);
+      textLines.push(key + ': ' + val);
+      rows += '<tr><td style="padding:8px 12px;border:1px solid #e2e8f0;font-weight:bold;background:#f8fafc;width:180px;">' +
+        esc(key) + '</td><td style="padding:8px 12px;border:1px solid #e2e8f0;">' + esc(val) + '</td></tr>';
+    }
+    var htmlBody = '<div style="font-family:Arial,sans-serif;max-width:640px;">' +
+      '<h2 style="color:#007562;margin:0 0 12px;">' + esc(subject) + '</h2>' +
+      '<table style="border-collapse:collapse;width:100%;font-size:14px;">' + rows + '</table></div>';
+    MailApp.sendEmail({
+      to: to,
+      subject: subject,
+      body: textLines.join('\\n\\n'),
+      htmlBody: htmlBody
+    });
+    return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}`;
 }
 
 function buildFormSubmitAjaxUrl(target: string): string {
@@ -139,9 +188,50 @@ function toFormData(payload: Record<string, string>): FormData {
   return fd;
 }
 
+async function postToGoogleAppsScript(
+  scriptUrl: string,
+  payload: Record<string, string>
+): Promise<{ ok: boolean; opaque?: boolean; error?: string }> {
+  const body = JSON.stringify(payload);
+  try {
+    const res = await fetch(scriptUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body,
+      redirect: 'follow',
+      keepalive: body.length < 60_000,
+    });
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status}` };
+    }
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (data && data.ok === false) {
+      return { ok: false, error: data.error || 'Apps Script error' };
+    }
+    return { ok: true };
+  } catch {
+    try {
+      await fetch(scriptUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+        },
+        body,
+        keepalive: body.length < 60_000,
+      });
+      return { ok: true, opaque: true };
+    } catch {
+      return { ok: false, error: 'network' };
+    }
+  }
+}
+
 /**
- * Automatically sends an unlimited, free order alert email via FormSubmit.co
- * whenever a new order is placed (works on static hosting & full-stack alike).
+ * Automatically sends an order alert email via Google Apps Script Web App URL
+ * (recommended — direct Gmail, never blocked) or FormSubmit.co fallback.
  */
 export async function sendOrderEmailNotification(
   order: Order,
@@ -162,6 +252,15 @@ export async function sendOrderEmailNotification(
 
   try {
     const payload = buildOrderEmailPayload(order, settings);
+    if (isGoogleAppsScriptUrl(target)) {
+      const result = await postToGoogleAppsScript(target, payload);
+      if (!result.ok) {
+        sentSet.delete(order.id);
+        return false;
+      }
+      return true;
+    }
+
     const body = toFormData(payload);
     const res = await fetch(buildFormSubmitAjaxUrl(target), {
       method: 'POST',
@@ -189,7 +288,8 @@ export interface TestOrderEmailResult {
 }
 
 /**
- * Sends a test email (and triggers FormSubmit's one-time activation email on first use).
+ * Sends a test order email via Google Apps Script Web App URL (instant Gmail)
+ * or FormSubmit.co fallback.
  */
 export async function sendTestOrderEmail(
   rawTarget: string,
@@ -199,26 +299,45 @@ export async function sendTestOrderEmail(
   if (!isValidOrderEmailTarget(target)) {
     return {
       ok: false,
-      message: 'সঠিক Gmail অ্যাড্রেস দিন (যেমন: shamimrez22@gmail.com)।',
+      message: 'সঠিক Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec) অথবা Gmail দিন।',
+    };
+  }
+
+  const name = (storeName || 'SS SMART DELIVERY').trim();
+  const payload: Record<string, string> = {
+    _subject: `[TEST] ${name} — নতুন অর্ডার ইমেইল অ্যালার্ট চালু হয়েছে!`,
+    _template: 'table',
+    _captcha: 'false',
+    'Store Name': name,
+    Status: 'TEST ORDER EMAIL — অটোমেটিক অর্ডার ইমেইল সিস্টেম সচল আছে।',
+    'Order ID': 'TEST-ORDER-001',
+    'Customer Name': 'Test Customer',
+    'Mobile Number': '01700000000',
+    'Delivery Area': 'ঢাকার ভিতরে (Inside Dhaka)',
+    'Ordered Items': '1. Sample Product (Size: M) — 1 PCS x ৳500 = ৳500',
+    Total: '৳580',
+    'Time (BD)': formatOrderTimeBD(new Date().toISOString()),
+  };
+
+  if (isGoogleAppsScriptUrl(target)) {
+    const result = await postToGoogleAppsScript(target, payload);
+    if (result.ok) {
+      return {
+        ok: true,
+        message: result.opaque
+          ? 'Google Script-এ টেস্ট অর্ডার পাঠানো হয়েছে! কয়েক সেকেন্ডের মধ্যে আপনার Gmail ইনবক্স (বা Spam) চেক করুন।'
+          : 'টেস্ট অর্ডার ইমেইল সফলভাবে পাঠানো হয়েছে! আপনার Gmail ইনবক্স চেক করুন।',
+      };
+    }
+    return {
+      ok: false,
+      message: result.error && result.error !== 'network'
+        ? `Google Script এরর: ${result.error}`
+        : 'Google Script URL-এ পাঠানো যায়নি। Deploy করার সময় "Who has access: Anyone" সিলেক্ট করা আছে কি না চেক করুন।',
     };
   }
 
   try {
-    const name = (storeName || 'SS SMART DELIVERY').trim();
-    const payload: Record<string, string> = {
-      _subject: `[TEST] ${name} — নতুন অর্ডার ইমেইল অ্যালার্ট চালু হয়েছে!`,
-      _template: 'table',
-      _captcha: 'false',
-      'Store Name': name,
-      Status: 'TEST ORDER EMAIL — অটোমেটিক অর্ডার ইমেইল সিস্টেম সচল আছে।',
-      'Order ID': 'TEST-ORDER-001',
-      'Customer Name': 'Test Customer',
-      'Mobile Number': '01700000000',
-      'Delivery Area': 'ঢাকার ভিতরে (Inside Dhaka)',
-      'Ordered Items': '1. Sample Product (Size: M) — 1 PCS x ৳500 = ৳500',
-      Total: '৳580',
-      'Time (BD)': formatOrderTimeBD(new Date().toISOString()),
-    };
     const res = await fetch(buildFormSubmitAjaxUrl(target), {
       method: 'POST',
       headers: {
@@ -256,7 +375,7 @@ export async function sendTestOrderEmail(
   } catch {
     return {
       ok: false,
-      message: 'নেটওয়ার্ক বা অ্যাড-ব্লকারের কারণে ইমেইল পাঠানো যায়নি। অ্যাড-ব্লকার বন্ধ করে (বা অন্য ব্রাউজারে) আবার চেষ্টা করুন।',
+      message: 'formsubmit.co আপনার নেটওয়ার্কে খোলে না। নিচের "COPY SCRIPT" বাটন দিয়ে Google Apps Script Web App URL বসিয়ে দিন — সাথে সাথেই Gmail-এ যাবে।',
     };
   }
 }

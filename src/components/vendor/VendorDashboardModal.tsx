@@ -71,6 +71,7 @@ import {
   updateLocalAdminAccount,
 } from '../../utils/localAuth';
 import {
+  buildGoogleAppsScriptCode,
   cleanOrderEmailTarget,
   isValidOrderEmailTarget,
   sendTestOrderEmail,
@@ -4739,7 +4740,7 @@ export function VendorDashboardModal({
                           <div className="flex items-center gap-2 flex-wrap">
                             <Mail className="w-4 h-4 text-[#007562] shrink-0" />
                             <h3 className="text-base font-extrabold text-[#0F172A] normal-case leading-tight">
-                              Order Email Alert (Gmail — Unlimited)
+                              Order Email Alert (Direct Gmail — Google Script)
                             </h3>
                             <span
                               className={`text-[10px] font-black px-2 py-0.5 rounded-xs ${
@@ -4756,7 +4757,7 @@ export function VendorDashboardModal({
                             </span>
                           </div>
                           <p className="text-xs font-medium text-[#64748B] normal-case mt-0.5 leading-relaxed">
-                            নতুন যেকোনো অর্ডার আসা মাত্রই সাথে সাথে আপনার যুক্ত করা Gmail-এ অর্ডারের সম্পূর্ণ তথ্য চলে যাবে — সম্পূর্ণ ফ্রি ও আনলিমিটেড।
+                            নতুন যেকোনো অর্ডার আসা মাত্রই সরাসরি Google সার্ভারের মাধ্যমে আপনার Gmail-এ অর্ডারের সম্পূর্ণ তথ্য চলে যাবে — কখনো ব্লক হয় না।
                           </p>
                         </div>
                         <button
@@ -4785,7 +4786,7 @@ export function VendorDashboardModal({
                       <div className="space-y-3 text-xs">
                         <div>
                           <label className="block font-extrabold text-[#1D2327] mb-1.5">
-                            NOTIFICATION GMAIL (অথবা FormSubmit Alias Token)
+                            GOOGLE APPS SCRIPT WEB APP URL (প্রস্তাবিত — অথবা Gmail)
                           </label>
                           <div className="flex flex-col sm:flex-row gap-2">
                             <input
@@ -4804,8 +4805,8 @@ export function VendorDashboardModal({
                                       : s.orderEmailEnabled,
                                 }));
                               }}
-                              placeholder="shamimrez22@gmail.com"
-                              className="normal-case w-full sm:max-w-sm h-9 px-3 border border-[#8C8F94] rounded-xs bg-white font-mono text-sm focus:border-[#007562] focus:outline-none"
+                              placeholder="https://script.google.com/macros/s/.../exec"
+                              className="normal-case w-full sm:max-w-md h-9 px-3 border border-[#8C8F94] rounded-xs bg-white font-mono text-xs focus:border-[#007562] focus:outline-none"
                             />
                             <div className="flex items-center gap-2 flex-wrap">
                               <button
@@ -4818,7 +4819,7 @@ export function VendorDashboardModal({
                                     settingsDraft.orderEmailEnabled &&
                                     !isValidOrderEmailTarget(cleanTarget)
                                   ) {
-                                    showToast('সঠিক Gmail অ্যাড্রেস দিন (যেমন: shamimrez22@gmail.com)');
+                                    showToast('সঠিক Google Apps Script Web App URL অথবা Gmail দিন');
                                     return;
                                   }
                                   const nextSettings = {
@@ -4833,7 +4834,7 @@ export function VendorDashboardModal({
                                   showToast(
                                     status.cloudSynced || status.serverSynced
                                       ? nextSettings.orderEmailEnabled
-                                        ? `অর্ডার ইমেইল (${cleanTarget}) LIVE সেভ হয়েছে!`
+                                        ? 'অর্ডার ইমেইল সেটিংস LIVE সেভ হয়েছে!'
                                         : 'অর্ডার ইমেইল অ্যালার্ট বন্ধ করে সেভ করা হয়েছে।'
                                       : status.error
                                         ? `সেভ ব্যর্থ: ${formatFirestoreErrorForToast(status.error)}`
@@ -4852,7 +4853,7 @@ export function VendorDashboardModal({
                                     settingsDraft.orderNotificationEmail
                                   );
                                   if (!isValidOrderEmailTarget(cleanTarget)) {
-                                    showToast('টেস্ট করার আগে একটি সঠিক Gmail অ্যাড্রেস দিন');
+                                    showToast('টেস্ট করার আগে Google Apps Script Web App URL দিন');
                                     return;
                                   }
                                   setSendingTestOrderEmail(true);
@@ -4870,21 +4871,51 @@ export function VendorDashboardModal({
                               >
                                 {sendingTestOrderEmail ? 'SENDING...' : 'SEND TEST EMAIL'}
                               </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const recipient =
+                                    settingsDraft.orderNotificationEmail &&
+                                    settingsDraft.orderNotificationEmail.includes('@')
+                                      ? settingsDraft.orderNotificationEmail.trim()
+                                      : settingsDraft.email?.trim() || 'info.sssmartdelivery@gmail.com';
+                                  const code = buildGoogleAppsScriptCode(recipient);
+                                  try {
+                                    await navigator.clipboard.writeText(code);
+                                    showToast(`Google Script কপি হয়েছে! (${recipient})`);
+                                  } catch {
+                                    showToast('কপি করা যায়নি — ব্রাউজার পারমিশন চেক করুন।');
+                                  }
+                                }}
+                                className="h-9 px-3 border border-[#CBD5E1] text-[#0F172A] bg-[#F8FAFC] hover:bg-[#E2E8F0] text-xs font-extrabold rounded-xs cursor-pointer shrink-0"
+                              >
+                                COPY SCRIPT
+                              </button>
                             </div>
                           </div>
                           <p className="mt-1.5 text-[11px] font-medium text-[#64748B] normal-case">
-                            চেকআউট, ল্যান্ডিং পেজ এবং ম্যানুয়াল অর্ডার — সব অর্ডারই অটোমেটিক এই Gmail-এ যাবে। (পাবলিক Footer / Contact ইমেইল অপরিবর্তিত থাকবে।)
+                            চেকআউট, ল্যান্ডিং পেজ এবং ম্যানুয়াল অর্ডার — সব অর্ডারই অটোমেটিক আপনার Gmail-এ যাবে। (ফ্রি Gmail দৈনিক ~১০০টি ইমেইল সাপোর্ট করে।)
                           </p>
                         </div>
 
                         <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xs p-3 text-[11px] text-[#334155] normal-case space-y-1.5">
-                          <div className="font-extrabold text-[#0F172A]">
-                            ১ বার চালু করার সহজ নিয়ম (ফ্রি ও আনলিমিটেড):
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-extrabold text-[#0F172A]">
+                              ১ বার চালু করার সহজ নিয়ম (Google — কখনো ব্লক হয় না):
+                            </span>
+                            <a
+                              href="https://script.google.com/home/start"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[#007562] font-bold hover:underline"
+                            >
+                              Google Apps Script খুলুন ↗
+                            </a>
                           </div>
                           <ol className="list-decimal list-inside space-y-1 leading-relaxed text-[#475569]">
-                            <li>উপরের ঘরে আপনার Gmail লিখুন (যেমন: <strong>shamimrez22@gmail.com</strong>) এবং সুইচ <strong>ON</strong> করে <strong>SAVE EMAIL LIVE</strong> চাপুন।</li>
-                            <li><strong>SEND TEST EMAIL</strong> বাটনে ক্লিক করুন — প্রথমবার আপনার Gmail ইনবক্সে (বা Spam ফোল্ডারে) একটি Activation ইমেইল যাবে।</li>
-                            <li>ওই ইমেইলের <strong>Activate Form</strong> বাটনে ১ বার ক্লিক করুন — ব্যস! এরপর থেকে প্রতিটি নতুন অর্ডার আনলিমিটেডভাবে সাথে সাথেই আপনার Gmail-এ চলে যাবে।</li>
+                            <li><strong>COPY SCRIPT</strong> বাটনে ক্লিক করে কোডটি কপি করুন, তারপর <strong>script.google.com → New project</strong> খুলে আগের কোড মুছে পেস্ট করে <strong>Save</strong> করুন।</li>
+                            <li>উপরে <strong>Deploy → New deployment → Select type: Web app</strong> দিয়ে <strong>Execute as: Me</strong> এবং <strong>Who has access: Anyone</strong> সিলেক্ট করে <strong>Deploy</strong> করুন (প্রথমবার Allow দিন)।</li>
+                            <li>পাওয়া <strong>Web app URL</strong> (<code>https://script.google.com/macros/s/.../exec</code>) উপরের ঘরে পেস্ট করে <strong>SAVE EMAIL LIVE</strong> এবং <strong>SEND TEST EMAIL</strong> চাপুন।</li>
                           </ol>
                         </div>
                       </div>
